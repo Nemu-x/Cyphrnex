@@ -23,7 +23,7 @@ use crate::{
     company::{self, Proven},
     error::ApiError,
     events::{Event, Kind},
-    factors, policies,
+    factors, mail, policies,
 };
 
 /// Why someone may create an account.
@@ -246,7 +246,8 @@ pub(crate) async fn invite(
         .await?;
     transaction.commit().await?;
     tracing::info!(by = %administrator.id(), administrator = body.administrator, "invited someone");
-    Ok(Json(Invitation { code }))
+    let emailed = mail::send_invitation(&state, &email, &code).await;
+    Ok(Json(Invitation { code, emailed }))
 }
 
 pub(crate) async fn withdraw(

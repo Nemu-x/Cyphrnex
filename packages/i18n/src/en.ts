@@ -312,6 +312,8 @@ export const en = {
     inviteSubmit: 'Create invitation',
     invited:
       'Send {{email}} this address and code: {{address}}. The code works once, for seven days, and is shown only now.',
+    emailed:
+      'The address and the code were sent to {{email}}. The code works once, for seven days, and is shown only now.',
     accounts: 'Accounts',
     invitations: 'Open invitations',
     administrator: 'Administrator',
@@ -461,6 +463,23 @@ export const en = {
     administrator: 'Administrator',
     owner: 'Owner',
   },
+  mail: {
+    title: 'Email',
+    hint: 'With a mail server, invitations are sent, and people hear about changes to their account. Nothing from a vault is ever sent.',
+    host: 'Mail server',
+    port: 'Port',
+    encryption: 'Encryption',
+    immediate: 'From the start (usually port 465)',
+    startsPlain: 'STARTTLS (usually port 587)',
+    username: 'User name, empty if none is needed',
+    password: 'Password for the mail server',
+    sender: 'Sender, for example vault@example.com',
+    language: 'Language of the messages',
+    saved: 'Saved. A test message is on its way to you.',
+    removed: 'Email is switched off.',
+    remove: 'Switch off',
+    failed: 'The mail server did not accept the last message. The log of the container shows more.',
+  },
   providers: {
     title: 'Company accounts',
     hint: 'People prove who they are at an OpenID Connect provider, such as Microsoft Entra ID, or with the password of a directory, such as Active Directory. The master password stays necessary, because no provider can open a vault.',
@@ -528,6 +547,8 @@ export const en = {
     policiesChanged: 'Rules changed',
     identityProviderChanged: 'Company sign-in changed',
     identityProviderRemoved: 'Company sign-in removed',
+    mailChanged: 'Email settings changed',
+    mailRemoved: 'Email switched off',
     identityLinked: 'Company account linked',
     identityUnlinked: 'Company account unlinked',
     organizationCreated: 'Organization created',
@@ -631,6 +652,8 @@ export const en = {
       'The server requires a second factor. If you have none yet, lock the vault and sign in again to set one up.',
     wrongCode: 'The code is wrong or was used already. Wait for the next one.',
     passwordsDiffer: 'The two passwords differ.',
+    mailUnavailable:
+      'The mail server did not accept a test message. Check the address, port, encryption and password.',
     providerUnavailable:
       'The identity provider does not answer as expected. Check the issuer address, and whether the server can reach it.',
     registrationClosed: 'The code is wrong, has expired, or belongs to another email address.',

@@ -168,6 +168,18 @@ export interface CertificateState {
   issuer: string;
 }
 
+/** How the server sends email. The password is never returned. */
+export interface MailSettings {
+  host: string;
+  port: number;
+  /** Whether encryption begins with STARTTLS. It is never left out. */
+  startsPlain: boolean;
+  /** Empty if the mail server needs no password. */
+  username: string;
+  sender: string;
+  language: 'en' | 'ru';
+}
+
 export interface BackupState {
   enabled: boolean;
   latestAt: number | null;
@@ -350,7 +362,7 @@ export interface InvitationDetails {
 export interface Administration {
   people(): Promise<{ accounts: AccountEntry[]; invitations: InvitationEntry[] }>;
   /** Returns the code for the invited person. It cannot be shown again. */
-  invite(email: string, administrator: boolean): Promise<string>;
+  invite(email: string, administrator: boolean): Promise<{ code: string; emailed: boolean }>;
   withdraw(invitation: string): Promise<void>;
   change(account: string, state: { administrator: boolean; disabled: boolean }): Promise<void>;
   /** For people who lost their second factor. The master password stays necessary. */
@@ -358,6 +370,10 @@ export interface Administration {
   policies(): Promise<Policies>;
   setPolicies(policies: Policies): Promise<void>;
   system(): Promise<SystemState>;
+  mail(): Promise<{ settings: MailSettings | null; failed: boolean }>;
+  /** Sends a test message first. Without a password, the stored one stays. */
+  saveMail(settings: MailSettings, password: string | null): Promise<void>;
+  removeMail(): Promise<void>;
   backups(): Promise<BackupState>;
   providers(): Promise<IdentityProvider[]>;
   /** Without a client secret, the stored one stays. It cannot be read again. */

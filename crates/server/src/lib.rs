@@ -19,6 +19,7 @@ mod events;
 mod factors;
 mod groups;
 mod limits;
+pub mod mail;
 pub mod maintenance;
 mod organizations;
 mod policies;

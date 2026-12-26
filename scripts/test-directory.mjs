@@ -27,10 +27,18 @@ export function startDirectory() {
   docker('build', '--quiet', '--tag', name, join(import.meta.dirname, '../tests/directory'));
   const ports = ['--publish', '127.0.0.1:55389:389', '--publish', '127.0.0.1:55636:636'];
   docker('run', '--rm', '--detach', '--name', name, ...ports, name);
-  const certificate = join(mkdtempSync(join(tmpdir(), 'cyphrnex-directory-')), 'ca.crt');
-  docker('cp', `${name}:/certs/ca.crt`, certificate);
-  // The server trusts what this file contains, as it does with an own authority of a company.
-  return { SSL_CERT_FILE: certificate };
+  const folder = mkdtempSync(join(tmpdir(), 'cyphrnex-directory-'));
+  const copy = (file) => {
+    docker('cp', `${name}:/certs/${file}`, join(folder, file));
+    return join(folder, file);
+  };
+  return {
+    // The server trusts what this file contains, as it does with an own authority of a company.
+    SSL_CERT_FILE: copy('ca.crt'),
+    // Synthetic, for other test servers on 127.0.0.1.
+    TEST_CERTIFICATE: copy('server.crt'),
+    TEST_KEY: copy('server.key'),
+  };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

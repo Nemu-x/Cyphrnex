@@ -23,6 +23,7 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Interface | Components with a stand-in for the server, accessibility with axe | `apps/web/src/**/*.test.tsx` |
 | Contrast, translations | Every theme and every key | `packages/themes`, `packages/i18n` |
 | Whole system | Chromium against the Docker stack: web vault, passkeys, teams with two people, company account, directory with an own certificate authority, extension, offline start | `tests/browser` |
+| Email | A mail server that also refuses, disappears and hides its encryption: settings, invitations, notices | `crates/e2e/tests/e2e/mail.rs` |
 | Certificates and proxies | Pebble, the test server of Let's Encrypt, with proofs over HTTP and a stand-in for Cloudflare: renewal without interruption, rollback, an unreachable authority. Invented addresses | `tests/browser/certificates.test.mjs` |
 | Backup and restore | Damaged files, wrong keys, restore into a second installation, sign-in there | `tests/browser/backup.test.mjs` |
 | Dependencies | Advisories, licences, sources, secrets in the history | `deny.toml`, `scripts` |
@@ -38,6 +39,7 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Web vault in Firefox | Opened by hand in 0.1, no automatic tests |
 | Safari, iOS, Android | **Not tested** |
 | Identity providers | Synthetic OpenID Connect provider and OpenLDAP. Entra ID, Active Directory, Keycloak, Google: **not tested** |
+| Mail servers | Synthetic one only. Microsoft 365, Exchange, Postfix: **not tested** |
 | Passkeys | Virtual authenticator only. Real security keys and phones: **not tested** |
 
 ## Done once by hand

@@ -23,6 +23,7 @@ export const errorCodes = [
   'lastAdministrator',
   'lastManager',
   'lastOwner',
+  'mailUnavailable',
   'missingSecret',
   'missingTitle',
   'network',

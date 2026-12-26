@@ -10,6 +10,7 @@ import { useCopy } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Backups } from './Backups.tsx';
 import { EventLog } from './EventLog.tsx';
+import { Mail } from './Mail.tsx';
 import { Providers } from './Providers.tsx';
 import { Rules } from './Rules.tsx';
 import { Server as ServerState } from './Server.tsx';
@@ -145,6 +146,7 @@ export function Administration({ server, security, email }: Props) {
       )}
       <ServerState server={server} />
       <Backups server={server} />
+      <Mail server={server} security={security} />
       <Providers server={server} security={security} />
       <Rules server={server} security={security} />
       <EventLog load={server.events} kinds={serverEventKinds} />
@@ -171,13 +173,15 @@ function Invite({
   const { message, copy } = useCopy();
   const [email, setEmail] = useState('');
   const [administrator, setAdministrator] = useState(false);
-  const [invited, setInvited] = useState<{ email: string; code: string } | null>(null);
+  const [invited, setInvited] = useState<{ email: string; code: string; emailed: boolean } | null>(
+    null,
+  );
   const { run, busy, status } = useConfirmed(security);
 
   async function submit() {
     setInvited(null);
     await run(async () => {
-      setInvited({ email, code: await server.invite(email, administrator) });
+      setInvited({ email, ...(await server.invite(email, administrator)) });
       setEmail('');
       setAdministrator(false);
       await onChanged();
@@ -224,7 +228,12 @@ function Invite({
       {status}
       {invited && (
         <div role="status">
-          <p>{t('admin.invited', { email: invited.email, address: location.origin })}</p>
+          <p>
+            {t(invited.emailed ? 'admin.emailed' : 'admin.invited', {
+              email: invited.email,
+              address: location.origin,
+            })}
+          </p>
           <output className="recovery-code mono">{invited.code}</output>
           <button
             type="button"

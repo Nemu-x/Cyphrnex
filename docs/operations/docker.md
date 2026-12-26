@@ -99,6 +99,12 @@ This is the address that Cyphrnex sees, the first value of the lines in `docker 
 
 See [sign in with company accounts](company-sign-in.md) for Microsoft Entra ID and other providers.
 
+## Email
+
+Optional, under **Admin → Email**. With a mail server, Cyphrnex sends invitations and tells people when their password, recovery code or second factors change. It connects with encryption only and saves the settings after a test message to you was accepted. A mail server with an internal certificate authority needs `certs/ca.crt`, see [company accounts](company-sign-in.md).
+
+Links to organizations are never sent by the server, because they contain a secret that it must not know.
+
 ## When no administrator can sign in
 
 Make an existing account an active administrator. This needs access to the server:

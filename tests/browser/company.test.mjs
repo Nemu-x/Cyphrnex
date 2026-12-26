@@ -99,7 +99,10 @@ test('people sign in with their company account', { timeout: 120_000 }, async (t
     await form.getByRole('button', { name: 'Save' }).click();
     await page.getByText('Saved. The provider answered.').waitFor();
     await page.getByLabel(/Require the company account/).check();
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page
+      .getByRole('form', { name: 'Rules for everyone' })
+      .getByRole('button', { name: 'Save' })
+      .click();
     await page.getByText('The rules apply at the next sign-in.').waitFor();
     assert.deepEqual(problems, []);
   });

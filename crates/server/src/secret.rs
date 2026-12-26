@@ -25,6 +25,8 @@ pub(crate) enum Purpose {
     SecondFactor,
     /// Client secrets, bound to the identity provider.
     IdentityProvider,
+    /// The password for the mail server.
+    Mail,
 }
 
 pub(crate) struct InstallationSecret {
@@ -87,6 +89,7 @@ impl InstallationSecret {
         let label: &[u8] = match purpose {
             Purpose::SecondFactor => b"second-factor",
             Purpose::IdentityProvider => b"identity-provider",
+            Purpose::Mail => b"mail",
         };
         let mut key = Zeroizing::new([0; 32]);
         let result = Hkdf::<Sha256>::new(None, &*self.key).expand(label, &mut *key);

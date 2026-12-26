@@ -18,8 +18,9 @@ export function administration(send: Send): Administration {
     },
     async invite(email, administrator) {
       const body = JSON.stringify({ email, administrator });
-      return (JSON.parse(await send('POST', '/api/admin/invitations', body)) as { code: string })
-        .code;
+      return JSON.parse(await send('POST', '/api/admin/invitations', body)) as Awaited<
+        ReturnType<Administration['invite']>
+      >;
     },
     async withdraw(invitation) {
       await send('DELETE', `/api/admin/invitations/${invitation}`);
@@ -35,6 +36,17 @@ export function administration(send: Send): Administration {
     },
     async system() {
       return JSON.parse(await send('GET', '/api/admin/system')) as SystemState;
+    },
+    async mail() {
+      return JSON.parse(await send('GET', '/api/admin/mail')) as Awaited<
+        ReturnType<Administration['mail']>
+      >;
+    },
+    async saveMail(settings, password) {
+      await send('PUT', '/api/admin/mail', JSON.stringify({ settings, password }));
+    },
+    async removeMail() {
+      await send('DELETE', '/api/admin/mail');
     },
     async backups() {
       return JSON.parse(await send('GET', '/api/admin/backups')) as BackupState;
