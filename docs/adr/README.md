@@ -17,3 +17,4 @@ An ADR records one decision, the evidence behind it and its consequences. *Propo
 | [0011](0011-directories.md) | LDAP and Active Directory as identity providers | Accepted within the roadmap, external review pending |
 | [0012](0012-certificates.md) | Manual and automatic certificates, trusted proxies | Accepted within the roadmap |
 | [0013](0013-email.md) | Email for invitations and notices, never for recovery | Accepted within the roadmap |
+| [0014](0014-saml.md) | Leave SAML out of the first beta | **Proposed**, decision of the owner |

@@ -71,6 +71,7 @@ Safari and native mobile applications follow later. Phones use the installable w
 
 | Decision | Blocks |
 | --- | --- |
+| Leave SAML out of the first beta, [ADR 0014](adr/0014-saml.md) | Completing 0.4 as planned |
 | Fix the billing of GitHub Actions, or publish the repository | Automatic checks, the release workflow |
 | Publish the repository or buy GitHub Pro | Enforcing the [branch rules](operations/releases.md#branch-rules), free verifiable build attestations |
 | Access to a Mac with Xcode, and an Apple Developer membership (paid yearly) | Building, testing and distributing the Safari extension |
