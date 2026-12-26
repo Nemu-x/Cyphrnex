@@ -1,0 +1,22 @@
+[package]
+name = "cyphrnex-vault"
+description = "Vault item model and one-time password handling"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+data-encoding.workspace = true
+percent-encoding.workspace = true
+secrecy.workspace = true
+thiserror.workspace = true
+totp-rs.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
