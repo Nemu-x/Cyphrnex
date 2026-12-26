@@ -116,8 +116,13 @@ pub(crate) fn describe(headers: &HeaderMap) -> String {
         ("Mac OS X", "macOS"),
         ("Linux", "Linux"),
     ]);
-    let extension = wants_token(headers).then_some("Extension");
-    let parts: Vec<_> = [extension, browser, system].into_iter().flatten().collect();
+    let client = headers
+        .get(CLIENT_HEADER)
+        .map(|name| match name.as_bytes() {
+            b"desktop" => "Desktop",
+            _ => "Extension",
+        });
+    let parts: Vec<_> = [client, browser, system].into_iter().flatten().collect();
     parts.join(", ")
 }
 
@@ -325,6 +330,16 @@ mod tests {
             ("<script>", ""),
         ] {
             assert_eq!(describe(agent), expected);
+        }
+        let mut headers = HeaderMap::new();
+        let agent = HeaderValue::from_static("Cyphrnex/0.1.0 (Windows)");
+        headers.insert(header::USER_AGENT, agent);
+        for (client, expected) in [
+            ("desktop", "Desktop, Windows"),
+            ("<script>", "Extension, Windows"),
+        ] {
+            headers.insert(CLIENT_HEADER, HeaderValue::from_static(client));
+            assert_eq!(super::describe(&headers), expected);
         }
     }
 }
