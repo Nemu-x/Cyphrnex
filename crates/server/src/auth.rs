@@ -23,6 +23,7 @@ use uuid::Uuid;
 use crate::{
     AppState,
     admin::{self, Admission},
+    company,
     error::ApiError,
     events::{Event, Kind},
     factors::{self, PendingFactor},
@@ -132,7 +133,7 @@ impl AuthState {
 }
 
 /// Set by Nginx, which overwrites whatever the client sent.
-fn client_address(headers: &HeaderMap) -> &str {
+pub(crate) fn client_address(headers: &HeaderMap) -> &str {
     headers
         .get("x-real-ip")
         .and_then(|value| value.to_str().ok())
@@ -178,7 +179,8 @@ pub(crate) async fn register_start(
 ) -> Result<Json<RegistrationChallenge>, ApiError> {
     let email = normalize_email(&body.email).ok_or(ApiError::BadRequest)?;
     let keys = state.auth.limit("register", "", &headers)?;
-    let admission = admin::check_code(&state, &email, &body.registration_code).await?;
+    let proven = company::proven(&state, &headers);
+    let admission = admin::check_code(&state, &email, &body.registration_code, proven).await?;
     state.auth.succeeded(&keys);
     // Chosen here: a client must not get answers for someone else's account.
     let account = Uuid::new_v4();
@@ -236,7 +238,7 @@ pub(crate) async fn register_finish(
     }
 
     let mut transaction = state.pool.begin().await?;
-    let administrator = admin::admit(&mut transaction, admission).await?;
+    let administrator = admin::admit(&mut transaction, admission.clone()).await?;
     let created = sqlx::query(
         "INSERT INTO accounts (id, email, password_record, kdf_memory_kib, kdf_passes, kdf_lanes,
             password_wrapped_key, recovery_verifier, recovery_wrapped_key, key_version,
@@ -263,6 +265,9 @@ pub(crate) async fn register_finish(
     .await?;
     if created.rows_affected() == 0 {
         return Err(ApiError::EmailTaken);
+    }
+    if let Admission::Company(proven) = &admission {
+        company::link_new(&mut transaction, proven, account).await?;
     }
     let created = sqlx::query(
         "INSERT INTO collections (id, owner_account_id, key_version, wrapped_key, name, name_revision)
@@ -366,9 +371,13 @@ pub(crate) async fn login_finish(
     let mut transaction = state.pool.begin().await?;
     // Checked before the second factor, so that nobody is asked for it in vain.
     check_credentials(&mut transaction, credentials).await?;
+    let proven = company::proven(&state, &headers);
+    company::check(&mut transaction, proven.as_ref(), credentials.account).await?;
     if let Some((pending, mut challenge)) =
         PendingFactor::required(&state, &mut transaction, credentials).await?
     {
+        // Nothing is linked before the second factor is proven as well.
+        transaction.rollback().await?;
         challenge.attempt = state.auth.second_factors.insert(pending);
         let result = LoginResult {
             session: None,
@@ -378,6 +387,7 @@ pub(crate) async fn login_finish(
     }
     let response = open_session(&mut transaction, credentials.account, &headers).await?;
     transaction.commit().await?;
+    company::used(&state, &headers);
     Ok(response)
 }
 
@@ -412,8 +422,11 @@ pub(crate) async fn second_factor(
         }
         return Err(ApiError::WrongCode);
     }
+    let proven = company::proven(&state, &headers);
+    company::check(&mut transaction, proven.as_ref(), credentials.account).await?;
     let response = open_session(&mut transaction, credentials.account, &headers).await?;
     transaction.commit().await?;
+    company::used(&state, &headers);
     // Not reset: the owner signing in must not give an attacker more attempts.
     limiter.forgive(&subject);
     Ok(response)

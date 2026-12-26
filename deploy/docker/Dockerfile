@@ -17,8 +17,16 @@ RUN cargo fetch --locked && sh /rust-licenses.sh > /rust-licenses.txt
 
 FROM rust AS server
 ARG TARGETARCH
-# No dependency contains C code, so Rust's own linker is sufficient.
-ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
+# Only ring, the cryptography for TLS, contains C and assembly. Clang compiles them for
+# both architectures, for AMD64 with a few headers of musl. Rust's own linker is sufficient.
+RUN apt-get update && apt-get install --yes --no-install-recommends clang llvm musl-dev && rm -rf /var/lib/apt/lists/* \
+    && ln -s /usr/include/*-linux-musl /usr/include/musl
+ENV CC_x86_64_unknown_linux_musl=clang \
+    CC_aarch64_unknown_linux_musl=clang \
+    AR_x86_64_unknown_linux_musl=llvm-ar \
+    AR_aarch64_unknown_linux_musl=llvm-ar \
+    CFLAGS_x86_64_unknown_linux_musl="-nostdlibinc -isystem /usr/include/musl" \
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
     CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 RUN --mount=type=cache,target=/src/target,id=server-$TARGETARCH \
     case "$TARGETARCH" in \

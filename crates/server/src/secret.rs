@@ -18,6 +18,15 @@ use crate::{SetupError, error::ApiError};
 
 const PREFIX: &str = "cyphrnex-server-secret-1";
 
+/// What an encrypted value is for. Each purpose has its own key.
+#[derive(Clone, Copy)]
+pub(crate) enum Purpose {
+    /// Secrets of authenticator apps, bound to the account.
+    SecondFactor,
+    /// Client secrets, bound to the identity provider.
+    IdentityProvider,
+}
+
 pub(crate) struct InstallationSecret {
     /// Verifies master passwords.
     pub(crate) password: ServerSecret,
@@ -72,26 +81,34 @@ impl InstallationSecret {
         uuid::Builder::from_random_bytes(bytes).into_uuid()
     }
 
-    /// Encrypts secrets that the server itself must be able to use, currently those of
-    /// authenticator apps for signing in. They must not be readable in a stolen
-    /// database. Never used for anything that belongs to a vault.
-    fn cipher(&self) -> XChaCha20Poly1305 {
+    /// Encrypts secrets that the server itself must be able to use. They must not be
+    /// readable in a stolen database. Never used for anything that belongs to a vault.
+    fn cipher(&self, purpose: Purpose) -> XChaCha20Poly1305 {
+        let label: &[u8] = match purpose {
+            Purpose::SecondFactor => b"second-factor",
+            Purpose::IdentityProvider => b"identity-provider",
+        };
         let mut key = Zeroizing::new([0; 32]);
-        let result = Hkdf::<Sha256>::new(None, &*self.key).expand(b"second-factor", &mut *key);
+        let result = Hkdf::<Sha256>::new(None, &*self.key).expand(label, &mut *key);
         assert!(result.is_ok(), "HKDF output length is fixed and valid");
         XChaCha20Poly1305::new(<&Key>::from(&*key))
     }
 
-    /// Returns `nonce (24) | ciphertext | tag (16)`, bound to the account.
-    pub(crate) fn seal(&self, secret: &[u8], account: Uuid) -> Result<Vec<u8>, ApiError> {
+    /// Returns `nonce (24) | ciphertext | tag (16)`, bound to its owner.
+    pub(crate) fn seal(
+        &self,
+        purpose: Purpose,
+        secret: &[u8],
+        owner: Uuid,
+    ) -> Result<Vec<u8>, ApiError> {
         let mut nonce = [0; 24];
         getrandom::fill(&mut nonce).map_err(|_| ApiError::Internal)?;
         let payload = Payload {
             msg: secret,
-            aad: account.as_bytes(),
+            aad: owner.as_bytes(),
         };
         let sealed = self
-            .cipher()
+            .cipher(purpose)
             .encrypt(<&XNonce>::from(&nonce), payload)
             .map_err(|_| ApiError::Internal)?;
         Ok([nonce.as_slice(), &sealed].concat())
@@ -100,15 +117,16 @@ impl InstallationSecret {
     /// Reverses [`Self::seal`].
     pub(crate) fn open(
         &self,
+        purpose: Purpose,
         sealed: &[u8],
-        account: Uuid,
+        owner: Uuid,
     ) -> Result<Zeroizing<Vec<u8>>, ApiError> {
         let (nonce, sealed) = sealed.split_first_chunk::<24>().ok_or(ApiError::Internal)?;
         let payload = Payload {
             msg: sealed,
-            aad: account.as_bytes(),
+            aad: owner.as_bytes(),
         };
-        self.cipher()
+        self.cipher(purpose)
             .decrypt(<&XNonce>::from(nonce), payload)
             .map(Zeroizing::new)
             .map_err(|_| ApiError::Internal)
@@ -174,12 +192,15 @@ mod tests {
     fn sealed_values_belong_to_one_account() {
         let secret = InstallationSecret::generate().unwrap();
         let account = Uuid::new_v4();
-        let sealed = secret.seal(b"value", account).unwrap();
-        assert_eq!(*secret.open(&sealed, account).unwrap(), b"value");
-        assert!(secret.open(&sealed, Uuid::new_v4()).is_err());
-        assert!(secret.open(&sealed[..20], account).is_err());
+        let purpose = Purpose::SecondFactor;
+        let sealed = secret.seal(purpose, b"value", account).unwrap();
+        assert_eq!(*secret.open(purpose, &sealed, account).unwrap(), b"value");
+        assert!(secret.open(purpose, &sealed, Uuid::new_v4()).is_err());
+        assert!(secret.open(purpose, &sealed[..20], account).is_err());
+        let foreign = secret.open(Purpose::IdentityProvider, &sealed, account);
+        assert!(foreign.is_err());
         let other = InstallationSecret::generate().unwrap();
-        assert!(other.open(&sealed, account).is_err());
+        assert!(other.open(purpose, &sealed, account).is_err());
     }
 
     #[test]

@@ -149,7 +149,7 @@ async fn rules_can_require_a_second_factor(pool: PgPool) {
     let policies = |change: serde_json::Value| {
         let mut policies = json!({
             "secondFactorRequired": true, "minPasswordLength": 14, "maxLockMinutes": 15,
-            "trashDays": 7, "historyLimit": 3, "eventDays": 365,
+            "trashDays": 7, "historyLimit": 3, "eventDays": 365, "companySignInRequired": false,
         });
         for (key, value) in change.as_object().unwrap() {
             policies[key] = value.clone();
@@ -168,7 +168,7 @@ async fn rules_can_require_a_second_factor(pool: PgPool) {
         json!({"minPasswordLength": 11}),
         json!({"maxLockMinutes": 0}),
         json!({"trashDays": 0}),
-        json!({"historyLimit": 101, "eventDays": 365}),
+        json!({"historyLimit": 101, "eventDays": 365, "companySignInRequired": false}),
     ] {
         admin
             .call(Method::PUT, "/api/admin/policies", &policies(invalid))

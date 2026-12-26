@@ -20,13 +20,14 @@ use uuid::Uuid;
 use crate::{
     AppState,
     access::{Administrator, ConfirmedAdministrator},
+    company::{self, Proven},
     error::ApiError,
     events::{Event, Kind},
     factors, policies,
 };
 
 /// Why someone may create an account.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) enum Admission {
     /// The first administrator, who knows the setup code of the server.
     Setup,
@@ -35,6 +36,8 @@ pub(crate) enum Admission {
     /// Someone who was invited to an organization. Uses its invitation up only when
     /// joining, which needs the account.
     Organization(Uuid),
+    /// Someone whom the identity provider of the company knows.
+    Company(Proven),
 }
 
 fn hash(code: &str) -> [u8; 32] {
@@ -62,10 +65,12 @@ pub(crate) async fn setup_state(
 ) -> Result<Json<SetupState>, ApiError> {
     let mut connection = state.pool.acquire().await?;
     let needed = !has_administrator(&mut connection).await?;
-    let min_password_length = policies::load(&mut connection).await?.min_password_length;
+    let policies = policies::load(&mut connection).await?;
     Ok(Json(SetupState {
         needed,
-        min_password_length,
+        min_password_length: policies.min_password_length,
+        company_sign_in_required: policies.company_sign_in_required,
+        providers: company::choices(&mut connection).await?,
     }))
 }
 
@@ -74,6 +79,7 @@ pub(crate) async fn check_code(
     state: &AppState,
     email: &str,
     code: &str,
+    proven: Option<Proven>,
 ) -> Result<Admission, ApiError> {
     let access = BASE64URL_NOPAD.decode(code.trim().as_bytes());
     let code = hash(code.trim());
@@ -88,6 +94,11 @@ pub(crate) async fn check_code(
         } else {
             Err(ApiError::RegistrationClosed)
         };
+    }
+    if let Some(proven) = proven
+        && company::may_register(&mut connection, &proven, email).await?
+    {
+        return Ok(Admission::Company(proven));
     }
     let admission = sqlx::query_scalar(
         "SELECT id FROM invitations
@@ -129,6 +140,8 @@ pub(crate) async fn admit(
                 Ok(true)
             }
         }
+        // Checked when linking, once the account exists.
+        Admission::Company(_) => Ok(false),
         // It may have been withdrawn or replaced in the meantime.
         Admission::Invitation(id) => {
             sqlx::query_scalar("DELETE FROM invitations WHERE id = $1 RETURNING administrator")
@@ -153,7 +166,8 @@ pub(crate) async fn people(
     _: Administrator,
 ) -> Result<Json<People>, ApiError> {
     let accounts = sqlx::query(
-        "SELECT id, email, administrator, disabled, enrolled
+        "SELECT id, email, administrator, disabled, enrolled,
+                EXISTS (SELECT 1 FROM identities WHERE account_id = id) AS linked
              FROM accounts JOIN second_factors ON account_id = id ORDER BY email",
     )
     .fetch_all(&state.pool)
@@ -166,6 +180,7 @@ pub(crate) async fn people(
             administrator: row.try_get("administrator")?,
             disabled: row.try_get("disabled")?,
             second_factor: row.try_get("enrolled")?,
+            linked: row.try_get("linked")?,
         })
     })
     .collect::<Result<_, sqlx::Error>>()?;

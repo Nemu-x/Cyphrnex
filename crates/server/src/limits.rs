@@ -77,6 +77,16 @@ impl<T> Attempts<T> {
         map.insert(id, (Instant::now(), value));
     }
 
+    /// Reads a result that stays valid until it is taken.
+    pub(crate) fn peek(&self, id: Uuid) -> Option<T>
+    where
+        T: Clone,
+    {
+        let map = lock(&self.map);
+        let (started, value) = map.get(&id)?;
+        (started.elapsed() < self.lifetime).then(|| value.clone())
+    }
+
     pub(crate) fn take(&self, id: Uuid) -> Option<T> {
         let (started, value) = lock(&self.map).remove(&id)?;
         (started.elapsed() < self.lifetime).then_some(value)

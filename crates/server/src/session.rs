@@ -65,14 +65,14 @@ fn hash(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-fn cookie(headers: &HeaderMap) -> Option<&str> {
+pub(crate) fn cookie<'a>(headers: &'a HeaderMap, wanted: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find_map(|(name, value)| (name == COOKIE).then_some(value))
+        .find_map(|(name, value)| (name == wanted).then_some(value))
 }
 
 fn bearer(headers: &HeaderMap) -> Option<&str> {
@@ -209,7 +209,7 @@ impl FromRequestParts<AppState> for CurrentAccount {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let token = bearer(&parts.headers)
-            .or_else(|| cookie(&parts.headers))
+            .or_else(|| cookie(&parts.headers, COOKIE))
             .ok_or(ApiError::Unauthenticated)?;
         let token_hash = hash(token);
         // Clients that may stay open longer than an hour need a session as long.
