@@ -8,10 +8,8 @@ import {
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { IconButton } from '@cyphrnex/ui';
+import { isMultiline, SecretInput, templates, useFieldLabel } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
-import { isMultiline, templates } from './kinds.ts';
-import { SecretInput } from './SecretInput.tsx';
-import { useFieldLabel } from './useFieldLabel.ts';
 
 interface EditedField {
   key: number;

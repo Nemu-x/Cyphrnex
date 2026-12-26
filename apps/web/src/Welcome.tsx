@@ -7,9 +7,8 @@ import {
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { Icon } from '@cyphrnex/ui';
+import { SecretInput, useCopy } from '@cyphrnex/vault-ui';
 import { useId, useState, type ReactNode } from 'react';
-import { SecretInput } from './SecretInput.tsx';
-import { useCopy } from './useCopy.ts';
 
 type Mode = 'signIn' | 'register' | 'recover';
 const modes: Mode[] = ['signIn', 'register', 'recover'];

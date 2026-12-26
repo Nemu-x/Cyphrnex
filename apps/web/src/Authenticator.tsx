@@ -1,10 +1,7 @@
 import type { OpenVault, RecordSummary } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
+import { otpEntries, OtpRow, SearchField, useCopy } from '@cyphrnex/vault-ui';
 import { useState, type RefObject } from 'react';
-import { otpEntries } from './filter.ts';
-import { OtpRow } from './OtpRow.tsx';
-import { SearchField } from './SearchField.tsx';
-import { useCopy } from './useCopy.ts';
 
 interface Props {
   vault: OpenVault;
@@ -28,6 +25,7 @@ export function Authenticator({ vault, records, searchRef, onAdd }: Props) {
         </button>
       </div>
       <SearchField
+        shortcut="Ctrl K"
         label={t('authenticator.search')}
         value={query}
         inputRef={searchRef}

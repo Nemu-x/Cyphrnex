@@ -1,5 +1,6 @@
 import '@cyphrnex/themes/tokens.css';
 import '@cyphrnex/ui/styles.css';
+import '@cyphrnex/vault-ui/styles.css';
 import './app.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

@@ -9,16 +9,14 @@ import {
 import { createI18n, I18nextProvider, useTranslation } from '@cyphrnex/i18n';
 import type { ThemeId } from '@cyphrnex/themes';
 import { Icon, type IconName } from '@cyphrnex/ui';
+import { filterRecords, templates, useAutoLock, type View } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Authenticator } from './Authenticator.tsx';
 import { Editor } from './Editor.tsx';
-import { filterRecords, type View } from './filter.ts';
-import { templates } from './kinds.ts';
 import { loadLanguage, loadTheme, saveTheme } from './preferences.ts';
 import { RecordDetail } from './RecordDetail.tsx';
 import { RecordList } from './RecordList.tsx';
 import { Settings } from './Settings.tsx';
-import { useAutoLock } from './useAutoLock.ts';
 import { Welcome } from './Welcome.tsx';
 
 const server = connect();

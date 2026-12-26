@@ -1,10 +1,8 @@
 import type { RecordSummary } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { Icon, IconButton } from '@cyphrnex/ui';
+import { SearchField, subtitleOf, templates } from '@cyphrnex/vault-ui';
 import type { KeyboardEvent, RefObject } from 'react';
-import { subtitleOf } from './filter.ts';
-import { templates } from './kinds.ts';
-import { SearchField } from './SearchField.tsx';
 
 interface Props {
   records: RecordSummary[];
@@ -43,6 +41,7 @@ export function RecordList({
     <section className="list" aria-label={t('vault.records')}>
       <div className="list-tools">
         <SearchField
+          shortcut="Ctrl K"
           label={t('vault.search')}
           value={query}
           inputRef={searchRef}

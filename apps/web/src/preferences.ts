@@ -1,4 +1,4 @@
-import { isLanguageId, type LanguageId } from '@cyphrnex/i18n';
+import { isLanguageId, systemLanguage, type LanguageId } from '@cyphrnex/i18n';
 import { defaultTheme, isThemeId, type ThemeId } from '@cyphrnex/themes';
 
 /**
@@ -35,7 +35,7 @@ export function saveTheme(theme: ThemeId) {
 
 export function loadLanguage(): LanguageId {
   const stored = read(LANGUAGE_KEY);
-  return isLanguageId(stored) ? stored : 'en';
+  return isLanguageId(stored) ? stored : systemLanguage();
 }
 
 export function saveLanguage(language: LanguageId) {
