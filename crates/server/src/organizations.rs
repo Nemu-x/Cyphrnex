@@ -1,0 +1,668 @@
+//! Organizations, their members and invitations.
+//!
+//! The server decides who belongs to an organization and with which role. It cannot
+//! vouch for anyone's keys: clients check invitations and certificates themselves.
+
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
+use cyphrnex_protocol::{
+    AcceptInvitation, AccessChange, AccessReason, ChangeMember, CollectionEntry, CollectionGrant,
+    ConfirmMember, CreateOrganization, Grant, Group, InvitationDetails, InviteMember, KeyFor,
+    MemberEntry, MemberInvitation, OpenInvitation, OrganizationDetails, Rename, Role,
+    normalize_email,
+};
+use sha2::{Digest, Sha256};
+use sqlx::{PgConnection, Row, postgres::PgRow};
+use uuid::Uuid;
+
+use crate::{
+    AppState,
+    access::{
+        Administrator, Approval, Change, Member, Membership, lock_organization, role_from,
+        role_name,
+    },
+    error::ApiError,
+    events::{Event, Kind},
+    session::ConfirmedAccount,
+};
+
+/// Format, encapsulated key, ciphertext and signature.
+pub(crate) const SEALED_KEY_LEN: usize = 145;
+const WRAPPED_KEY_LEN: usize = 73;
+
+pub(crate) fn check_lengths(values: &[(&[u8], usize)]) -> Result<(), ApiError> {
+    let valid = values.iter().all(|(value, length)| value.len() == *length);
+    valid.then_some(()).ok_or(ApiError::BadRequest)
+}
+
+pub(crate) fn check_name(name: &str) -> Result<&str, ApiError> {
+    let name = name.trim();
+    let valid = !name.is_empty() && name.chars().count() <= 100 && !name.contains(char::is_control);
+    valid.then_some(name).ok_or(ApiError::BadRequest)
+}
+
+/// Creating organizations is reserved for administrators of the server, because
+/// organizations may invite people who have no account yet.
+pub(crate) async fn create(
+    State(state): State<AppState>,
+    administrator: Administrator,
+    Json(body): Json<CreateOrganization>,
+) -> Result<StatusCode, ApiError> {
+    let name = check_name(&body.name)?;
+    check_lengths(&[
+        (&body.wrapped_signing_key.0, WRAPPED_KEY_LEN),
+        (&body.management_key.0, SEALED_KEY_LEN),
+        (&body.pin.0, WRAPPED_KEY_LEN),
+        (&body.certificate.0, 64),
+    ])?;
+    let account = administrator.id();
+    let mut transaction = state.pool.begin().await?;
+    let created = sqlx::query(
+        "INSERT INTO organizations (id, name, wrapped_signing_key) VALUES ($1, $2, $3)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(body.id)
+    .bind(name)
+    .bind(body.wrapped_signing_key.0)
+    .execute(&mut *transaction)
+    .await?;
+    if created.rows_affected() == 0 {
+        return Err(ApiError::Conflict);
+    }
+    sqlx::query(
+        "INSERT INTO members (organization_id, account_id, role, pin) VALUES ($1, $2, 'owner', $3)",
+    )
+    .bind(body.id)
+    .bind(account)
+    .bind(body.pin.0)
+    .execute(&mut *transaction)
+    .await?;
+    insert_certificate(&mut transaction, body.id, account, &body.certificate.0).await?;
+    sqlx::query(
+        "INSERT INTO management_keys (organization_id, account_id, sender_id, sealed_key)
+         VALUES ($1, $2, $2, $3)",
+    )
+    .bind(body.id)
+    .bind(account)
+    .bind(body.management_key.0)
+    .execute(&mut *transaction)
+    .await?;
+    Event::by(account, Kind::OrganizationCreated)
+        .subject(body.id)
+        .name(name)
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::CREATED)
+}
+
+/// The certified keys are those the account has now. A client that signed others
+/// produces a certificate that nobody accepts.
+async fn insert_certificate(
+    connection: &mut PgConnection,
+    organization: Uuid,
+    account: Uuid,
+    signature: &[u8],
+) -> Result<(), ApiError> {
+    sqlx::query(
+        "INSERT INTO certificates (organization_id, account_id, key_version, email,
+            sealing_public_key, signing_public_key, signature)
+         SELECT $1, id, key_version, email, sealing_public_key, signing_public_key, $3
+         FROM accounts WHERE id = $2
+         ON CONFLICT (organization_id, account_id, key_version)
+            DO UPDATE SET signature = excluded.signature",
+    )
+    .bind(organization)
+    .bind(account)
+    .bind(signature)
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn rename(
+    State(state): State<AppState>,
+    member: Member,
+    Path(organization): Path<Uuid>,
+    Json(body): Json<Rename>,
+) -> Result<StatusCode, ApiError> {
+    let name = check_name(&body.name)?;
+    let mut transaction = state.pool.begin().await?;
+    Membership::load(&mut transaction, &member, organization)
+        .await?
+        .administers()?;
+    sqlx::query("UPDATE organizations SET name = $2 WHERE id = $1")
+        .bind(organization)
+        .bind(name)
+        .execute(&mut *transaction)
+        .await?;
+    Event::by(member.id, Kind::OrganizationRenamed)
+        .organization(organization)
+        .name(name)
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Erases the organization with all of its records.
+pub(crate) async fn delete(
+    State(state): State<AppState>,
+    member: Member,
+    _: ConfirmedAccount,
+    Path(organization): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let mut transaction = state.pool.begin().await?;
+    Membership::load(&mut transaction, &member, organization)
+        .await?
+        .at_least(Role::Owner)?;
+    let name: String = sqlx::query_scalar("DELETE FROM organizations WHERE id = $1 RETURNING name")
+        .bind(organization)
+        .fetch_one(&mut *transaction)
+        .await?;
+    Event::by(member.id, Kind::OrganizationDeleted)
+        .subject(organization)
+        .name(&name)
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Inviting the same address again replaces the earlier link.
+pub(crate) async fn invite(
+    State(state): State<AppState>,
+    member: Member,
+    Path(organization): Path<Uuid>,
+    Json(body): Json<InviteMember>,
+) -> Result<StatusCode, ApiError> {
+    let email = normalize_email(&body.email).ok_or(ApiError::BadRequest)?;
+    // The secret is bound to the address as the client wrote it.
+    if email != body.email {
+        return Err(ApiError::BadRequest);
+    }
+    check_lengths(&[
+        (&body.access_hash.0, 32),
+        (&body.wrapped_secret.0, WRAPPED_KEY_LEN),
+    ])?;
+    let mut transaction = state.pool.begin().await?;
+    lock_organization(&mut transaction, organization).await?;
+    Membership::load(&mut transaction, &member, organization)
+        .await?
+        .manages(body.role)?;
+    let belongs: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM members JOIN accounts ON id = account_id
+         WHERE organization_id = $1 AND email = $2)",
+    )
+    .bind(organization)
+    .bind(&email)
+    .fetch_one(&mut *transaction)
+    .await?;
+    if belongs {
+        return Err(ApiError::EmailTaken);
+    }
+    sqlx::query("DELETE FROM organization_invitations WHERE organization_id = $1 AND email = $2")
+        .bind(organization)
+        .bind(&email)
+        .execute(&mut *transaction)
+        .await?;
+    let created = sqlx::query(
+        "INSERT INTO organization_invitations
+            (id, organization_id, email, role, access_hash, wrapped_secret)
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(body.id)
+    .bind(organization)
+    .bind(&email)
+    .bind(role_name(body.role))
+    .bind(body.access_hash.0)
+    .bind(body.wrapped_secret.0)
+    .execute(&mut *transaction)
+    .await?;
+    if created.rows_affected() == 0 {
+        return Err(ApiError::Conflict);
+    }
+    Event::by(member.id, Kind::MemberInvited)
+        .organization(organization)
+        .name(&email)
+        .detail(role_name(body.role))
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::CREATED)
+}
+
+pub(crate) async fn withdraw(
+    State(state): State<AppState>,
+    member: Member,
+    Path((organization, invitation)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let mut transaction = state.pool.begin().await?;
+    let membership = Membership::load(&mut transaction, &member, organization).await?;
+    let row = sqlx::query(
+        "DELETE FROM organization_invitations WHERE id = $1 AND organization_id = $2
+         RETURNING email, role",
+    )
+    .bind(invitation)
+    .bind(organization)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    membership.manages(role_from(row.try_get("role")?)?)?;
+    Event::by(member.id, Kind::MemberInvitationWithdrawn)
+        .organization(organization)
+        .name(row.try_get("email")?)
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// An invitation that can still be accepted, if `access` proves that the link is known.
+pub(crate) async fn find_invitation(
+    connection: &mut PgConnection,
+    invitation: Uuid,
+    access: &[u8],
+) -> Result<PgRow, ApiError> {
+    sqlx::query(
+        "SELECT i.organization_id, o.name, i.email, i.role
+         FROM organization_invitations i JOIN organizations o ON o.id = i.organization_id
+         WHERE i.id = $1 AND i.access_hash = $2 AND i.account_id IS NULL
+           AND i.created_at > now() - interval '7 days'",
+    )
+    .bind(invitation)
+    .bind(Sha256::digest(access).as_slice())
+    .fetch_optional(connection)
+    .await?
+    .ok_or(ApiError::NotFound)
+}
+
+/// Works without an account. The link itself is the permission.
+pub(crate) async fn open_invitation(
+    State(state): State<AppState>,
+    Json(body): Json<OpenInvitation>,
+) -> Result<Json<InvitationDetails>, ApiError> {
+    let mut connection = state.pool.acquire().await?;
+    let row = find_invitation(&mut connection, body.id, &body.access.0).await?;
+    let email: String = row.try_get("email")?;
+    let registered = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE email = $1)")
+        .bind(&email)
+        .fetch_one(&mut *connection)
+        .await?;
+    Ok(Json(InvitationDetails {
+        organization: row.try_get("organization_id")?,
+        name: row.try_get("name")?,
+        role: role_from(row.try_get("role")?)?,
+        email,
+        registered,
+    }))
+}
+
+pub(crate) async fn accept_invitation(
+    State(state): State<AppState>,
+    member: Member,
+    Path(invitation): Path<Uuid>,
+    Json(body): Json<AcceptInvitation>,
+) -> Result<StatusCode, ApiError> {
+    check_lengths(&[(&body.vouch.0, 32), (&body.pin.0, WRAPPED_KEY_LEN)])?;
+    let mut transaction = state.pool.begin().await?;
+    let row = find_invitation(&mut transaction, invitation, &body.access.0).await?;
+    // The invitation is personal, and the vouch must be for the present keys.
+    let accepted = sqlx::query(
+        "UPDATE organization_invitations i SET account_id = a.id, vouch = $3, pin = $4
+         FROM accounts a
+         WHERE i.id = $1 AND a.id = $2 AND a.email = i.email AND a.key_version = $5
+           AND i.account_id IS NULL",
+    )
+    .bind(invitation)
+    .bind(member.id)
+    .bind(body.vouch.0)
+    .bind(body.pin.0)
+    .bind(i64::from(body.key_version))
+    .execute(&mut *transaction)
+    .await?;
+    if accepted.rows_affected() == 0 {
+        return Err(ApiError::Forbidden);
+    }
+    Event::by(member.id, Kind::InvitationAccepted)
+        .organization(row.try_get("organization_id")?)
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Turns an accepted invitation into a membership. The administrator's client has
+/// checked the vouch, which the server cannot.
+pub(crate) async fn confirm(
+    State(state): State<AppState>,
+    member: Member,
+    Path((organization, invitation)): Path<(Uuid, Uuid)>,
+    Json(body): Json<ConfirmMember>,
+) -> Result<StatusCode, ApiError> {
+    check_lengths(&[(&body.certificate.0, 64)])?;
+    let mut transaction = state.pool.begin().await?;
+    lock_organization(&mut transaction, organization).await?;
+    let membership = Membership::load(&mut transaction, &member, organization).await?;
+    membership.administers()?;
+    let row = sqlx::query(
+        "DELETE FROM organization_invitations i USING accounts a
+         WHERE i.id = $1 AND i.organization_id = $2 AND a.id = i.account_id AND a.key_version = $3
+         RETURNING i.account_id, i.role, i.pin",
+    )
+    .bind(invitation)
+    .bind(organization)
+    .bind(i64::from(body.key_version))
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    let account: Uuid = row.try_get("account_id")?;
+    let role: String = row.try_get("role")?;
+    let created = sqlx::query(
+        "INSERT INTO members (organization_id, account_id, role, pin) VALUES ($1, $2, $3, $4)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(organization)
+    .bind(account)
+    .bind(&role)
+    .bind(row.try_get::<Vec<u8>, _>("pin")?)
+    .execute(&mut *transaction)
+    .await?;
+    if created.rows_affected() == 0 {
+        return Err(ApiError::Conflict);
+    }
+    insert_certificate(&mut transaction, organization, account, &body.certificate.0).await?;
+    Event::by(member.id, Kind::MemberConfirmed)
+        .organization(organization)
+        .subject(account)
+        .detail(&role)
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Hands the key of the administrators to another one.
+pub(crate) async fn give_management_key(
+    State(state): State<AppState>,
+    member: Member,
+    Path(organization): Path<Uuid>,
+    Json(body): Json<KeyFor>,
+) -> Result<StatusCode, ApiError> {
+    check_lengths(&[(&body.sealed_key.0, SEALED_KEY_LEN)])?;
+    let mut connection = state.pool.acquire().await?;
+    Membership::load(&mut connection, &member, organization)
+        .await?
+        .administers()?;
+    // Never replaces a key that works.
+    let stored = sqlx::query(
+        "INSERT INTO management_keys (organization_id, account_id, sender_id, sealed_key)
+         SELECT organization_id, account_id, $3, $4 FROM members
+         WHERE organization_id = $1 AND account_id = $2 AND NOT suspended
+            AND role IN ('owner', 'administrator')
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(organization)
+    .bind(body.account)
+    .bind(member.id)
+    .bind(body.sealed_key.0)
+    .execute(&mut *connection)
+    .await?;
+    if stored.rows_affected() == 1 {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::Conflict)
+    }
+}
+
+async fn role_of(
+    connection: &mut PgConnection,
+    organization: Uuid,
+    account: Uuid,
+) -> Result<Role, ApiError> {
+    let role: String = sqlx::query_scalar(
+        "SELECT role FROM members WHERE organization_id = $1 AND account_id = $2",
+    )
+    .bind(organization)
+    .bind(account)
+    .fetch_optional(connection)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    role_from(&role)
+}
+
+/// Fails if nobody could manage the organization any more.
+async fn keep_owner(connection: &mut PgConnection, organization: Uuid) -> Result<(), ApiError> {
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM members JOIN accounts ON id = account_id
+         WHERE organization_id = $1 AND role = 'owner' AND NOT suspended AND NOT disabled)",
+    )
+    .bind(organization)
+    .fetch_one(connection)
+    .await?;
+    if exists {
+        Ok(())
+    } else {
+        Err(ApiError::LastOwner)
+    }
+}
+
+/// Suspending always works, also for the last manager of a collection: ending access
+/// must not wait. The collection keeps its list, so the rights can be given back.
+pub(crate) async fn change_member(
+    State(state): State<AppState>,
+    member: Member,
+    Path((organization, account)): Path<(Uuid, Uuid)>,
+    Json(body): Json<ChangeMember>,
+) -> Result<StatusCode, ApiError> {
+    let mut transaction = state.pool.begin().await?;
+    lock_organization(&mut transaction, organization).await?;
+    let membership = Membership::load(&mut transaction, &member, organization).await?;
+    membership.manages(role_of(&mut transaction, organization, account).await?)?;
+    membership.manages(body.role)?;
+    sqlx::query(
+        "UPDATE members SET role = $3, suspended = $4
+         WHERE organization_id = $1 AND account_id = $2",
+    )
+    .bind(organization)
+    .bind(account)
+    .bind(role_name(body.role))
+    .bind(body.suspended)
+    .execute(&mut *transaction)
+    .await?;
+    if body.role < Role::Administrator {
+        sqlx::query("DELETE FROM management_keys WHERE organization_id = $1 AND account_id = $2")
+            .bind(organization)
+            .bind(account)
+            .execute(&mut *transaction)
+            .await?;
+    }
+    keep_owner(&mut transaction, organization).await?;
+    let state_name = if body.suspended {
+        "suspended"
+    } else {
+        "active"
+    };
+    Event::by(member.id, Kind::MemberChanged)
+        .organization(organization)
+        .subject(account)
+        .detail(&format!("{} {state_name}", role_name(body.role)))
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes someone, or lets a member leave.
+pub(crate) async fn remove_member(
+    State(state): State<AppState>,
+    member: Member,
+    Path((organization, account)): Path<(Uuid, Uuid)>,
+) -> Result<Json<AccessChange>, ApiError> {
+    let mut transaction = state.pool.begin().await?;
+    let change = Change::begin(&mut transaction, organization).await?;
+    let membership = Membership::load(&mut transaction, &member, organization).await?;
+    let role = role_of(&mut transaction, organization, account).await?;
+    if account != member.id {
+        membership.manages(role)?;
+    }
+    sqlx::query("DELETE FROM members WHERE organization_id = $1 AND account_id = $2")
+        .bind(organization)
+        .bind(account)
+        .execute(&mut *transaction)
+        .await?;
+    keep_owner(&mut transaction, organization).await?;
+    let result = change
+        .finish(&mut transaction, Approval::ManagingPeople(member.id), true)
+        .await?;
+    Event::by(member.id, Kind::MemberRemoved)
+        .organization(organization)
+        .subject(account)
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(Json(result))
+}
+
+fn collect<T>(
+    rows: &[PgRow],
+    read: impl Fn(&PgRow) -> Result<T, ApiError>,
+) -> Result<Vec<T>, ApiError> {
+    rows.iter().map(read).collect()
+}
+
+/// Shows who has access and why. Administrators see everything, others only the
+/// collections they manage, together with the people and groups they can choose from.
+pub(crate) async fn details(
+    State(state): State<AppState>,
+    member: Member,
+    Path(organization): Path<Uuid>,
+) -> Result<Json<OrganizationDetails>, ApiError> {
+    let mut transaction = state.pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *transaction)
+        .await?;
+    let membership = Membership::load(&mut transaction, &member, organization).await?;
+    let everything = membership.administers().is_ok();
+    let managed: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM collections c WHERE organization_id = $1 AND ($2 OR EXISTS (
+            SELECT 1 FROM effective_access a
+            WHERE a.collection_id = c.id AND a.account_id = $3 AND a.shares))
+         ORDER BY id",
+    )
+    .bind(organization)
+    .bind(everything)
+    .bind(member.id)
+    .fetch_all(&mut *transaction)
+    .await?;
+    if !everything && managed.is_empty() {
+        return Err(ApiError::Forbidden);
+    }
+
+    let members = sqlx::query(
+        "SELECT account_id, email, role, suspended, disabled
+         FROM members JOIN accounts ON id = account_id WHERE organization_id = $1 ORDER BY email",
+    )
+    .bind(organization)
+    .fetch_all(&mut *transaction)
+    .await?;
+    let invitations = sqlx::query(
+        "SELECT id, email, role, account_id IS NOT NULL AS accepted,
+            account_id IS NULL AND created_at <= now() - interval '7 days' AS expired
+         FROM organization_invitations WHERE organization_id = $1 AND $2 ORDER BY email",
+    )
+    .bind(organization)
+    .bind(everything)
+    .fetch_all(&mut *transaction)
+    .await?;
+    let groups = sqlx::query(
+        "SELECT id, name, ARRAY(SELECT account_id FROM group_members WHERE group_id = id
+            ORDER BY account_id) AS members
+         FROM groups WHERE organization_id = $1 ORDER BY name",
+    )
+    .bind(organization)
+    .fetch_all(&mut *transaction)
+    .await?;
+    let collections = sqlx::query(
+        "SELECT id, parent_id, inherits FROM collections WHERE id = ANY($1) ORDER BY id",
+    )
+    .bind(&managed)
+    .fetch_all(&mut *transaction)
+    .await?;
+    let grants = sqlx::query(
+        "SELECT collection_id, account_id, group_id, writes, shares FROM grants
+         WHERE collection_id = ANY($1) ORDER BY collection_id, group_id, account_id",
+    )
+    .bind(&managed)
+    .fetch_all(&mut *transaction)
+    .await?;
+    let reasons = sqlx::query(
+        "SELECT collection_id, source_id, account_id, group_id, writes, shares FROM access_reasons
+         WHERE organization_id = $1 AND collection_id = ANY($2)
+         ORDER BY collection_id, account_id, group_id",
+    )
+    .bind(organization)
+    .bind(&managed)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+
+    Ok(Json(OrganizationDetails {
+        members: collect(&members, |row| {
+            Ok(MemberEntry {
+                account: row.try_get("account_id")?,
+                email: row.try_get("email")?,
+                role: role_from(row.try_get("role")?)?,
+                suspended: row.try_get("suspended")?,
+                disabled: row.try_get("disabled")?,
+            })
+        })?,
+        invitations: collect(&invitations, |row| {
+            Ok(MemberInvitation {
+                id: row.try_get("id")?,
+                email: row.try_get("email")?,
+                role: role_from(row.try_get("role")?)?,
+                accepted: row.try_get("accepted")?,
+                expired: row.try_get("expired")?,
+            })
+        })?,
+        groups: collect(&groups, |row| {
+            Ok(Group {
+                id: row.try_get("id")?,
+                name: row.try_get("name")?,
+                members: row.try_get("members")?,
+            })
+        })?,
+        collections: collect(&collections, |row| {
+            Ok(CollectionEntry {
+                id: row.try_get("id")?,
+                parent: row.try_get("parent_id")?,
+                inherits: row.try_get("inherits")?,
+            })
+        })?,
+        grants: collect(&grants, |row| {
+            Ok(CollectionGrant {
+                collection: row.try_get("collection_id")?,
+                grant: Grant {
+                    account: row.try_get("account_id")?,
+                    group: row.try_get("group_id")?,
+                    writes: row.try_get("writes")?,
+                    shares: row.try_get("shares")?,
+                },
+            })
+        })?,
+        reasons: collect(&reasons, |row| {
+            Ok(AccessReason {
+                collection: row.try_get("collection_id")?,
+                source: row.try_get("source_id")?,
+                account: row.try_get("account_id")?,
+                group: row.try_get("group_id")?,
+                writes: row.try_get("writes")?,
+                shares: row.try_get("shares")?,
+            })
+        })?,
+    }))
+}

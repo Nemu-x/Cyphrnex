@@ -89,7 +89,7 @@ pub(crate) fn wants_token(headers: &HeaderMap) -> bool {
 
 /// Recognizes the browser roughly, so that people can tell their sessions apart.
 /// The header itself is not kept: it would identify a device rather precisely.
-fn describe(headers: &HeaderMap) -> String {
+pub(crate) fn describe(headers: &HeaderMap) -> String {
     let agent = headers
         .get(header::USER_AGENT)
         .and_then(|value| value.to_str().ok())

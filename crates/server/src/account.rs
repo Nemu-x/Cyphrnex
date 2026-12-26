@@ -18,6 +18,7 @@ use uuid::Uuid;
 use crate::{
     AppState, auth,
     error::ApiError,
+    events::{Event, Kind},
     factors,
     limits::Attempts,
     session::{ConfirmedAccount, CurrentAccount, NewToken},
@@ -132,6 +133,9 @@ pub(crate) async fn password_finish(
     .execute(&mut *transaction)
     .await?;
     let token = factors::credentials_changed(&mut transaction, &account).await?;
+    Event::by(account.id, Kind::PasswordChanged)
+        .record(&mut transaction)
+        .await?;
     transaction.commit().await?;
     tracing::warn!(account = %account.id, "changed the master password");
     Ok((token, StatusCode::NO_CONTENT))
@@ -154,6 +158,9 @@ pub(crate) async fn renew_recovery(
     .execute(&mut *transaction)
     .await?;
     let token = factors::credentials_changed(&mut transaction, &account).await?;
+    Event::by(account.id, Kind::RecoveryCodeRenewed)
+        .record(&mut transaction)
+        .await?;
     transaction.commit().await?;
     tracing::warn!(account = %account.id, "renewed the recovery code");
     Ok((token, StatusCode::NO_CONTENT))

@@ -11,7 +11,7 @@ use cyphrnex_protocol::{
     AccountEntry, ChangeAccount, Invitation, InvitationEntry, Invite, People, SetupState,
     normalize_email,
 };
-use data_encoding::BASE32_NOPAD;
+use data_encoding::{BASE32_NOPAD, BASE64URL_NOPAD};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool, Row};
 use subtle::ConstantTimeEq;
@@ -21,6 +21,7 @@ use crate::{
     AppState,
     access::{Administrator, ConfirmedAdministrator},
     error::ApiError,
+    events::{Event, Kind},
     factors, policies,
 };
 
@@ -31,6 +32,9 @@ pub(crate) enum Admission {
     Setup,
     /// Someone an administrator has invited.
     Invitation(Uuid),
+    /// Someone who was invited to an organization. Uses its invitation up only when
+    /// joining, which needs the account.
+    Organization(Uuid),
 }
 
 fn hash(code: &str) -> [u8; 32] {
@@ -71,6 +75,7 @@ pub(crate) async fn check_code(
     email: &str,
     code: &str,
 ) -> Result<Admission, ApiError> {
+    let access = BASE64URL_NOPAD.decode(code.trim().as_bytes());
     let code = hash(code.trim());
     let mut connection = state.pool.acquire().await?;
     if !has_administrator(&mut connection).await? {
@@ -84,7 +89,7 @@ pub(crate) async fn check_code(
             Err(ApiError::RegistrationClosed)
         };
     }
-    sqlx::query_scalar(
+    let admission = sqlx::query_scalar(
         "SELECT id FROM invitations
          WHERE email = $1 AND code_hash = $2 AND created_at > now() - interval '7 days'",
     )
@@ -92,7 +97,21 @@ pub(crate) async fn check_code(
     .bind(code.as_slice())
     .fetch_optional(&mut *connection)
     .await?
-    .map(Admission::Invitation)
+    .map(Admission::Invitation);
+    if let Some(admission) = admission {
+        return Ok(admission);
+    }
+    let access = access.map_err(|_| ApiError::RegistrationClosed)?;
+    sqlx::query_scalar(
+        "SELECT id FROM organization_invitations
+         WHERE email = $1 AND access_hash = $2 AND account_id IS NULL
+            AND created_at > now() - interval '7 days'",
+    )
+    .bind(email)
+    .bind(Sha256::digest(access).as_slice())
+    .fetch_optional(&mut *connection)
+    .await?
+    .map(Admission::Organization)
     .ok_or(ApiError::RegistrationClosed)
 }
 
@@ -117,6 +136,14 @@ pub(crate) async fn admit(
                 .bind(id)
                 .fetch_optional(transaction)
                 .await?
+                .ok_or(ApiError::RegistrationClosed)
+        }
+        Admission::Organization(id) => {
+            sqlx::query("SELECT 1 FROM organization_invitations WHERE id = $1 FOR SHARE")
+                .bind(id)
+                .fetch_optional(transaction)
+                .await?
+                .map(|_| false)
                 .ok_or(ApiError::RegistrationClosed)
         }
     }
@@ -182,6 +209,7 @@ pub(crate) async fn invite(
     let mut bytes = [0; 20];
     getrandom::fill(&mut bytes).map_err(|_| ApiError::Internal)?;
     let code = BASE32_NOPAD.encode(&bytes);
+    let mut transaction = state.pool.begin().await?;
     sqlx::query(
         "INSERT INTO invitations (id, email, code_hash, administrator) VALUES ($1, $2, $3, $4)
          ON CONFLICT (email) DO UPDATE SET id = excluded.id, code_hash = excluded.code_hash,
@@ -191,8 +219,18 @@ pub(crate) async fn invite(
     .bind(&email)
     .bind(hash(&code).as_slice())
     .bind(body.administrator)
-    .execute(&state.pool)
+    .execute(&mut *transaction)
     .await?;
+    Event::by(administrator.id(), Kind::Invited)
+        .name(&email)
+        .detail(if body.administrator {
+            "administrator"
+        } else {
+            ""
+        })
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
     tracing::info!(by = %administrator.id(), administrator = body.administrator, "invited someone");
     Ok(Json(Invitation { code }))
 }
@@ -202,13 +240,17 @@ pub(crate) async fn withdraw(
     administrator: Administrator,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
-    let deleted = sqlx::query("DELETE FROM invitations WHERE id = $1")
+    let mut transaction = state.pool.begin().await?;
+    let email: String = sqlx::query_scalar("DELETE FROM invitations WHERE id = $1 RETURNING email")
         .bind(id)
-        .execute(&state.pool)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    Event::by(administrator.id(), Kind::InvitationWithdrawn)
+        .name(&email)
+        .record(&mut transaction)
         .await?;
-    if deleted.rows_affected() == 0 {
-        return Err(ApiError::NotFound);
-    }
+    transaction.commit().await?;
     tracing::info!(by = %administrator.id(), "withdrew an invitation");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -245,6 +287,16 @@ pub(crate) async fn change_account(
             .execute(&mut *transaction)
             .await?;
     }
+    let detail = [
+        (body.administrator, "administrator"),
+        (body.disabled, "disabled"),
+    ];
+    let detail: Vec<_> = detail.iter().filter(|d| d.0).map(|d| d.1).collect();
+    Event::by(administrator.id(), Kind::AccountChanged)
+        .subject(account)
+        .detail(&detail.join(" "))
+        .record(&mut transaction)
+        .await?;
     transaction.commit().await?;
     tracing::warn!(by = %administrator.id(), %account, administrator = body.administrator,
         disabled = body.disabled, "changed an account");
@@ -265,6 +317,10 @@ pub(crate) async fn reset_second_factor(
     if !factors::reset(&mut transaction, account).await? {
         return Err(ApiError::NotFound);
     }
+    Event::by(administrator.id(), Kind::FactorsReset)
+        .subject(account)
+        .record(&mut transaction)
+        .await?;
     transaction.commit().await?;
     tracing::warn!(by = %administrator.id(), %account, "reset the second factors");
     Ok(StatusCode::NO_CONTENT)
@@ -282,6 +338,10 @@ pub async fn reset_second_factor_of(pool: &PgPool, email: &str) -> Result<bool, 
         return Ok(false);
     };
     factors::reset(&mut transaction, account).await?;
+    Event::on_server(Kind::FactorsReset)
+        .subject(account)
+        .record(&mut transaction)
+        .await?;
     transaction.commit().await?;
     Ok(true)
 }
@@ -290,10 +350,21 @@ pub async fn reset_second_factor_of(pool: &PgPool, email: &str) -> Result<bool, 
 /// server itself, for example when no administrator can sign in any more.
 /// Returns whether the account exists.
 pub async fn grant_administrator(pool: &PgPool, email: &str) -> Result<bool, sqlx::Error> {
-    let changed =
-        sqlx::query("UPDATE accounts SET administrator = true, disabled = false WHERE email = $1")
-            .bind(normalize_email(email))
-            .execute(pool)
-            .await?;
-    Ok(changed.rows_affected() == 1)
+    let mut transaction = pool.begin().await?;
+    let account = sqlx::query_scalar(
+        "UPDATE accounts SET administrator = true, disabled = false WHERE email = $1 RETURNING id",
+    )
+    .bind(normalize_email(email))
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let Some(account) = account else {
+        return Ok(false);
+    };
+    Event::on_server(Kind::AccountChanged)
+        .subject(account)
+        .detail("administrator")
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(true)
 }

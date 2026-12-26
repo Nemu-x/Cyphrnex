@@ -29,6 +29,12 @@ pub async fn clean_up(pool: &PgPool) -> Result<(), sqlx::Error> {
     )
     .execute(pool)
     .await?;
+    sqlx::query(
+        "DELETE FROM events
+         WHERE at < now() - make_interval(days => (SELECT event_days FROM policies))",
+    )
+    .execute(pool)
+    .await?;
     if erased.rows_affected() > 0 {
         tracing::info!(records = erased.rows_affected(), "emptied the trash");
     }

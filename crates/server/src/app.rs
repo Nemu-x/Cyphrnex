@@ -17,9 +17,11 @@ use crate::{
     admin,
     auth::{self, AuthState},
     backups::{self, Backups},
+    collections,
     error::ApiError,
+    events,
     factors::{self, FactorState},
-    policies,
+    groups, organizations, policies,
     secret::InstallationSecret,
     session, vault,
 };
@@ -163,10 +165,74 @@ pub fn router(state: AppState) -> Router {
             "/api/account/backup-codes",
             post(factors::renew_backup_codes),
         )
+        .route("/api/admin/events", get(events::of_server))
+        .route("/api/organizations", post(organizations::create))
+        .route(
+            "/api/organizations/{organization}",
+            get(organizations::details)
+                .put(organizations::rename)
+                .delete(organizations::delete),
+        )
+        .route(
+            "/api/organizations/{organization}/events",
+            get(events::of_organization),
+        )
+        .route(
+            "/api/organizations/{organization}/invitations",
+            post(organizations::invite),
+        )
+        .route(
+            "/api/organizations/{organization}/invitations/{invitation}",
+            post(organizations::confirm).delete(organizations::withdraw),
+        )
+        .route(
+            "/api/organizations/{organization}/management-key",
+            post(organizations::give_management_key),
+        )
+        .route(
+            "/api/organizations/{organization}/members/{account}",
+            put(organizations::change_member).delete(organizations::remove_member),
+        )
+        .route(
+            "/api/organizations/{organization}/groups/{group}",
+            put(groups::save).delete(groups::delete),
+        )
+        .route(
+            "/api/organizations/{organization}/collections",
+            post(collections::create),
+        )
+        .route(
+            "/api/organizations/{organization}/collections/{collection}",
+            delete(collections::delete),
+        )
+        .route(
+            "/api/invitations/open",
+            post(organizations::open_invitation),
+        )
+        .route(
+            "/api/invitations/{invitation}/accept",
+            post(organizations::accept_invitation),
+        )
+        .route(
+            "/api/collections/{collection}/access",
+            put(collections::change_access),
+        )
+        .route(
+            "/api/collections/{collection}/name",
+            put(collections::rename),
+        )
+        .route(
+            "/api/collections/{collection}/keys",
+            post(collections::give_keys).put(collections::replace_key),
+        )
         .route("/api/vault", get(vault::read))
         .route(
             "/api/collections/{collection}/records/{record}",
             put(vault::save).delete(vault::delete),
+        )
+        .route(
+            "/api/collections/{collection}/records/{record}/move",
+            post(vault::relocate),
         )
         .route(
             "/api/collections/{collection}/records/{record}/history",

@@ -5,18 +5,20 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
 };
-use cyphrnex_protocol::{Bytes, Collection, History, Record, SaveRecord, Vault};
+use cyphrnex_protocol::{Bytes, Collection, History, MoveRecord, Record, SaveRecord, Vault};
 use serde::Deserialize;
 use sqlx::{
-    Row,
+    PgConnection, Row,
     postgres::{PgQueryResult, PgRow},
 };
 use uuid::Uuid;
 
 use crate::{
     AppState,
-    access::{Member, WritableCollection},
+    access::{Collection as Access, Member},
     error::ApiError,
+    events::{Event, Kind},
+    teams,
 };
 
 const MAX_DATA_LEN: usize = 300 * 1024;
@@ -38,6 +40,13 @@ fn record_from(row: &PgRow) -> Result<Record, ApiError> {
     })
 }
 
+fn collect<T>(
+    rows: &[PgRow],
+    read: impl Fn(&PgRow) -> Result<T, ApiError>,
+) -> Result<Vec<T>, ApiError> {
+    rows.iter().map(read).collect()
+}
+
 pub(crate) async fn read(
     State(state): State<AppState>,
     account: Member,
@@ -47,43 +56,73 @@ pub(crate) async fn read(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *transaction)
         .await?;
-    let collections = sqlx::query(
+    let personal = sqlx::query(
         "SELECT id, key_version, wrapped_key, name, name_revision
          FROM collections WHERE owner_account_id = $1 ORDER BY id",
     )
     .bind(account.id)
     .fetch_all(&mut *transaction)
     .await?;
-    let records = sqlx::query(
-        "SELECT r.id, r.collection_id, r.key_version, r.revision, r.author_id, r.data,
-            extract(epoch FROM r.updated_at)::bigint AS updated_at,
-            extract(epoch FROM r.deleted_at)::bigint AS deleted_at
-         FROM records r JOIN collections c ON c.id = r.collection_id
-         WHERE c.owner_account_id = $1 ORDER BY r.id",
+    let shared = teams::shared_collections(&mut transaction, account.id).await?;
+    let organizations = teams::organizations(&mut transaction, account.id).await?;
+    let joining = sqlx::query_scalar(
+        "SELECT o.name FROM organization_invitations i
+         JOIN organizations o ON o.id = i.organization_id WHERE i.account_id = $1 ORDER BY o.name",
     )
     .bind(account.id)
     .fetch_all(&mut *transaction)
     .await?;
+    let collections = collect(&personal, |row| {
+        Ok(Collection {
+            id: row.try_get("id")?,
+            key_version: unsigned(row.try_get("key_version")?)?,
+            wrapped_key: Bytes(row.try_get("wrapped_key")?),
+            name: Bytes(row.try_get("name")?),
+            name_revision: unsigned(row.try_get("name_revision")?)?,
+        })
+    })?;
+    // Exactly the records of the collections above, so there is one place that decides.
+    let readable: Vec<Uuid> = collections
+        .iter()
+        .map(|collection| collection.id)
+        .chain(shared.iter().map(|collection| collection.id))
+        .collect();
+    let records = sqlx::query(
+        "SELECT id, collection_id, key_version, revision, author_id, data,
+            extract(epoch FROM updated_at)::bigint AS updated_at,
+            extract(epoch FROM deleted_at)::bigint AS deleted_at
+         FROM records WHERE collection_id = ANY($1) ORDER BY records.id",
+    )
+    .bind(readable)
+    .fetch_all(&mut *transaction)
+    .await?;
     transaction.commit().await?;
-
     Ok(Json(Vault {
-        collections: collections
-            .iter()
-            .map(|row| {
-                Ok(Collection {
-                    id: row.try_get("id")?,
-                    key_version: unsigned(row.try_get("key_version")?)?,
-                    wrapped_key: Bytes(row.try_get("wrapped_key")?),
-                    name: Bytes(row.try_get("name")?),
-                    name_revision: unsigned(row.try_get("name_revision")?)?,
-                })
-            })
-            .collect::<Result<_, ApiError>>()?,
-        records: records
-            .iter()
-            .map(record_from)
-            .collect::<Result<_, ApiError>>()?,
+        collections,
+        organizations,
+        shared,
+        records: collect(&records, record_from)?,
+        joining,
     }))
+}
+
+/// Changes in personal vaults are private: administrators of the server see the log.
+async fn log(
+    connection: &mut PgConnection,
+    account: &Member,
+    kind: Kind,
+    collection: &Access,
+    record: Uuid,
+) -> Result<(), ApiError> {
+    if let Some(organization) = collection.organization() {
+        Event::by(account.id, kind)
+            .organization(organization)
+            .collection(collection.id())
+            .subject(record)
+            .record(connection)
+            .await?;
+    }
+    Ok(())
 }
 
 pub(crate) async fn save(
@@ -92,7 +131,20 @@ pub(crate) async fn save(
     Path((collection, record)): Path<(Uuid, Uuid)>,
     Json(body): Json<SaveRecord>,
 ) -> Result<StatusCode, ApiError> {
-    let collection = WritableCollection::authorize(&state.pool, &account, collection).await?;
+    let mut transaction = state.pool.begin().await?;
+    let collection = Access::to_write(&mut transaction, &account, collection).await?;
+    store(&mut transaction, &account, &collection, record, body).await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn store(
+    transaction: &mut PgConnection,
+    account: &Member,
+    collection: &Access,
+    record: Uuid,
+    body: SaveRecord,
+) -> Result<(), ApiError> {
     let revision = i64::try_from(body.revision).map_err(|_| ApiError::BadRequest)?;
     if revision < 1 || body.data.0.is_empty() || body.data.0.len() > MAX_DATA_LEN {
         return Err(ApiError::BadRequest);
@@ -100,7 +152,6 @@ pub(crate) async fn save(
     if i64::from(body.key_version) != collection.key_version() {
         return Err(ApiError::Conflict);
     }
-    let mut transaction = state.pool.begin().await?;
     if revision > 1 {
         // Kept exactly as it is: the signature covers all of it.
         sqlx::query(
@@ -147,8 +198,59 @@ pub(crate) async fn save(
     .bind(revision)
     .execute(&mut *transaction)
     .await?;
+    let kind = if revision == 1 {
+        Kind::RecordCreated
+    } else {
+        Kind::RecordChanged
+    };
+    log(transaction, account, kind, collection, record).await
+}
+
+/// Copies a record into another collection and moves the original to the trash. Its
+/// history stays behind: it may contain what the new readers must not see.
+pub(crate) async fn relocate(
+    State(state): State<AppState>,
+    account: Member,
+    Path((collection, record)): Path<(Uuid, Uuid)>,
+    Json(body): Json<MoveRecord>,
+) -> Result<StatusCode, ApiError> {
+    if body.copy.revision != 1 || body.collection == collection {
+        return Err(ApiError::BadRequest);
+    }
+    let mut transaction = state.pool.begin().await?;
+    let source = Access::to_write(&mut transaction, &account, collection).await?;
+    let target = Access::to_write(&mut transaction, &account, body.collection).await?;
+    let revision = i64::try_from(body.revision).map_err(|_| ApiError::BadRequest)?;
+    trash(&mut transaction, &source, record, revision).await?;
+    log(
+        &mut transaction,
+        &account,
+        Kind::RecordMoved,
+        &source,
+        record,
+    )
+    .await?;
+    store(&mut transaction, &account, &target, body.record, body.copy).await?;
     transaction.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn trash(
+    connection: &mut PgConnection,
+    collection: &Access,
+    record: Uuid,
+    revision: i64,
+) -> Result<(), ApiError> {
+    let result = sqlx::query(
+        "UPDATE records SET deleted_at = now()
+         WHERE id = $1 AND collection_id = $2 AND revision = $3 AND deleted_at IS NULL",
+    )
+    .bind(record)
+    .bind(collection.id())
+    .bind(revision)
+    .execute(connection)
+    .await?;
+    changed(&result)
 }
 
 pub(crate) async fn history(
@@ -156,7 +258,8 @@ pub(crate) async fn history(
     account: Member,
     Path((collection, record)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<History>, ApiError> {
-    let collection = WritableCollection::authorize(&state.pool, &account, collection).await?;
+    let mut connection = state.pool.acquire().await?;
+    let collection = Access::to_read(&mut connection, &account, collection).await?;
     let revisions = sqlx::query(
         "SELECT r.id, r.collection_id, old.key_version, old.revision, old.author_id, old.data,
             extract(epoch FROM old.saved_at)::bigint AS updated_at,
@@ -166,7 +269,7 @@ pub(crate) async fn history(
     )
     .bind(record)
     .bind(collection.id())
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *connection)
     .await?
     .iter()
     .map(record_from)
@@ -179,9 +282,9 @@ pub(crate) struct DeleteQuery {
     revision: i64,
 }
 
-fn changed(result: &PgQueryResult) -> Result<StatusCode, ApiError> {
+fn changed(result: &PgQueryResult) -> Result<(), ApiError> {
     if result.rows_affected() == 1 {
-        Ok(StatusCode::NO_CONTENT)
+        Ok(())
     } else {
         Err(ApiError::Conflict)
     }
@@ -193,16 +296,27 @@ pub(crate) async fn restore(
     account: Member,
     Path((collection, record)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
-    let collection = WritableCollection::authorize(&state.pool, &account, collection).await?;
+    let mut transaction = state.pool.begin().await?;
+    let collection = Access::to_write(&mut transaction, &account, collection).await?;
     let result = sqlx::query(
         "UPDATE records SET deleted_at = NULL
          WHERE id = $1 AND collection_id = $2 AND deleted_at IS NOT NULL",
     )
     .bind(record)
     .bind(collection.id())
-    .execute(&state.pool)
+    .execute(&mut *transaction)
     .await?;
-    changed(&result)
+    changed(&result)?;
+    log(
+        &mut transaction,
+        &account,
+        Kind::RecordRestored,
+        &collection,
+        record,
+    )
+    .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Erases a record that is in the trash, with its history.
@@ -211,15 +325,26 @@ pub(crate) async fn erase(
     account: Member,
     Path((collection, record)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
-    let collection = WritableCollection::authorize(&state.pool, &account, collection).await?;
+    let mut transaction = state.pool.begin().await?;
+    let collection = Access::to_write(&mut transaction, &account, collection).await?;
     let result = sqlx::query(
         "DELETE FROM records WHERE id = $1 AND collection_id = $2 AND deleted_at IS NOT NULL",
     )
     .bind(record)
     .bind(collection.id())
-    .execute(&state.pool)
+    .execute(&mut *transaction)
     .await?;
-    changed(&result)
+    changed(&result)?;
+    log(
+        &mut transaction,
+        &account,
+        Kind::RecordErased,
+        &collection,
+        record,
+    )
+    .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Moves a record to the trash.
@@ -229,15 +354,17 @@ pub(crate) async fn delete(
     Path((collection, record)): Path<(Uuid, Uuid)>,
     Query(query): Query<DeleteQuery>,
 ) -> Result<StatusCode, ApiError> {
-    let collection = WritableCollection::authorize(&state.pool, &account, collection).await?;
-    let result = sqlx::query(
-        "UPDATE records SET deleted_at = now()
-         WHERE id = $1 AND collection_id = $2 AND revision = $3 AND deleted_at IS NULL",
+    let mut transaction = state.pool.begin().await?;
+    let collection = Access::to_write(&mut transaction, &account, collection).await?;
+    trash(&mut transaction, &collection, record, query.revision).await?;
+    log(
+        &mut transaction,
+        &account,
+        Kind::RecordDeleted,
+        &collection,
+        record,
     )
-    .bind(record)
-    .bind(collection.id())
-    .bind(query.revision)
-    .execute(&state.pool)
     .await?;
-    changed(&result)
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -28,8 +28,16 @@ pub(crate) enum ApiError {
     ConfirmationRequired,
     /// The account must have a second factor.
     SecondFactorRequired,
+    /// The thing is visible, but the rights do not suffice.
+    Forbidden,
+    /// Nobody could manage the organization any more.
+    LastOwner,
+    /// Nobody could share the collection any more.
+    LastManager,
     /// Nobody could manage the server any more.
     LastAdministrator,
+    /// Records or collections would be lost.
+    NotEmpty,
     Conflict,
     TooManyAttempts,
     Internal,
@@ -51,6 +59,10 @@ impl ApiError {
             Self::AccountDisabled => (StatusCode::FORBIDDEN, "accountDisabled"),
             Self::ConfirmationRequired => (StatusCode::FORBIDDEN, "confirmationRequired"),
             Self::SecondFactorRequired => (StatusCode::FORBIDDEN, "secondFactorRequired"),
+            Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
+            Self::LastOwner => (StatusCode::CONFLICT, "lastOwner"),
+            Self::LastManager => (StatusCode::CONFLICT, "lastManager"),
+            Self::NotEmpty => (StatusCode::CONFLICT, "notEmpty"),
             Self::LastAdministrator => (StatusCode::CONFLICT, "lastAdministrator"),
             Self::Conflict => (StatusCode::CONFLICT, "conflict"),
             Self::TooManyAttempts => (StatusCode::TOO_MANY_REQUESTS, "tooManyAttempts"),

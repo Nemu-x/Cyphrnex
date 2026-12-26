@@ -2,13 +2,17 @@
 //!
 //! Everything is denied unless a rule here allows it.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use axum::{extract::FromRequestParts, http::request::Parts};
-use sqlx::PgPool;
+use cyphrnex_protocol::{AccessChange, AccessEntry, Role};
+use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::{
     AppState,
     error::ApiError,
+    events::{Event, Kind},
     session::{ConfirmedAccount, CurrentAccount},
 };
 
@@ -92,39 +96,342 @@ impl FromRequestParts<AppState> for ConfirmedAdministrator {
     }
 }
 
-/// Proof that the account may read and change a collection. Handlers that touch
-/// records require it, and only this module can create it.
-pub(crate) struct WritableCollection {
-    id: Uuid,
-    key_version: i64,
+/// The names of the roles in the database are those of the protocol.
+pub(crate) const fn role_name(role: Role) -> &'static str {
+    match role {
+        Role::ReadOnly => "readOnly",
+        Role::Member => "member",
+        Role::Manager => "manager",
+        Role::Administrator => "administrator",
+        Role::Owner => "owner",
+    }
 }
 
-impl WritableCollection {
+pub(crate) fn role_from(name: &str) -> Result<Role, ApiError> {
+    [
+        Role::ReadOnly,
+        Role::Member,
+        Role::Manager,
+        Role::Administrator,
+        Role::Owner,
+    ]
+    .into_iter()
+    .find(|role| role_name(*role) == name)
+    .ok_or(ApiError::Internal)
+}
+
+/// Proof that the account is an active member of an organization.
+pub(crate) struct Membership {
+    role: Role,
+}
+
+impl Membership {
+    /// Organizations someone does not belong to are reported as missing.
+    pub(crate) async fn load(
+        connection: &mut PgConnection,
+        member: &Member,
+        organization: Uuid,
+    ) -> Result<Self, ApiError> {
+        let role: String = sqlx::query_scalar(
+            "SELECT role FROM members
+             WHERE organization_id = $1 AND account_id = $2 AND NOT suspended",
+        )
+        .bind(organization)
+        .bind(member.id)
+        .fetch_optional(connection)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+        Ok(Self {
+            role: role_from(&role)?,
+        })
+    }
+
+    pub(crate) fn at_least(&self, role: Role) -> Result<(), ApiError> {
+        if self.role >= role {
+            Ok(())
+        } else {
+            Err(ApiError::Forbidden)
+        }
+    }
+
+    pub(crate) fn administers(&self) -> Result<(), ApiError> {
+        self.at_least(Role::Administrator)
+    }
+
+    /// Owners manage everyone. Administrators manage only roles below their own, so
+    /// they can neither remove nor create others like them.
+    pub(crate) fn manages(&self, role: Role) -> Result<(), ApiError> {
+        self.administers()?;
+        if self.role == Role::Owner || role < self.role {
+            Ok(())
+        } else {
+            Err(ApiError::Forbidden)
+        }
+    }
+}
+
+/// Proof that the account may read a collection. Handlers that touch records or keys
+/// require it, and only this module can create it.
+pub(crate) struct Collection {
+    id: Uuid,
+    organization: Option<Uuid>,
+    key_version: i64,
+    writes: bool,
+    shares: bool,
+}
+
+impl Collection {
     /// Collections someone may not use are reported as missing.
-    pub(crate) async fn authorize(
-        pool: &PgPool,
+    pub(crate) async fn to_read(
+        connection: &mut PgConnection,
         account: &Member,
         collection: Uuid,
     ) -> Result<Self, ApiError> {
-        let key_version = sqlx::query_scalar(
-            "SELECT key_version FROM collections WHERE id = $1 AND owner_account_id = $2",
+        let row = sqlx::query(
+            "SELECT c.organization_id, c.key_version,
+                c.owner_account_id IS NOT NULL OR a.writes AS writes,
+                c.owner_account_id IS NULL AND a.shares AS shares
+             FROM collections c LEFT JOIN effective_access a
+                ON a.collection_id = c.id AND a.account_id = $2
+             WHERE c.id = $1 AND (c.owner_account_id = $2 OR a.account_id = $2)",
         )
         .bind(collection)
         .bind(account.id)
-        .fetch_optional(pool)
+        .fetch_optional(connection)
         .await?
         .ok_or(ApiError::NotFound)?;
         Ok(Self {
             id: collection,
-            key_version,
+            organization: row.try_get("organization_id")?,
+            key_version: row.try_get("key_version")?,
+            writes: row.try_get("writes")?,
+            shares: row.try_get("shares")?,
         })
+    }
+
+    pub(crate) async fn to_write(
+        connection: &mut PgConnection,
+        account: &Member,
+        collection: Uuid,
+    ) -> Result<Self, ApiError> {
+        let access = Self::to_read(connection, account, collection).await?;
+        if access.writes {
+            Ok(access)
+        } else {
+            Err(ApiError::Forbidden)
+        }
+    }
+
+    /// Never succeeds for personal vaults. Returns the organization as well.
+    pub(crate) async fn to_share(
+        connection: &mut PgConnection,
+        account: &Member,
+        collection: Uuid,
+    ) -> Result<(Self, Uuid), ApiError> {
+        let access = Self::to_read(connection, account, collection).await?;
+        match access.organization {
+            Some(organization) if access.shares => Ok((access, organization)),
+            _ => Err(ApiError::Forbidden),
+        }
     }
 
     pub(crate) fn id(&self) -> Uuid {
         self.id
     }
 
+    pub(crate) fn organization(&self) -> Option<Uuid> {
+        self.organization
+    }
+
     pub(crate) fn key_version(&self) -> i64 {
         self.key_version
     }
+}
+
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+struct Rights {
+    reads: bool,
+    writes: bool,
+    shares: bool,
+}
+
+impl Rights {
+    fn include(self, other: Self) -> bool {
+        self.reads >= other.reads && self.writes >= other.writes && self.shares >= other.shares
+    }
+
+    /// What is new compared with `before`.
+    fn beyond(self, before: Self) -> Self {
+        Self {
+            reads: self.reads && !before.reads,
+            writes: self.writes && !before.writes,
+            shares: self.shares && !before.shares,
+        }
+    }
+}
+
+type Snapshot = BTreeMap<(Uuid, Uuid), Rights>;
+
+async fn snapshot(connection: &mut PgConnection, organization: Uuid) -> Result<Snapshot, ApiError> {
+    sqlx::query(
+        "SELECT collection_id, account_id, writes, shares FROM effective_access
+         WHERE organization_id = $1",
+    )
+    .bind(organization)
+    .fetch_all(connection)
+    .await?
+    .iter()
+    .map(|row| {
+        let place = (row.try_get("collection_id")?, row.try_get("account_id")?);
+        let rights = Rights {
+            reads: true,
+            writes: row.try_get("writes")?,
+            shares: row.try_get("shares")?,
+        };
+        Ok((place, rights))
+    })
+    .collect()
+}
+
+/// Who may approve that others gain access.
+#[derive(Clone, Copy)]
+pub(crate) enum Approval {
+    /// Someone who manages the collections: they may pass on what they hold.
+    Sharing(Uuid),
+    /// Someone who manages people. The rights themselves were granted by others, so
+    /// they may pass them on to everyone but themselves.
+    ManagingPeople(Uuid),
+}
+
+/// A change of access under way. Compares the effective rights of the whole
+/// organization before and after, so that indirect effects cannot be missed.
+pub(crate) struct Change {
+    organization: Uuid,
+    before: Snapshot,
+}
+
+impl Change {
+    /// Other changes in the organization wait until the transaction ends.
+    pub(crate) async fn begin(
+        connection: &mut PgConnection,
+        organization: Uuid,
+    ) -> Result<Self, ApiError> {
+        lock_organization(connection, organization).await?;
+        let before = snapshot(connection, organization).await?;
+        Ok(Self {
+            organization,
+            before,
+        })
+    }
+
+    /// Fails if the change is not allowed, and records it otherwise. The caller must
+    /// only commit if the result says `applied`.
+    pub(crate) async fn finish(
+        self,
+        connection: &mut PgConnection,
+        approval: Approval,
+        confirmed: bool,
+    ) -> Result<AccessChange, ApiError> {
+        let after = snapshot(connection, self.organization).await?;
+        let rights = |snapshot: &Snapshot, place| snapshot.get(&place).copied().unwrap_or_default();
+        let places: BTreeSet<_> = self.before.keys().chain(after.keys()).copied().collect();
+        let (mut gained, mut lost) = (Vec::new(), Vec::new());
+        for place @ (collection, account) in places {
+            let (old, new) = (rights(&self.before, place), rights(&after, place));
+            let entry = AccessEntry {
+                collection,
+                account,
+                reads: new.reads,
+                writes: new.writes,
+                shares: new.shares,
+            };
+            if !old.include(new) {
+                let allowed = match approval {
+                    Approval::Sharing(actor) => {
+                        let held = rights(&self.before, (collection, actor));
+                        held.shares && held.include(new.beyond(old))
+                    }
+                    Approval::ManagingPeople(actor) => account != actor,
+                };
+                if !allowed {
+                    return Err(ApiError::Forbidden);
+                }
+                gained.push(entry.clone());
+            }
+            if !new.include(old) {
+                lost.push(entry);
+            }
+        }
+        self.keep_managers(connection, &after).await?;
+        let applied = confirmed || gained.is_empty();
+        if applied {
+            let actor = match approval {
+                Approval::Sharing(actor) | Approval::ManagingPeople(actor) => actor,
+            };
+            for (kind, entries) in [(Kind::AccessGained, &gained), (Kind::AccessLost, &lost)] {
+                for entry in entries {
+                    let rights = [
+                        (entry.reads, "read"),
+                        (entry.writes, "write"),
+                        (entry.shares, "share"),
+                    ];
+                    let names: Vec<_> = rights.iter().filter(|r| r.0).map(|r| r.1).collect();
+                    Event::by(actor, kind)
+                        .organization(self.organization)
+                        .collection(entry.collection)
+                        .subject(entry.account)
+                        .detail(&names.join(" "))
+                        .record(connection)
+                        .await?;
+                }
+            }
+        }
+        Ok(AccessChange {
+            gained,
+            lost,
+            applied,
+        })
+    }
+
+    /// Without anyone who can share a collection, nobody could ever get its key again.
+    async fn keep_managers(
+        &self,
+        connection: &mut PgConnection,
+        after: &Snapshot,
+    ) -> Result<(), ApiError> {
+        let managed = |snapshot: &Snapshot| -> BTreeSet<Uuid> {
+            snapshot
+                .iter()
+                .filter(|(_, rights)| rights.shares)
+                .map(|((collection, _), _)| *collection)
+                .collect()
+        };
+        let orphaned: Vec<Uuid> = managed(&self.before)
+            .difference(&managed(after))
+            .copied()
+            .collect();
+        let exist: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM collections WHERE id = ANY($1))")
+                .bind(orphaned)
+                .fetch_one(connection)
+                .await?;
+        if exist {
+            Err(ApiError::LastManager)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// Makes changes to an organization wait for each other.
+pub(crate) async fn lock_organization(
+    connection: &mut PgConnection,
+    organization: Uuid,
+) -> Result<(), ApiError> {
+    sqlx::query("SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE")
+        .bind(organization)
+        .fetch_optional(connection)
+        .await?
+        .map(|_| ())
+        .ok_or(ApiError::NotFound)
 }
