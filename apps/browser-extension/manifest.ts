@@ -66,7 +66,8 @@ export function manifest(target: Target) {
   }
   return {
     ...shared,
-    minimum_chrome_version: '120',
+    // Older ones ignore parts of the check for hidden inputs.
+    minimum_chrome_version: '121',
     permissions: ['activeTab', 'scripting', 'sidePanel'],
     background: { service_worker: 'background.js' },
     side_panel: { default_path: 'sidepanel.html' },

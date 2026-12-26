@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { accessPage, type PageRequest } from './fill.ts';
 
 const login = { username: 'synthetic-user', password: 'synthetic-secret', code: '123456' };
@@ -50,6 +50,79 @@ describe('filling in', () => {
   });
 });
 
+describe('pages that are not what they seem', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(Element.prototype, 'checkVisibility');
+    vi.restoreAllMocks();
+  });
+
+  it('refuses a sandboxed document at the right address', () => {
+    vi.stubGlobal('origin', 'null');
+    expect(fill('<input type="password">').answer).toBeNull();
+  });
+
+  /** jsdom computes no layout, so the test says where things are. */
+  function layout() {
+    Object.assign(Element.prototype, { checkVisibility: () => true });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const [x, y, width, height] = (this.getAttribute('data-box') ?? '0 0 200 30')
+        .split(' ')
+        .map(Number);
+      return new DOMRect(x, y, width, height);
+    });
+  }
+
+  it.each([
+    ['tiny', '<input type="password" data-box="0 0 1 1">'],
+    ['off the page', '<input type="password" data-box="-5000 0 200 30">'],
+    ['almost transparent', '<div style="opacity: 0.01"><input type="password"></div>'],
+    [
+      'cut off by its parent',
+      '<div style="overflow: hidden" data-box="0 0 200 0"><input type="password"></div>',
+    ],
+  ])('leaves an input alone that is %s', (_, html) => {
+    layout();
+    expect(fill(html).count).toBe(0);
+  });
+
+  it('fills in what is further down, or in a dialog', () => {
+    layout();
+    expect(fill('<input type="password" data-box="0 9000 200 30">').count).toBe(1);
+    const dialog = `<div style="overflow: hidden" data-box="0 0 0 0">
+      <div style="position: fixed"><input type="password"></div></div>`;
+    expect(fill(dialog).count).toBe(1);
+  });
+});
+
+describe('several inputs that look alike', () => {
+  it('leaves payment cards alone', () => {
+    const { values } = fill(`<form><input autocomplete="cc-number">
+      <input type="password" autocomplete="cc-csc"><input type="password" name="cvv"></form>`);
+    expect(values).toEqual(['', '', '']);
+  });
+
+  it('leaves a newsletter alone, also without any form', () => {
+    const { values } = fill(`<input type="email" name="newsletter">
+      <form><input type="email"></form>
+      <form><input><input type="password"></form><input type="email">`);
+    expect(values).toEqual(['', '', login.username, login.password, '']);
+    const without = fill('<input><input type="password"><input type="email" name="newsletter">');
+    expect(without.values).toEqual([login.username, login.password, '']);
+  });
+
+  it('prefers the form that the person is using', () => {
+    const form = '<form><input><input type="password"></form>';
+    document.body.innerHTML = form + form;
+    document.querySelectorAll('input')[2]?.focus();
+    accessPage(location.origin, { kind: 'fill', login });
+    const values = [...document.querySelectorAll('input')].map((input) => input.value);
+    expect(values).toEqual(['', '', login.username, login.password]);
+  });
+});
+
 describe('a new password', () => {
   const fillNew = (html: string) => access(html, { kind: 'fillNew', password: 'new' }).values;
   const input = (purpose = '') => `<input type="password" autocomplete="${purpose}">`;
@@ -61,6 +134,32 @@ describe('a new password', () => {
     expect(fillNew(input() + input() + input())).toEqual(['', 'new', 'new']);
     expect(fillNew(input('current-password'))).toEqual(['']);
     expect(fillNew('<input type="text">')).toEqual(['']);
+  });
+
+  it('does not replace the current one', () => {
+    expect(fillNew('<input type="password" name="oldPassword">' + input())).toEqual(['', 'new']);
+    const labelled = '<label>Текущий пароль <input type="password"></label>';
+    expect(fillNew(labelled + input())).toEqual(['', 'new']);
+    expect(fillNew('<input type="password" value="typed">' + input())).toEqual(['typed', 'new']);
+  });
+
+  it('goes into the form for changing it, not into the login', () => {
+    const login = `<form>${input()}</form>`;
+    expect(fillNew(`${login}<form>${input()}${input()}</form>`)).toEqual(['', 'new', 'new']);
+    expect(fillNew(`${login}<form>${input('new-password')}</form>`)).toEqual(['', 'new']);
+  });
+
+  it('goes where it is asked for, even if the person was typing in the login', () => {
+    document.body.innerHTML = `<form>${input()}</form><form>${input('new-password')}</form>`;
+    document.querySelector('input')?.focus();
+    accessPage(location.origin, { kind: 'fillNew', password: 'new' });
+    const values = [...document.querySelectorAll('input')].map(({ value }) => value);
+    expect(values).toEqual(['', 'new']);
+  });
+
+  it('can be generated again', () => {
+    const filled = '<input type="password" value="first">';
+    expect(fillNew(filled + filled)).toEqual(['new', 'new']);
   });
 });
 
@@ -82,6 +181,14 @@ describe('reading', () => {
       <input type="password" autocomplete="new-password" value="new">
       <input type="password" value="new">`;
     expect(read(form)?.password).toBe('new');
+  });
+
+  it('does not take the current password for the new one', () => {
+    const form = `<form><input type="password" autocomplete="current-password" value="old">
+      <input type="password" autocomplete="new-password"></form>`;
+    expect(read(form)?.password).toBe('');
+    const login = '<input type="password" autocomplete="current-password" value="typed">';
+    expect(read(login)?.password).toBe('typed');
   });
 
   it('returns nothing for other pages', () => {

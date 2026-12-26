@@ -11,6 +11,7 @@ import { NewPassword } from './NewPassword.tsx';
 import { belongsTo } from './origin.ts';
 import type { Page } from './page.ts';
 import { withPassword } from './SaveLogin.tsx';
+import { SharedHint } from './SharedHint.tsx';
 
 interface Props {
   vault: OpenVault;
@@ -22,14 +23,17 @@ interface Props {
 /** A record, and the changes that are often needed while a page is open. */
 export function Details({ vault, record, page, onChanged }: Props) {
   const { t } = useTranslation();
-  /** The page to add stays the one that was asked about, even if the tab moves on. */
-  const [open, setOpen] = useState<'password' | Page | null>(null);
+  /** The page stays the one that was open at the click, even if the tab moves on. */
+  const [open, setOpen] = useState<
+    { kind: 'password'; page: Page | null } | { kind: 'site'; page: Page } | null
+  >(null);
   const [password, setPassword] = useState('');
   const [error, setError] = useState<ErrorCode | null>(null);
   const [busy, setBusy] = useState(false);
   const canWrite = vault.collections().find(({ id }) => id === record.collection)?.writes ?? false;
   const hasPassword = record.fields.some(({ name }) => name === 'password');
-  const other = page && hasPassword && !belongsTo(record, page.origin) ? page : null;
+  const own = page && belongsTo(record, page.origin) ? page : null;
+  const other = page && hasPassword && !own ? page : null;
 
   async function save(draft: ReturnType<typeof draftOf>) {
     setBusy(true);
@@ -68,7 +72,8 @@ export function Details({ vault, record, page, onChanged }: Props) {
           type="button"
           className="link block"
           onClick={() => {
-            setOpen('password');
+            // Never into another page: it would learn the new password.
+            setOpen({ kind: 'password', page: own });
           }}
         >
           {t('extension.changePassword')}
@@ -79,13 +84,13 @@ export function Details({ vault, record, page, onChanged }: Props) {
           type="button"
           className="link block"
           onClick={() => {
-            setOpen(other);
+            setOpen({ kind: 'site', page: other });
           }}
         >
           {t('extension.addSite', { site: new URL(other.origin).host })}
         </button>
       )}
-      {open === 'password' && (
+      {open?.kind === 'password' && (
         <form
           className="form"
           aria-label={t('extension.changePassword')}
@@ -94,7 +99,8 @@ export function Details({ vault, record, page, onChanged }: Props) {
             void save(withPassword(record, password));
           }}
         >
-          <NewPassword vault={vault} page={page} value={password} onChange={setPassword} />
+          <SharedHint vault={vault} collection={record.collection} />
+          <NewPassword vault={vault} page={open.page} value={password} onChange={setPassword} />
           <div className="form-actions">
             <button type="submit" className="primary" disabled={busy}>
               {t(busy ? 'common.saving' : 'extension.update')}
@@ -103,9 +109,9 @@ export function Details({ vault, record, page, onChanged }: Props) {
           </div>
         </form>
       )}
-      {open !== null && open !== 'password' && (
+      {open?.kind === 'site' && (
         <div className="confirm" role="group" aria-label={t('extension.addSiteTitle')}>
-          <p>{t('extension.addSiteQuestion', { site: open.origin, name: record.title })}</p>
+          <p>{t('extension.addSiteQuestion', { site: open.page.origin, name: record.title })}</p>
           {record.urls.length > 0 && (
             <p>{t('extension.knownSites', { sites: record.urls.join(', ') })}</p>
           )}
@@ -113,7 +119,9 @@ export function Details({ vault, record, page, onChanged }: Props) {
             type="button"
             className="primary"
             disabled={busy}
-            onClick={() => void save({ ...draftOf(record), urls: [...record.urls, open.origin] })}
+            onClick={() =>
+              void save({ ...draftOf(record), urls: [...record.urls, open.page.origin] })
+            }
           >
             {t('extension.addSiteConfirm')}
           </button>

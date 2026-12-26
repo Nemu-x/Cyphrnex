@@ -17,7 +17,7 @@ import { belongsTo } from './origin.ts';
 import { access, usePage, type Page } from './page.ts';
 import { SaveLogin } from './SaveLogin.tsx';
 
-const LOCK_MINUTES = 10;
+export const LOCK_MINUTES = 10;
 
 /** Reads the secrets of one record, only at the moment they are needed. */
 function loginOf(vault: OpenVault, record: RecordSummary): Login {

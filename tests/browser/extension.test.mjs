@@ -19,6 +19,9 @@ const built = join(import.meta.dirname, '../../apps/browser-extension/dist/chrom
 const secret = 'synthetic-record-secret';
 const form = `<!doctype html><title>Login</title><form>
   <input type="password" id="hidden" style="opacity:0">
+  <span style="opacity:0.01"><input type="password" class="trap"></span>
+  <input type="password" class="trap" style="position:absolute;left:-999px">
+  <span style="display:block;height:0;overflow:hidden"><input type="password" class="trap"></span>
   <input id="name"><input type="password" id="password"></form>
   <form><input type="password" id="new" autocomplete="new-password"></form>`;
 
@@ -108,7 +111,9 @@ test('the browser extension works against the real stack', { timeout: 120_000 },
     await panel.getByText('Filled in.').waitFor();
     assert.equal(await login.locator('#name').inputValue(), 'synthetic-user');
     assert.equal(await login.locator('#password').inputValue(), secret);
-    assert.equal(await login.locator('#hidden').inputValue(), '', 'invisible inputs stay empty');
+    for (const trap of await login.locator('#hidden, .trap').all()) {
+      assert.equal(await trap.inputValue(), '', 'invisible inputs stay empty');
+    }
     if (process.env.SCREENSHOTS) {
       await panel.screenshot({ path: `${process.env.SCREENSHOTS}/extension.png` });
     }
@@ -142,7 +147,7 @@ test('the browser extension works against the real stack', { timeout: 120_000 },
     await click('Generate');
     await panel.getByRole('button', { name: 'Use' }).waitFor();
     await click('Use');
-    await click('Fill into the page');
+    await click(`Fill into ${new URL(siteUrl).host}`);
     await panel.getByText('Filled in as the new password.').waitFor();
     const generated = await login.locator('#new').inputValue();
     assert.ok(generated.length >= 12);

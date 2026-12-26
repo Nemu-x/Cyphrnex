@@ -1,9 +1,10 @@
 import { connect, type Accounts, type LockedVault, type OpenVault } from '@cyphrnex/api-client';
 import { createI18n, I18nextProvider, systemLanguage, useTranslation } from '@cyphrnex/i18n';
 import { defaultTheme } from '@cyphrnex/themes';
+import { useAutoLock } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Brand } from './Brand.tsx';
-import { Panel } from './Panel.tsx';
+import { LOCK_MINUTES, Panel } from './Panel.tsx';
 import { permissionPattern, serverOrigin } from './origin.ts';
 import { loadServer, saveServer } from './preferences.ts';
 import { SignIn, Unlock } from './Unlock.tsx';
@@ -32,18 +33,18 @@ export function App({ connector = connectTo }: { connector?: Connector }) {
     setVault(null);
   }, [vault]);
 
+  /** Only a new session knows that a second factor exists by now. */
+  const signOut = useCallback(() => {
+    vault?.lock().catch(() => undefined);
+    setVault(null);
+  }, [vault]);
+
   return (
     <I18nextProvider i18n={i18n}>
       <Banner />
       {vault ? (
         vault.enrolmentRequired ? (
-          <EnrolmentNeeded
-            onSignOut={() => {
-              // Only a new session knows that a second factor exists by now.
-              vault.lock().catch(() => undefined);
-              setVault(null);
-            }}
-          />
+          <EnrolmentNeeded onSignOut={signOut} />
         ) : (
           <Panel vault={vault} onLock={lock} />
         )
@@ -76,6 +77,7 @@ export function App({ connector = connectTo }: { connector?: Connector }) {
         <Connect
           initial={server ?? ''}
           onConnected={(next) => {
+            if (server) forgetPermission(server, next);
             saveServer(next);
             setServer(next);
             setChanging(false);
@@ -86,6 +88,13 @@ export function App({ connector = connectTo }: { connector?: Connector }) {
   );
 }
 
+/** Without it, the extension could contact the former server for ever. */
+function forgetPermission(former: string, next: string) {
+  const pattern = permissionPattern(former);
+  if (pattern === permissionPattern(next)) return;
+  chrome.permissions.remove({ origins: [pattern] }).catch(() => undefined);
+}
+
 function Banner() {
   const { t } = useTranslation();
   return <header className="preview-banner">{t('preview.banner')}</header>;
@@ -94,6 +103,7 @@ function Banner() {
 /** Setting up a second factor needs the web vault, for example for passkeys. */
 function EnrolmentNeeded({ onSignOut }: { onSignOut: () => void }) {
   const { t } = useTranslation();
+  useAutoLock(onSignOut, LOCK_MINUTES);
   return (
     <main>
       <Brand />

@@ -9,6 +9,7 @@ import { draftOf, useCollectionNames } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
 import { NewPassword } from './NewPassword.tsx';
 import type { Page } from './page.ts';
+import { SharedHint } from './SharedHint.tsx';
 
 interface Props {
   vault: OpenVault;
@@ -31,16 +32,22 @@ export function SaveLogin({ vault, page, typed, known, onSaved, onCancel }: Prop
   const id = useId();
   const { host } = new URL(page.origin);
   const { full } = useCollectionNames(vault);
+  /** The collection of a record, if others can read it. */
+  const sharedBy = (record: RecordSummary) =>
+    vault.collections().find((c) => c.id === record.collection && c.organization !== null);
   const writable = vault.collections().filter(({ writes }) => writes);
+  // Neither a shared record nor a shared collection that nobody asked for: others would
+  // read what is saved there.
   const [target, setTarget] = useState(
     () =>
-      known.find((record) => typed.username !== '' && usernameOf(record) === typed.username)?.id ??
-      '',
+      known.find(
+        (record) =>
+          typed.username !== '' && usernameOf(record) === typed.username && !sharedBy(record),
+      )?.id ?? '',
   );
   const [title, setTitle] = useState(host);
   const [username, setUsername] = useState(typed.username);
   const [password, setPassword] = useState(typed.password);
-  // Never a shared one that nobody asked for: others would read what is saved there.
   const [collection, setCollection] = useState(
     () => writable.find(({ organization }) => organization === null)?.id ?? '',
   );
@@ -100,13 +107,17 @@ export function SaveLogin({ vault, page, typed, known, onSaved, onCancel }: Prop
             }}
           >
             <option value="">{t('extension.newRecord')}</option>
-            {known.map((candidate) => (
-              <option key={candidate.id} value={candidate.id}>
-                {t('extension.passwordOf', {
-                  name: [candidate.title, usernameOf(candidate)].filter(Boolean).join(' · '),
-                })}
-              </option>
-            ))}
+            {known.map((candidate) => {
+              const name = [candidate.title, usernameOf(candidate)].filter(Boolean).join(' · ');
+              const shared = sharedBy(candidate);
+              return (
+                <option key={candidate.id} value={candidate.id}>
+                  {shared
+                    ? t('extension.passwordOfShared', { name, collection: full(shared) })
+                    : t('extension.passwordOf', { name })}
+                </option>
+              );
+            })}
           </select>
         </div>
       )}
@@ -160,6 +171,7 @@ export function SaveLogin({ vault, page, typed, known, onSaved, onCancel }: Prop
         </>
       )}
       <NewPassword vault={vault} page={page} value={password} onChange={setPassword} />
+      <SharedHint vault={vault} collection={record?.collection ?? collection} />
       <p className="error" role="alert">
         {error && t(`error.${error}`)}
       </p>

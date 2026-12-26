@@ -5,6 +5,7 @@ import {
   fakeConnectionCode,
   fakePersonal,
 } from '@cyphrnex/api-client/fake';
+import { draftOf } from '@cyphrnex/vault-ui';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
@@ -38,6 +39,7 @@ function login(extra: Partial<RecordDraft> = {}): Omit<RecordDraft, 'id'> {
 let tab: { id: number; url: string };
 let typed: { username: string; password: string };
 let requests: { origin: string; request: PageRequest }[];
+let removed: string[];
 let onMessage: (message: unknown, sender: { id: string }) => void;
 
 beforeEach(() => {
@@ -45,8 +47,16 @@ beforeEach(() => {
   tab = { id: 1, url: `${SITE}/login?secret=in-the-address` };
   typed = { username: '', password: '' };
   requests = [];
+  removed = [];
   const event = { addListener: () => undefined, removeListener: () => undefined };
   vi.stubGlobal('chrome', {
+    permissions: {
+      request: () => Promise.resolve(true),
+      remove: ({ origins }: { origins: string[] }) => {
+        removed.push(...origins);
+        return Promise.resolve(true);
+      },
+    },
     runtime: {
       id: 'own',
       onMessage: {
@@ -73,6 +83,13 @@ afterEach(() => {
 });
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
+
+/** A record of this page is in both lists. */
+function first(name: RegExp) {
+  const [found] = screen.getAllByRole('button', { name });
+  if (!found) throw new Error('no button');
+  return found;
+}
 
 async function open(vault: OpenVault) {
   const user = userEvent.setup();
@@ -194,13 +211,83 @@ describe('saving a login', () => {
     await user.click(button('Save login of this page'));
     await screen.findByRole('form', { name: 'Save login' });
     await user.type(screen.getByLabelText('Password'), 'generated');
-    await user.click(button('Fill into the page'));
+    await user.click(button('Fill into portal.example.test'));
     await screen.findByText(/Filled in as the new password/);
     expect(requests.at(-1)).toEqual({
       origin: SITE,
       request: { kind: 'fillNew', password: 'generated' },
     });
   });
+});
+
+describe('a login that others can read', () => {
+  const others = login({ title: 'Team', collection: 'shared' });
+
+  it('is only updated after an explicit choice that names the collection', async () => {
+    typed = { username: 'alice', password: 'private-secret' };
+    const vault = createFakeVault([others], { collections: [shared] });
+    const user = await open(vault);
+    await user.click(button('Save login of this page'));
+    const select = await screen.findByLabelText<HTMLSelectElement>('Save as');
+    expect(select.value).toBe('');
+    expect(screen.queryByText(/^Everyone with access/)).toBeNull();
+    await user.selectOptions(select, 'New password of Team · alice in Shared');
+    screen.getByText('Everyone with access to “Shared” can read what you save.');
+    await user.click(button('Update password'));
+    await screen.findByText('Saved.');
+    expect(passwordOf(vault, 'Team').password).toBe('private-secret');
+  });
+});
+
+describe('changing a password', () => {
+  it('fills it only into the page of the record that was open', async () => {
+    const vault = createFakeVault([login()]);
+    const user = await open(vault);
+    await user.click(first(/^Portal/));
+    await user.click(button('Change password'));
+    await user.type(within(screen.getByRole('form')).getByLabelText('Password'), 'generated');
+    tab = { id: 1, url: 'https://evil.example.test' };
+    onMessage('pageGranted', { id: 'own' });
+    await screen.findByRole('button', { name: 'Fill into portal.example.test' });
+    await user.click(button('Fill into portal.example.test'));
+    await screen.findByText(/cannot be filled in/);
+    expect(requests.at(-1)?.origin).toBe(SITE);
+  });
+
+  it('is not offered to a page of somebody else', async () => {
+    tab = { id: 1, url: 'https://evil.example.test' };
+    const user = await open(createFakeVault([login()]));
+    await user.click(first(/^Portal/));
+    await user.click(button('Change password'));
+    await user.type(within(screen.getByRole('form')).getByLabelText('Password'), 'generated');
+    expect(screen.queryByRole('button', { name: /^Fill into/ })).toBeNull();
+  });
+
+  it('does not overwrite what somebody else saved meanwhile', async () => {
+    const vault = createFakeVault([login()]);
+    const user = await open(vault);
+    await user.click(first(/^Portal/));
+    await user.click(button('Change password'));
+    await user.type(within(screen.getByRole('form')).getByLabelText('Password'), 'mine');
+    const [record] = vault.records();
+    if (!record) throw new Error('no record');
+    await vault.save({ ...draftOf(record), title: 'Renamed' });
+    await user.click(button('Update password'));
+    await screen.findByText(/changed elsewhere/);
+    expect(passwordOf(vault, 'Renamed').password).toBe('old-secret');
+  });
+});
+
+it('gives the access to the former server back', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal('fetch', () => Promise.resolve({ ok: true }));
+  render(<App connector={() => createFakeAccounts(createFakeVault(), PASSWORD)} />);
+  await user.click(button('Change server'));
+  await user.clear(screen.getByLabelText('Server address'));
+  await user.type(screen.getByLabelText('Server address'), 'https://new.example.test');
+  await user.click(button('Connect'));
+  await screen.findByText('https://new.example.test');
+  expect(removed).toEqual(['https://vault.example.test/*']);
 });
 
 describe('using a record for another site', () => {

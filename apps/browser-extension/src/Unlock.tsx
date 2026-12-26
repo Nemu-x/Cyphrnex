@@ -185,7 +185,7 @@ export function Unlock({ locked, onOpen, onSignedOut }: UnlockProps) {
       onOpen(await locked.unlock(password));
     } catch (cause) {
       const reason = errorCode(cause);
-      if (reason === 'unauthenticated' || reason === 'attemptExpired') {
+      if (reason === 'unauthenticated') {
         onSignedOut(true);
         return;
       }

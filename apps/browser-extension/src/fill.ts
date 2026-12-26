@@ -24,23 +24,121 @@ export interface PageAnswer {
  * Returns null if the page is not the expected one.
  */
 export function accessPage(origin: string, request: PageRequest): PageAnswer | null {
-  // The tab may have navigated since the person decided.
-  if (location.origin !== origin) return null;
+  // The tab may have navigated since the person decided. A sandboxed document has the
+  // address of the website, but is not trusted by it: its own origin is `null`.
+  if (location.origin !== origin || window.origin !== origin) return null;
 
-  const inputs = [...document.querySelectorAll('input')].filter((input) => {
-    if (input.disabled || input.readOnly) return false;
-    if (typeof input.checkVisibility !== 'function') return true;
-    // Pages can hide inputs to collect values that nobody sees being filled in.
-    const { width, height } = input.getBoundingClientRect();
-    const visible = input.checkVisibility({ opacityProperty: true, visibilityProperty: true });
-    return visible && width > 8 && height > 8;
-  });
   const purpose = (input: HTMLInputElement) => input.autocomplete.toLowerCase().split(/\s+/);
-  const isNew = (input: HTMLInputElement) => purpose(input).includes('new-password');
 
-  const code = inputs.find((input) => purpose(input).includes('one-time-code'));
-  const passwords = inputs.filter((input) => input.type === 'password' && input !== code);
+  /**
+   * Pages can hide inputs to collect values that nobody sees being filled in. This finds the
+   * usual ways, not all of them: only the right origin protects against a hostile page.
+   */
+  function isVisible(input: HTMLInputElement): boolean {
+    if (typeof input.checkVisibility !== 'function') return true;
+    if (!input.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const box = input.getBoundingClientRect();
+    if (box.width <= 8 || box.height <= 8) return false;
+    // Outside of what scrolling can reach.
+    if (box.right + scrollX <= 0 || box.bottom + scrollY <= 0) return false;
+    let opacity = 1;
+    let clips = true;
+    for (let node: Element | null = input; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      opacity *= Number(style.opacity || '1');
+      const cuts = clips && node !== input && /hidden|clip/.test(style.overflow);
+      // Such a box, for example a dialog, does not end where its parents end.
+      if (style.position === 'fixed') clips = false;
+      // These two only stop the page from scrolling.
+      if (!cuts || node === document.body || node === document.documentElement) continue;
+      const frame = node.getBoundingClientRect();
+      const width = Math.min(box.right, frame.right) - Math.max(box.left, frame.left);
+      const height = Math.min(box.bottom, frame.bottom) - Math.max(box.top, frame.top);
+      if (width <= 8 || height <= 8) return false;
+    }
+    return opacity > 0.1;
+  }
+
+  const inputs = [...document.querySelectorAll('input')].filter(
+    (input) =>
+      !input.disabled &&
+      !input.readOnly &&
+      !purpose(input).some((p) => p.startsWith('cc-')) &&
+      isVisible(input),
+  );
+
+  /** What a page calls an input, where it does not use the standard names. */
+  const names = (input: HTMLInputElement) =>
+    [input.name, input.id, input.placeholder, input.ariaLabel]
+      .concat([...(input.labels ?? [])].map((label) => label.textContent))
+      .join(' ')
+      .toLowerCase();
+  const isCode = (input: HTMLInputElement) => purpose(input).includes('one-time-code');
+  const isPassword = (input: HTMLInputElement) =>
+    input.type === 'password' && !isCode(input) && !/cvv|cvc|csc/.test(names(input));
+  const isNew = (input: HTMLInputElement) => purpose(input).includes('new-password');
+  const isCurrent = (input: HTMLInputElement) =>
+    purpose(input).includes('current-password') ||
+    (!isNew(input) && /\bold|current|existing|текущ|стар|прежн/.test(names(input)));
+
+  // Everything concerns one form: a page can have several, for signing in, for changing the
+  // password and for a newsletter.
+  const forms = [...new Set(inputs.map((input) => input.form))].map((form) => {
+    const own = inputs.filter((input) => input.form === form);
+    return { form, own, passwords: own.filter(isPassword) };
+  });
+  type Form = (typeof forms)[number];
+
+  /** The inputs for a new password. */
+  function targets({ passwords }: Form): HTMLInputElement[] {
+    const marked = passwords.filter(isNew);
+    if (marked.length > 0) return marked;
+    const candidates = passwords.filter((input) => !isCurrent(input));
+    // Three without any mark are usually the current one, the new one and its repetition.
+    if (candidates.length > 2) return candidates.slice(1);
+    // Somebody typed the current one already.
+    const empty = candidates.filter((input) => !input.value);
+    return empty.length > 0 ? empty : candidates;
+  }
+  const current = ({ passwords }: Form) =>
+    passwords.find((input) => purpose(input).includes('current-password')) ??
+    passwords.find((input) => !isNew(input));
+
+  /** How well a form suits the request. Zero: not at all. */
+  function suits(form: Form): number {
+    const { own, passwords } = form;
+    if (request.kind === 'fillNew') {
+      const count = targets(form).length;
+      if (count === 0) return 0;
+      return passwords.some(isNew) ? 3 : passwords.length > 1 ? 2 : 1;
+    }
+    if (request.kind === 'read' && passwords.some((input) => input.value)) return 5;
+    if (current(form)) return passwords.length === 1 ? 4 : 3;
+    if (own.some(isCode)) return 2;
+    // A page that asks for the username first, or for a new account.
+    const asks = own.some((input) => purpose(input).includes('username'));
+    if (asks || (request.kind === 'read' && passwords.length > 0)) return 2;
+    return own.some((input) => input.type === 'email') ? 1 : 0;
+  }
+  const focused = document.activeElement;
+  // An input that asks for a new password says more than where the person was typing.
+  const weight = request.kind === 'fillNew' ? 0.5 : 10;
+  const chosen = forms
+    .map((form) => ({ form, rank: suits(form) }))
+    .filter(({ rank }) => rank > 0)
+    .map(({ form, rank }) => ({
+      form,
+      // Where the person is typing. Not for inputs outside of any form, they say little.
+      rank: rank + (form.form && form.own.some((input) => input === focused) ? weight : 0),
+    }))
+    .reduce<{ form: Form; rank: number } | null>(
+      (best, next) => (best && best.rank >= next.rank ? best : next),
+      null,
+    )?.form;
+
   const answer: PageAnswer = { filled: 0, username: '', password: '' };
+  if (!chosen) return answer;
+
   function set(input: HTMLInputElement | undefined, value: string) {
     if (!input || !value) return;
     input.focus();
@@ -51,48 +149,43 @@ export function accessPage(origin: string, request: PageRequest): PageAnswer | n
   }
 
   if (request.kind === 'fillNew') {
-    const marked = passwords.filter(isNew);
-    const unmarked = passwords.filter((input) => !purpose(input).includes('current-password'));
-    // Three without any mark are usually the current one, the new one and its repetition.
-    const targets = marked.length > 0 ? marked : unmarked.slice(unmarked.length > 2 ? 1 : 0);
-    for (const input of targets) set(input, request.password);
+    for (const input of targets(chosen)) set(input, request.password);
     return answer;
   }
 
-  const password =
-    request.kind === 'read'
-      ? // A page for changing the password contains both. The new one counts.
-        (passwords.find((input) => isNew(input) && input.value) ??
-        passwords.filter((input) => input.value).at(-1) ??
-        // Nothing typed yet: a new one may follow from the generator.
-        passwords[0])
-      : passwords.find((input) => !isNew(input));
-  const names = inputs.filter(
-    (input) => ['text', 'email', 'tel'].includes(input.type) && input !== code,
+  const { own, passwords } = chosen;
+  let password: HTMLInputElement | undefined;
+  if (request.kind === 'fill') {
+    password = current(chosen);
+  } else {
+    // Where a new password is asked for, the current one is not what has to be saved.
+    const changes = passwords.some(isNew) || passwords.length > 1;
+    const wanted = changes ? passwords.filter((input) => !isCurrent(input)) : passwords;
+    const typed = wanted.filter((input) => input.value);
+    // Nothing typed yet: a new one may follow from the generator.
+    password = typed.find(isNew) ?? typed.at(-1) ?? wanted[0];
+  }
+
+  const texts = own.filter(
+    (input) => ['text', 'email', 'tel'].includes(input.type) && !isCode(input),
   );
-  const marked = names.find(
-    (input) =>
-      (!password || input.form === password.form) &&
-      (input.type === 'email' || purpose(input).some((p) => p === 'username' || p === 'email')),
-  );
-  // Otherwise the last text input before the password is the best guess.
-  const username =
-    marked ??
-    (password &&
-      names
-        .slice(0)
+  const anchor = password ?? passwords[0];
+  // The last one before the password, so that a search or a newsletter does not count.
+  const before = anchor
+    ? texts
+        .filter((input) => input.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_FOLLOWING)
         .reverse()
-        .find(
-          (input) =>
-            input.form === password.form &&
-            input.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING,
-        ));
+    : texts;
+  const username =
+    before.find((input) => purpose(input).includes('username')) ??
+    before.find((input) => input.type === 'email' || purpose(input).includes('email')) ??
+    (anchor ? before[0] : undefined);
 
   if (request.kind === 'read') {
     return { filled: 0, username: username?.value ?? '', password: password?.value ?? '' };
   }
   set(username, request.login.username);
   set(password, request.login.password);
-  set(code, request.login.code);
+  set(own.find(isCode), request.login.code);
   return answer;
 }

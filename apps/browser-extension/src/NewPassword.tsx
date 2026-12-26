@@ -6,6 +6,7 @@ import { access, type Page } from './page.ts';
 
 interface Props {
   vault: OpenVault;
+  /** Where the password may be filled in, if the record belongs there. */
   page: Page | null;
   value: string;
   onChange: (value: string) => void;
@@ -59,7 +60,7 @@ export function NewPassword({ vault, page, value, onChange }: Props) {
           </button>
           {page && value !== '' && (
             <button type="button" className="secondary" onClick={() => void fillIn(page)}>
-              {t('extension.fillNew')}
+              {t('extension.fillNew', { site: new URL(page.origin).host })}
             </button>
           )}
         </div>
