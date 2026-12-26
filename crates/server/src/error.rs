@@ -32,6 +32,8 @@ pub(crate) enum ApiError {
     CompanySignInRequired,
     /// An identity provider does not answer as it should.
     ProviderUnavailable,
+    /// The mail server did not accept a test message.
+    MailUnavailable,
     /// The thing is visible, but the rights do not suffice.
     Forbidden,
     /// Nobody could manage the organization any more.
@@ -65,6 +67,7 @@ impl ApiError {
             Self::SecondFactorRequired => (StatusCode::FORBIDDEN, "secondFactorRequired"),
             Self::CompanySignInRequired => (StatusCode::FORBIDDEN, "companySignInRequired"),
             Self::ProviderUnavailable => (StatusCode::BAD_GATEWAY, "providerUnavailable"),
+            Self::MailUnavailable => (StatusCode::BAD_GATEWAY, "mailUnavailable"),
             Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             Self::LastOwner => (StatusCode::CONFLICT, "lastOwner"),
             Self::LastManager => (StatusCode::CONFLICT, "lastManager"),

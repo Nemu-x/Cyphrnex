@@ -23,8 +23,10 @@ ignore = [
 [licenses]
 # Compatible with this project's licence, see ADR 0002.
 allow = ["AGPL-3.0-only", "Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0", "Zlib"]
-# File-level copyleft, may be combined with AGPL code. Unmodified crates need nothing else.
+# MPL-2.0 is a file-level copyleft and may be combined with AGPL code. Unmodified crates
+# need nothing else. 0BSD has no conditions at all.
 exceptions = [
+  { crate = "quoted_printable", allow = ["0BSD"] },
   { crate = "webauthn-attestation-ca", allow = ["MPL-2.0"] },
   { crate = "webauthn-rs", allow = ["MPL-2.0"] },
   { crate = "webauthn-rs-core", allow = ["MPL-2.0"] },

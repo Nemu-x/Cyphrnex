@@ -15,6 +15,16 @@ pub fn normalize_email(email: &str) -> Option<String> {
     valid.then_some(email)
 }
 
+/// The language of messages that the server sends.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MailLanguage {
+    /// English.
+    En,
+    /// Russian.
+    Ru,
+}
+
 /// What someone may do in an organization. This never includes a key.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -304,6 +314,8 @@ messages! {
     Invitation {
         /// Works once, for seven days. The server cannot show it again.
         code: String,
+        /// Whether the mail server accepted it for the invited person.
+        emailed: bool,
     }
 
     /// New state of an account.
@@ -405,6 +417,38 @@ messages! {
         expires_at: Option<i64>,
         /// Who issued it.
         issuer: String,
+    }
+
+    /// How the server sends email.
+    MailSettings {
+        /// The mail server.
+        host: String,
+        /// Its port.
+        port: u16,
+        /// Whether encryption begins with STARTTLS. It is never left out.
+        starts_plain: bool,
+        /// Empty if the mail server needs no password.
+        username: String,
+        /// Address of the sender, optionally with a name.
+        sender: String,
+        /// Language of the messages.
+        language: MailLanguage,
+    }
+
+    /// The email of the server. The password is never returned.
+    MailState {
+        /// Without settings, nothing is sent.
+        settings: Option<MailSettings>,
+        /// Whether the last message was not accepted.
+        failed: bool,
+    }
+
+    /// Changes how the server sends email.
+    SaveMailSettings {
+        /// New settings.
+        settings: MailSettings,
+        /// Without one, the stored password stays.
+        password: Option<Secret>,
     }
 
     /// The state of the scheduled backups.

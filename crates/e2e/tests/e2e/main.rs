@@ -13,6 +13,7 @@ mod directory;
 mod factors;
 mod history;
 mod hostile_members;
+mod mail;
 mod password;
 mod review;
 mod teams;

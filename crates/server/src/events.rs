@@ -51,6 +51,8 @@ kinds! {
     PoliciesChanged = "policiesChanged",
     IdentityProviderChanged = "identityProviderChanged",
     IdentityProviderRemoved = "identityProviderRemoved",
+    MailChanged = "mailChanged",
+    MailRemoved = "mailRemoved",
     IdentityLinked = "identityLinked",
     IdentityUnlinked = "identityUnlinked",
     OrganizationCreated = "organizationCreated",

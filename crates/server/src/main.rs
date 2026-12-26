@@ -3,7 +3,7 @@
 use std::{error::Error, process::ExitCode, time::Duration};
 
 use cyphrnex_server::{
-    AppState, Config, MIGRATOR, certificate, grant_administrator, maintenance,
+    AppState, Config, MIGRATOR, certificate, grant_administrator, mail, maintenance,
     reset_second_factor_of, router,
 };
 use sqlx::postgres::PgPoolOptions;
@@ -76,6 +76,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let state = AppState::new(&config, pool.clone()).await?;
 
     tokio::spawn(maintenance::run(state.clone()));
+    tokio::spawn(mail::run(state.clone()));
 
     let listener = TcpListener::bind(config.bind).await?;
     tracing::info!(address = %listener.local_addr()?, "listening");

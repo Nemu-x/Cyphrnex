@@ -22,7 +22,7 @@ use crate::{
     error::ApiError,
     events,
     factors::{self, FactorState},
-    groups, organizations, policies,
+    groups, mail, organizations, policies,
     secret::InstallationSecret,
     session, vault,
 };
@@ -163,6 +163,10 @@ pub fn router(state: AppState) -> Router {
             get(policies::read).put(policies::change),
         )
         .route("/api/admin/backups", get(backups::state))
+        .route(
+            "/api/admin/mail",
+            get(mail::read).put(mail::save).delete(mail::remove),
+        )
         .route("/api/account/security", get(account::security))
         .route("/api/account/confirm/start", post(account::confirm_start))
         .route("/api/account/confirm/finish", post(account::confirm_finish))
