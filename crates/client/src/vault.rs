@@ -7,7 +7,9 @@ use cyphrnex_crypto::{
     Scope, SealingKeyPair, SigningKeyPair, SigningPublicKey, decrypt_collection_name,
     unwrap_personal_key,
 };
-use cyphrnex_protocol::{self as protocol, MoveRecord, SaveRecord};
+use cyphrnex_protocol::{
+    self as protocol, MAX_BATCH, MoveRecord, SaveRecord, TrashRecord, TrashRecords,
+};
 use cyphrnex_vault::{ExposeSecret, Field, FieldKind, Item, ItemKind, SecretString, TotpConfig};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -16,7 +18,7 @@ use crate::{
     ClientError,
     account::id,
     health::{self, Finding},
-    organization::OpenOrganization,
+    organization::{OpenOrganization, Request},
 };
 
 /// What a list may show: nothing concealed, only whether it exists.
@@ -219,14 +221,14 @@ pub struct CollectionSummary {
     pub shares: bool,
 }
 
-struct Entry {
-    collection: Uuid,
+pub(crate) struct Entry {
+    pub(crate) collection: Uuid,
     /// Someone who lost access since then may know this content.
     exposed: bool,
     revision: u64,
-    item: Item,
+    pub(crate) item: Item,
     updated_at: i64,
-    deleted_at: Option<i64>,
+    pub(crate) deleted_at: Option<i64>,
 }
 
 /// An unlocked account. Dropping it locks the vault.
@@ -245,7 +247,7 @@ pub struct Vault {
     pub(crate) unusable: Vec<(Uuid, u32)>,
     /// Highest key version seen of each collection.
     seen_keys: HashMap<Uuid, u32>,
-    entries: BTreeMap<Uuid, Entry>,
+    pub(crate) entries: BTreeMap<Uuid, Entry>,
     /// Highest revision seen of each record, to notice when the server goes back.
     seen: HashMap<Uuid, u64>,
     pending: HashMap<Uuid, Entry>,
@@ -513,6 +515,33 @@ impl Vault {
             .ok_or(ClientError::UnknownRecord)
     }
 
+    /// Requests that move records to the trash, one per collection and batch.
+    pub fn trash_requests(&self, records: &[Uuid]) -> Result<Vec<Request>, ClientError> {
+        let mut by_collection: BTreeMap<Uuid, Vec<TrashRecord>> = BTreeMap::new();
+        for record in records {
+            let (collection, revision) = self.location(*record)?;
+            let old = TrashRecord {
+                record: *record,
+                revision,
+            };
+            by_collection.entry(collection).or_default().push(old);
+        }
+        let mut requests = Vec::new();
+        for (collection, records) in by_collection {
+            for batch in records.chunks(MAX_BATCH) {
+                let path = format!("/api/collections/{collection}/records/trash");
+                let records = batch.to_vec();
+                let body = serde_json::to_value(TrashRecords { records });
+                requests.push(Request {
+                    method: "POST",
+                    path,
+                    body: body.map_err(|_| ClientError::TooLarge)?,
+                });
+            }
+        }
+        Ok(requests)
+    }
+
     /// Encrypts a new or changed record. Call [`Self::commit`] once it is stored.
     pub fn prepare(&mut self, draft: Draft) -> Result<PreparedSave, ClientError> {
         let stored = match draft.id {
@@ -534,20 +563,20 @@ impl Vault {
                 .ok_or(ClientError::UntrustedServer)?,
         };
         let item = apply(draft, stored.map(|entry| &entry.item))?;
+        if self.has_duplicate_otp(record, &item) {
+            return Err(ClientError::DuplicateOtp);
+        }
         self.seal(record, collection_id, revision, item)
     }
 
     /// Encrypts an item as the next revision of a record.
-    fn seal(
+    pub(crate) fn seal(
         &mut self,
         record: Uuid,
         collection_id: Uuid,
         revision: u64,
         item: Item,
     ) -> Result<PreparedSave, ClientError> {
-        if self.has_duplicate_otp(record, &item) {
-            return Err(ClientError::DuplicateOtp);
-        }
         let body = self.encrypt(record, collection_id, revision, &item)?;
         self.pending.insert(
             record,
@@ -619,6 +648,11 @@ impl Vault {
 
     /// Whether an authenticator entry occurs twice, here or in another record.
     fn has_duplicate_otp(&self, record: Uuid, item: &Item) -> bool {
+        // An import may bring the same enrolment twice. Such records can still be edited.
+        let stored = self.entries.get(&record).map(|entry| &entry.item.otps);
+        let is_new = |otp: &TotpConfig| {
+            stored.is_none_or(|stored| !stored.iter().any(|known| known.is_same_enrolment(otp)))
+        };
         let others = self
             .entries
             .iter()
@@ -627,7 +661,7 @@ impl Vault {
         item.otps.iter().enumerate().any(|(index, otp)| {
             item.otps[..index]
                 .iter()
-                .chain(others.clone())
+                .chain(others.clone().filter(|_| is_new(otp)))
                 .any(|other| other.is_same_enrolment(otp))
         })
     }

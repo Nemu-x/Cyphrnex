@@ -14,6 +14,7 @@ mod directory;
 mod factors;
 mod history;
 mod hostile_members;
+mod import;
 mod mail;
 mod password;
 mod review;

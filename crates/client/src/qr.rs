@@ -1,27 +1,32 @@
 use qrcodegen::{QrCode, QrCodeEcc};
 use rqrr::PreparedImage;
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 use serde::Serialize;
 
-/// Reads the first QR code of an image given as one brightness byte per pixel, row by
-/// row. The content often is an authenticator key, hence the secret type.
+/// Reads all QR codes of an image given as one brightness byte per pixel, row by row. The
+/// content often is an authenticator key, hence the secret type.
 #[must_use]
-pub fn read_qr_code(brightness: &[u8], width: usize) -> Option<SecretString> {
+pub fn read_qr_codes(brightness: &[u8], width: usize) -> Vec<SecretString> {
     if width == 0 || !brightness.len().is_multiple_of(width) {
-        return None;
+        return Vec::new();
     }
     let height = brightness.len() / width;
     // Applications with a dark theme often show light codes on a dark background.
-    [0x00, 0xFF].into_iter().find_map(|inversion| {
+    let mut found: Vec<SecretString> = Vec::new();
+    for inversion in [0x00, 0xFF] {
         let mut image = PreparedImage::prepare_from_greyscale(width, height, |x, y| {
             brightness.get(y * width + x).copied().unwrap_or(0xFF) ^ inversion
         });
-        image
-            .detect_grids()
-            .iter()
-            .find_map(|grid| grid.decode().ok())
-            .map(|(_, content)| content.into())
-    })
+        for grid in image.detect_grids() {
+            let Ok((_, content)) = grid.decode() else {
+                continue;
+            };
+            if !found.iter().any(|known| known.expose_secret() == content) {
+                found.push(content.into());
+            }
+        }
+    }
+    found
 }
 
 /// A QR code as a square of `size` modules and the SVG path of its dark ones.
@@ -54,7 +59,6 @@ pub fn draw_qr_code(text: &str) -> Option<QrDrawing> {
 )]
 mod tests {
     use super::*;
-    use secrecy::ExposeSecret;
 
     const URI: &str = "otpauth://totp/Example:alice?secret=GEZDGNBVGY3TQOJQ&issuer=Example";
     const PIXELS: usize = 4;
@@ -78,15 +82,38 @@ mod tests {
     fn reads_dark_and_light_codes() {
         for (dark, light) in [(0, 255), (230, 25)] {
             let (pixels, width) = screenshot(dark, light);
-            assert_eq!(read_qr_code(&pixels, width).unwrap().expose_secret(), URI);
+            let codes = read_qr_codes(&pixels, width);
+            assert_eq!(codes.len(), 1);
+            assert_eq!(codes[0].expose_secret(), URI);
         }
     }
 
     #[test]
+    fn reads_several_codes_of_one_picture() {
+        let (width, height) = (900, 480);
+        let mut pixels = vec![255; width * height];
+        let texts = [URI, "second", "third"];
+        for (index, text) in texts.iter().enumerate() {
+            let code = QrCode::encode_text(text, QrCodeEcc::Medium).unwrap();
+            for y in 0..code.size() as usize * PIXELS {
+                for x in 0..code.size() as usize * PIXELS {
+                    if code.get_module((x / PIXELS) as i32, (y / PIXELS) as i32) {
+                        pixels[(y + 60) * width + x + 40 + index * 300] = 0;
+                    }
+                }
+            }
+        }
+        let codes = read_qr_codes(&pixels, width);
+        let mut found: Vec<_> = codes.iter().map(ExposeSecret::expose_secret).collect();
+        found.sort_unstable();
+        assert_eq!(found, texts);
+    }
+
+    #[test]
     fn finds_nothing_in_other_or_malformed_images() {
-        assert!(read_qr_code(&[], 0).is_none());
-        assert!(read_qr_code(&[], 10).is_none());
-        assert!(read_qr_code(&[0; 7], 2).is_none());
-        assert!(read_qr_code(&[128; 10_000], 100).is_none());
+        assert!(read_qr_codes(&[], 0).is_empty());
+        assert!(read_qr_codes(&[], 10).is_empty());
+        assert!(read_qr_codes(&[0; 7], 2).is_empty());
+        assert!(read_qr_codes(&[128; 10_000], 100).is_empty());
     }
 }
