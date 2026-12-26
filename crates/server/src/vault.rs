@@ -5,7 +5,10 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
 };
-use cyphrnex_protocol::{Bytes, Collection, History, MoveRecord, Record, SaveRecord, Vault};
+use cyphrnex_protocol::{
+    AddRecords, Bytes, Collection, History, MAX_BATCH, MoveRecord, Record, SaveRecord,
+    TrashRecords, Vault,
+};
 use serde::Deserialize;
 use sqlx::{
     PgConnection, Row,
@@ -134,6 +137,62 @@ pub(crate) async fn save(
     let mut transaction = state.pool.begin().await?;
     let collection = Access::to_write(&mut transaction, &account, collection).await?;
     store(&mut transaction, &account, &collection, record, body).await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+const fn check_batch(length: usize) -> Result<(), ApiError> {
+    if length == 0 || length > MAX_BATCH {
+        return Err(ApiError::BadRequest);
+    }
+    Ok(())
+}
+
+/// Adds several new records, for example of an import.
+pub(crate) async fn add(
+    State(state): State<AppState>,
+    account: Member,
+    Path(collection): Path<Uuid>,
+    Json(body): Json<AddRecords>,
+) -> Result<StatusCode, ApiError> {
+    check_batch(body.records.len())?;
+    if body.records.iter().any(|new| new.body.revision != 1) {
+        return Err(ApiError::BadRequest);
+    }
+    let mut transaction = state.pool.begin().await?;
+    let collection = Access::to_write(&mut transaction, &account, collection).await?;
+    for new in body.records {
+        store(
+            &mut transaction,
+            &account,
+            &collection,
+            new.record,
+            new.body,
+        )
+        .await?;
+    }
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Moves several records to the trash.
+pub(crate) async fn delete_several(
+    State(state): State<AppState>,
+    account: Member,
+    Path(collection): Path<Uuid>,
+    Json(mut body): Json<TrashRecords>,
+) -> Result<StatusCode, ApiError> {
+    check_batch(body.records.len())?;
+    // Always the same order, so that two requests never wait for each other.
+    body.records.sort_unstable_by_key(|old| old.record);
+    let mut transaction = state.pool.begin().await?;
+    let collection = Access::to_write(&mut transaction, &account, collection).await?;
+    for old in body.records {
+        let revision = i64::try_from(old.revision).map_err(|_| ApiError::BadRequest)?;
+        trash(&mut transaction, &collection, old.record, revision).await?;
+        let kind = Kind::RecordDeleted;
+        log(&mut transaction, &account, kind, &collection, old.record).await?;
+    }
     transaction.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
