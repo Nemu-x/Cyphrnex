@@ -111,10 +111,12 @@ messages! {
         personal: Collection,
     }
 
-    /// Whether the server still needs its first administrator.
+    /// What people need to know before they have an account.
     SetupState {
         /// The next account needs the setup code and becomes an administrator.
         needed: bool,
+        /// From [`Policies`].
+        min_password_length: u32,
     }
 
     /// Everyone an administrator manages.

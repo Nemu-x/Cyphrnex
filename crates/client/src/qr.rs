@@ -1,5 +1,7 @@
+use qrcodegen::{QrCode, QrCodeEcc};
 use rqrr::PreparedImage;
 use secrecy::SecretString;
+use serde::Serialize;
 
 /// Reads the first QR code of an image given as one brightness byte per pixel, row by
 /// row. The content often is an authenticator key, hence the secret type.
@@ -22,6 +24,28 @@ pub fn read_qr_code(brightness: &[u8], width: usize) -> Option<SecretString> {
     })
 }
 
+/// A QR code as a square of `size` modules and the SVG path of its dark ones.
+#[derive(Serialize)]
+pub struct QrDrawing {
+    /// Length of each side.
+    pub size: i32,
+    /// Content of the attribute `d`. Shows the text to anyone who sees it.
+    pub path: String,
+}
+
+/// Draws a QR code. Fails only if the text is too long.
+#[must_use]
+pub fn draw_qr_code(text: &str) -> Option<QrDrawing> {
+    let code = QrCode::encode_text(text, QrCodeEcc::Medium).ok()?;
+    let size = code.size();
+    let path = (0..size)
+        .flat_map(|y| (0..size).map(move |x| (x, y)))
+        .filter(|(x, y)| code.get_module(*x, *y))
+        .map(|(x, y)| format!("M{x} {y}h1v1h-1z"))
+        .collect();
+    Some(QrDrawing { size, path })
+}
+
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
@@ -30,7 +54,6 @@ pub fn read_qr_code(brightness: &[u8], width: usize) -> Option<SecretString> {
 )]
 mod tests {
     use super::*;
-    use qrcodegen::{QrCode, QrCodeEcc};
     use secrecy::ExposeSecret;
 
     const URI: &str = "otpauth://totp/Example:alice?secret=GEZDGNBVGY3TQOJQ&issuer=Example";

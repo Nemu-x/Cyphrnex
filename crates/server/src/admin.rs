@@ -17,7 +17,7 @@ use sqlx::{PgConnection, PgPool, Row};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
-use crate::{AppState, access::Administrator, error::ApiError, factors};
+use crate::{AppState, access::Administrator, error::ApiError, factors, policies};
 
 /// Why someone may create an account.
 #[derive(Clone, Copy)]
@@ -53,7 +53,11 @@ pub(crate) async fn setup_state(
 ) -> Result<Json<SetupState>, ApiError> {
     let mut connection = state.pool.acquire().await?;
     let needed = !has_administrator(&mut connection).await?;
-    Ok(Json(SetupState { needed }))
+    let min_password_length = policies::load(&mut connection).await?.min_password_length;
+    Ok(Json(SetupState {
+        needed,
+        min_password_length,
+    }))
 }
 
 /// Checks a code before the client does any work. [`admit`] decides.

@@ -17,7 +17,7 @@ pub use cyphrnex_vault::{
 };
 pub use error::ClientError;
 pub use health::Finding;
-pub use qr::read_qr_code;
+pub use qr::{QrDrawing, draw_qr_code, read_qr_code};
 pub use vault::{
     Draft, DraftField, DraftOtp, FieldSummary, HistoryView, LoadReport, OtpSummary, PreparedSave,
     Revision, Summary, Vault,

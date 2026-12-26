@@ -416,6 +416,13 @@ pub fn read_qr_code(brightness: Vec<u8>, width: usize) -> Option<String> {
     cyphrnex_client::read_qr_code(&brightness, width).map(|text| text.expose_secret().to_owned())
 }
 
+/// Draws a QR code. Returns `{ size, path }` as JSON.
+#[wasm_bindgen(js_name = drawQrCode)]
+pub fn draw_qr_code(text: &str) -> Result<String> {
+    let drawing = cyphrnex_client::draw_qr_code(text);
+    write(&drawing.ok_or_else(|| JsError::new("internal"))?)
+}
+
 /// Float-to-integer casts saturate, so negative or invalid times become zero.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn seconds(now_ms: f64) -> u64 {

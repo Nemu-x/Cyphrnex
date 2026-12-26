@@ -12,6 +12,7 @@ publish.workspace = true
 cyphrnex-crypto.workspace = true
 cyphrnex-protocol.workspace = true
 cyphrnex-vault.workspace = true
+qrcodegen.workspace = true
 rqrr.workspace = true
 secrecy.workspace = true
 serde.workspace = true
@@ -21,9 +22,6 @@ thiserror.workspace = true
 unicode-normalization.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 zeroize.workspace = true
-
-[dev-dependencies]
-qrcodegen.workspace = true
 
 [lints]
 workspace = true
