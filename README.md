@@ -3,7 +3,7 @@
 Open-source, self-hosted password and access management for individuals and IT teams.
 
 > [!WARNING]
-> **Early development. Do not store real secrets.** A personal vault works, but its encryption has not been reviewed externally, and important parts such as sharing are missing.
+> **Early development. Do not store real secrets.** A personal vault works, but its encryption has not been reviewed externally, and important parts are missing.
 
 ## Goals
 
@@ -30,7 +30,7 @@ Then open <http://localhost:8088> and create the administrator with the setup co
 - [Architecture](docs/ARCHITECTURE.md), [testing](docs/TESTING.md), [release readiness](docs/RELEASE-READINESS.md)
 - [Architecture decisions](docs/adr/README.md)
 - [Threat model](docs/THREAT-MODEL.md), [security architecture](docs/architecture/security-architecture.md), [cryptographic design](docs/architecture/cryptography.md), [authorization model](docs/architecture/authorization-model.md)
-- [Psono migration](docs/migration/psono.md)
+- [Import and export](docs/migration/README.md), [Psono migration](docs/migration/psono.md)
 - [Contributing](CONTRIBUTING.md), [security policy](SECURITY.md)
 
 ## License

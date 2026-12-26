@@ -1,4 +1,5 @@
 use cyphrnex_crypto::CryptoError;
+use cyphrnex_migration::ParseError;
 use cyphrnex_protocol::password::PasswordError;
 use cyphrnex_vault::{DocumentError, GeneratorError, OtpError};
 
@@ -53,6 +54,15 @@ pub enum ClientError {
     /// An authenticator entry is invalid.
     #[error(transparent)]
     Otp(#[from] OtpError),
+    /// A file cannot be imported.
+    #[error(transparent)]
+    Import(#[from] ParseError),
+    /// The file is an encrypted export.
+    #[error("the file needs a passphrase")]
+    PassphraseNeeded,
+    /// The passphrase of a file is wrong.
+    #[error("the passphrase is wrong")]
+    WrongPassphrase,
 }
 
 impl From<PasswordError> for ClientError {

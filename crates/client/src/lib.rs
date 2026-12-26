@@ -7,23 +7,40 @@
 mod account;
 mod error;
 mod health;
+mod import;
 mod organization;
 mod qr;
 mod vault;
 
 pub use account::{PasswordChange, Recovery, Registration, SignIn, Unlock, renew_recovery_code};
+pub use cyphrnex_migration::ParseError;
 pub use cyphrnex_protocol as protocol;
 pub use cyphrnex_vault::{
     ExposeSecret, OtpError, PassphraseRules, PasswordRules, SecretString, password_strength,
 };
 pub use error::ClientError;
 pub use health::Finding;
+pub use import::{
+    EntryView, FolderView, Import, ImportState, ImportView, IssueView, is_encrypted_export,
+};
 pub use organization::{Invitation, NewInvitation, OrganizationSummary, Person, Request, Upkeep};
-pub use qr::{QrDrawing, draw_qr_code, read_qr_code};
+pub use qr::{QrDrawing, draw_qr_code, read_qr_codes};
 pub use vault::{
     CollectionSummary, Draft, DraftField, DraftOtp, FieldSummary, HistoryView, LoadReport,
     OtpSummary, PreparedSave, Revision, Summary, Vault,
 };
+
+/// The `otpauth://` links in the texts of QR codes, and the number of entries that cannot be
+/// used. A code can contain several of them.
+#[must_use]
+pub fn otp_links(texts: &[String]) -> (Vec<SecretString>, usize) {
+    let (codes, unusable) = cyphrnex_migration::read_codes(texts);
+    let links = codes
+        .iter()
+        .map(cyphrnex_vault::TotpConfig::to_uri)
+        .collect();
+    (links, unusable)
+}
 
 /// Creates a random password.
 pub fn generate_password(rules: &PasswordRules) -> Result<SecretString, ClientError> {

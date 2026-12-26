@@ -13,12 +13,16 @@ publish = false
 [workspace.dependencies]
 cyphrnex-client = { path = "crates/client" }
 cyphrnex-crypto = { path = "crates/crypto" }
+cyphrnex-migration = { path = "crates/migration" }
 cyphrnex-protocol = { path = "crates/protocol" }
 cyphrnex-server = { path = "crates/server" }
 cyphrnex-vault = { path = "crates/vault" }
 
+# The format of the encrypted export, the same as for backups.
+age = { version = "0.13.0", default-features = false }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+csv = "1.4.0"
 data-encoding = "2.11.1"
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
 getrandom = "0.4.4"
@@ -37,6 +41,7 @@ proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 # The random number interface opaque-ke 4 is built on.
 rand_opaque = { package = "rand_core", version = "0.6.4", features = ["getrandom"] }
 qrcodegen = "1.8.0"
+quick-xml = "0.42.0"
 # The version openidconnect 4 is built on. Certificates of the system, so that companies can add their own.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
 rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }

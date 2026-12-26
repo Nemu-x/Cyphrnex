@@ -21,6 +21,7 @@ interface Props {
   preferences: Preferences;
   onOpenOrganizations: () => void;
   onOpenReport: () => void;
+  onOpenTransfer: () => void;
   onOpenTrash: () => void;
 }
 
@@ -29,6 +30,7 @@ export function Settings({
   preferences,
   onOpenOrganizations,
   onOpenReport,
+  onOpenTransfer,
   onOpenTrash,
 }: Props) {
   const { t, i18n } = useTranslation();
@@ -47,6 +49,9 @@ export function Settings({
         </button>
         <button type="button" className="secondary" onClick={onOpenReport}>
           {t('report.title')}
+        </button>
+        <button type="button" className="secondary" onClick={onOpenTransfer}>
+          {t('transfer.title')}
         </button>
         <button type="button" className="secondary" onClick={onOpenTrash}>
           {t('nav.trash')}

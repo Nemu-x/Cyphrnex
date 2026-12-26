@@ -7,7 +7,7 @@ import { openVault, type Session } from './vault.ts';
 
 export * from './errors.ts';
 export { passkeysSupported } from './passkeys.ts';
-export { readOtpImage } from './qr.ts';
+export { readOtpImage, scanOtpCodes, splitOtpCodes } from './qr.ts';
 export * from './types.ts';
 
 /** Exactly one of the two is set. */

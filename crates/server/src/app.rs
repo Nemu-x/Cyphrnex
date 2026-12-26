@@ -266,6 +266,11 @@ pub fn router(state: AppState) -> Router {
             post(collections::report_key),
         )
         .route("/api/vault", get(vault::read))
+        .route("/api/collections/{collection}/records", post(vault::add))
+        .route(
+            "/api/collections/{collection}/records/trash",
+            post(vault::delete_several),
+        )
         .route(
             "/api/collections/{collection}/records/{record}",
             put(vault::save).delete(vault::delete),

@@ -10,6 +10,7 @@ import { IconButton } from '@cyphrnex/ui';
 import { RecordFields, useCollectionNames } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
 import { History } from './History.tsx';
+import { OtpTransfer } from './OtpTransfer.tsx';
 import { useFormat } from './useFormat.ts';
 
 interface Props {
@@ -150,6 +151,9 @@ export function RecordDetail({ vault, record, onBack, onEdit, onChanged, onRemov
             {t('history.show')}
           </button>
         ))}
+      {deletedAt === null && record.otps.length > 0 && (
+        <OtpTransfer vault={vault} record={record} />
+      )}
       {deletedAt === null && canWrite && targets.length > 0 && (
         <Move
           targets={targets}

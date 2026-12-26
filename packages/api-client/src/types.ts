@@ -433,6 +433,86 @@ export interface AccountSecurity {
 }
 
 /** An unlocked vault. Secrets are handed out one at a time. */
+export type ImportSource = 'psono' | 'bitwarden' | 'keePass' | 'csv' | 'codes' | 'cyphrnex';
+
+/** What a file contains. Never includes concealed values. */
+export interface ImportView {
+  source: ImportSource;
+  folders: { path: string[]; count: number }[];
+  entries: {
+    /** Position of its folder. */
+    folder: number;
+    kind: RecordKind;
+    title: string;
+    username: string | null;
+    otps: number;
+  }[];
+  /** Records that cannot be imported. The issues tell why. */
+  blocked: number;
+  issues: ImportIssue[];
+}
+
+export const importIssueKinds = [
+  'unsupportedType',
+  'malformedField',
+  'invalidOtp',
+  'deleted',
+  'unmappedField',
+  'attachments',
+  'history',
+  'missingCodes',
+  'severalFolders',
+  'weakOtp',
+  'duplicateOtp',
+] as const;
+
+export interface ImportIssue {
+  /** Folders and title. Empty if it concerns the whole file. */
+  location: string[];
+  kind: (typeof importIssueKinds)[number];
+  /** A name or number that belongs to it, never a value of a record. */
+  detail: string;
+  /** Whether the record is left out because of it. */
+  blocking: boolean;
+}
+
+/**
+ * How a record of a file relates to the vault: `present` is exactly the same in the chosen
+ * collection, `similar` has the same name and user or authenticator but other content,
+ * `repeated` occurs earlier in the file.
+ */
+export type ImportState = 'new' | 'similar' | 'repeated' | 'present' | 'skipped';
+
+export interface ImportChoice {
+  /** The collection for each folder, or null to leave it out. */
+  targets: (string | null)[];
+  /** Whether to add similar records too. */
+  similar: boolean;
+}
+
+export interface ImportResult {
+  /** The new records, for undoing. */
+  records: string[];
+  /** Chosen records that are not in the vault afterwards. */
+  missing: number;
+  /** Whether the vault could be loaded again to check. */
+  verified: boolean;
+  error: ErrorCode | null;
+}
+
+/** An opened file. Nothing is stored before `run`. */
+export interface ImportFile {
+  readonly view: ImportView;
+  /** One state for each entry. */
+  compare(targets: ImportChoice['targets']): ImportState[];
+  run(
+    choice: ImportChoice,
+    onProgress: (done: number, total: number) => void,
+  ): Promise<ImportResult>;
+  /** Erases the content from memory. */
+  close(): void;
+}
+
 export interface OpenVault {
   readonly account: string;
   readonly email: string;
@@ -471,6 +551,16 @@ export interface OpenVault {
   save(draft: RecordDraft): Promise<string>;
   /** Moves a record to the trash. */
   remove(record: string): Promise<void>;
+  /** Moves several records to the trash. */
+  removeSeveral(records: string[]): Promise<void>;
+  /** Reads a file of another program, or an export, which needs its passphrase. */
+  openImport(file: Blob, passphrase?: string): Promise<ImportFile>;
+  /** Reads the texts of QR codes with authenticators. */
+  openCodes(texts: string[]): ImportFile;
+  /** All records of the collections in an encrypted file. */
+  exportRecords(collections: string[], passphrase: string): Promise<Blob>;
+  /** Contains the secret key. Ask for the master password first. */
+  otpQrCode(record: string, index: number): QrDrawing;
   /** Takes a record out of the trash. */
   restore(record: string): Promise<void>;
   /** Deletes a record in the trash for good. */

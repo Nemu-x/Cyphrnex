@@ -4,6 +4,9 @@ use uuid::Uuid;
 
 use crate::{Bytes, password::KdfParams};
 
+/// How many records one request may add or move to the trash.
+pub const MAX_BATCH: usize = 100;
+
 /// Trims and lowercases an email address, or returns `None` if it cannot be one.
 pub fn normalize_email(email: &str) -> Option<String> {
     let email = email.trim().to_lowercase();
@@ -1084,6 +1087,34 @@ messages! {
         revision: u64,
         /// The copy, encrypted for the target.
         copy: SaveRecord,
+    }
+
+    /// Adds several new records to a collection: all of them, or none.
+    AddRecords {
+        /// At most [`MAX_BATCH`].
+        records: Vec<AddRecord>,
+    }
+
+    /// One of several new records.
+    AddRecord {
+        /// Its identifier.
+        record: Uuid,
+        /// The first revision.
+        body: SaveRecord,
+    }
+
+    /// Moves several records of a collection to the trash: all of them, or none.
+    TrashRecords {
+        /// At most [`MAX_BATCH`].
+        records: Vec<TrashRecord>,
+    }
+
+    /// One of several records for the trash.
+    TrashRecord {
+        /// Its identifier.
+        record: Uuid,
+        /// Its present revision.
+        revision: u64,
     }
 
     /// A part of the event log, newest first.

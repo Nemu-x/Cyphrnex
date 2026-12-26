@@ -1,4 +1,8 @@
-use std::{borrow::Cow, fmt::Write as _};
+use std::{
+    borrow::Cow,
+    fmt::Write as _,
+    hash::{Hash, Hasher},
+};
 
 use data_encoding::BASE32_NOPAD;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
@@ -88,6 +92,25 @@ pub enum OtpError {
     InvalidPeriod,
 }
 
+/// Compares and groups enrolments by the codes they produce, whatever their labels.
+#[derive(Clone, Copy)]
+pub struct EnrolmentKey<'a>(&'a TotpConfig);
+
+impl PartialEq for EnrolmentKey<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.is_same_enrolment(other.0)
+    }
+}
+
+impl Eq for EnrolmentKey<'_> {}
+
+impl Hash for EnrolmentKey<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // The rest hardly ever differs, and equal ones have equal secrets.
+        self.0.secret.expose_secret().hash(state);
+    }
+}
+
 /// A complete TOTP enrolment, with every parameter needed to reproduce it.
 #[derive(Debug, Clone)]
 pub struct TotpConfig {
@@ -158,6 +181,8 @@ impl TotpConfig {
                 "algorithm" => &mut algorithm,
                 "digits" => &mut digits,
                 "period" => &mut period,
+                // Codes of Steam have letters. They would silently come out wrong.
+                "encoder" if !value.trim().is_empty() => return Err(OtpError::UnsupportedType),
                 _ => continue,
             };
             if slot.replace(value).is_some() {
@@ -248,6 +273,12 @@ impl TotpConfig {
     #[must_use]
     pub fn has_weak_secret(&self) -> bool {
         self.secret.expose_secret().len() < RFC_MINIMUM_SECRET_BYTES
+    }
+
+    /// For finding the same enrolment among many.
+    #[must_use]
+    pub const fn enrolment_key(&self) -> EnrolmentKey<'_> {
+        EnrolmentKey(self)
     }
 
     /// Whether both configurations always produce the same codes, whatever their labels.
@@ -404,6 +435,10 @@ mod tests {
             ("https://example.com", OtpError::InvalidUri),
             (
                 "otpauth://hotp/a?secret=MFRGG&counter=1",
+                OtpError::UnsupportedType,
+            ),
+            (
+                "otpauth://totp/Steam:a?secret=MFRGG&encoder=steam",
                 OtpError::UnsupportedType,
             ),
             ("otpauth://totp/a", OtpError::MissingSecret),

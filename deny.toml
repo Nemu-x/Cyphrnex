@@ -44,7 +44,7 @@ deny = [
   # Plaintext crates are for clients only: the server must never depend on them (ADR 0003).
   # The end-to-end tests run both sides in one process and are never shipped.
   { crate = "cyphrnex-vault", wrappers = ["cyphrnex-client", "cyphrnex-migration"] },
-  { crate = "cyphrnex-migration", wrappers = ["cyphrnex-client-wasm"] },
+  { crate = "cyphrnex-migration", wrappers = ["cyphrnex-client"] },
   { crate = "cyphrnex-crypto", wrappers = ["cyphrnex-client"] },
   { crate = "cyphrnex-client", wrappers = ["cyphrnex-client-wasm", "cyphrnex-e2e"] },
   { crate = "cyphrnex-client-wasm", wrappers = ["none"] },

@@ -10,6 +10,7 @@ import { errorCode, type ErrorCode } from './errors.ts';
 import { organization } from './organization.ts';
 import { accountSecurity } from './security.ts';
 import type { Request, Send } from './send.ts';
+import { createTransfer } from './transfer.ts';
 import type {
   CollectionSummary,
   Finding,
@@ -84,7 +85,10 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
     await upkeep();
   }
 
+  const { lock: closeTransfer, ...transfer } = createTransfer(vault, send, reload);
+
   return {
+    ...transfer,
     account: vault.account,
     email: vault.email,
     policies: session.policies,
@@ -185,6 +189,7 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
     async lock() {
       if (locked) return;
       locked = true;
+      closeTransfer();
       vault.free();
       await send('POST', '/api/auth/logout');
     },

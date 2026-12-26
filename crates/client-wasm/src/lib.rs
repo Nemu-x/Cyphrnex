@@ -7,8 +7,8 @@
 //! Every function throws an `Error` whose message is a stable code.
 
 use cyphrnex_client::{
-    ClientError, ExposeSecret, Invitation as CoreInvitation, OtpError,
-    PasswordChange as CorePasswordChange, Recovery as CoreRecovery,
+    ClientError, ExposeSecret, Import as CoreImport, Invitation as CoreInvitation, OtpError,
+    ParseError, PasswordChange as CorePasswordChange, Recovery as CoreRecovery,
     Registration as CoreRegistration, SecretString, SignIn as CoreSignIn, Unlock,
     Vault as CoreVault,
 };
@@ -27,6 +27,10 @@ fn read<T: DeserializeOwned>(json: &str) -> Result<T> {
 
 fn write(value: &impl Serialize) -> Result<String> {
     serde_json::to_string(value).map_err(|_| JsError::new("internal"))
+}
+
+fn internal() -> JsError {
+    JsError::new("internal")
 }
 
 fn record_id(text: &str) -> Result<Uuid> {
@@ -312,6 +316,12 @@ impl Vault {
             .map_err(to_js)
     }
 
+    /// Erases a prepared change that was not stored.
+    pub fn forget(&mut self, record: &str) -> Result<()> {
+        self.0.forget(record_id(record)?);
+        Ok(())
+    }
+
     /// Opens the history of a record and describes it as JSON.
     #[wasm_bindgen(js_name = openHistory)]
     pub fn open_history(&mut self, record: &str, history: &str) -> Result<String> {
@@ -375,6 +385,13 @@ impl Vault {
         Ok(format!("/api/collections/{collection}/records/{record}"))
     }
 
+    /// Requests that move several records to the trash: `[{ method, path, body, records }]`.
+    #[wasm_bindgen(js_name = trashRequests)]
+    pub fn trash_requests(&self, records: &str) -> Result<String> {
+        let records: Vec<Uuid> = serde_json::from_str(records).map_err(|_| internal())?;
+        write(&self.0.trash_requests(&records).map_err(to_js)?)
+    }
+
     /// The request path that deletes a record.
     #[wasm_bindgen(js_name = deletionPath)]
     pub fn deletion_path(&self, record: &str) -> Result<String> {
@@ -389,6 +406,75 @@ impl Vault {
     pub fn remove(&mut self, record: &str) -> Result<()> {
         self.0.remove(record_id(record)?);
         Ok(())
+    }
+}
+
+/// Moving records in and out.
+#[wasm_bindgen]
+impl Vault {
+    /// Compares a file with the vault. `targets` is a JSON list with the collection for
+    /// each folder, or `null`. Returns the state of each record as JSON.
+    #[wasm_bindgen(js_name = compareImport)]
+    pub fn compare_import(&self, import: &Import, targets: &str) -> Result<String> {
+        let targets: Vec<Option<Uuid>> = serde_json::from_str(targets).map_err(|_| internal())?;
+        write(&self.0.compare_import(&import.0, &targets).map_err(to_js)?)
+    }
+
+    /// Encrypts one record of a file, like `prepare`.
+    #[wasm_bindgen(js_name = prepareImport)]
+    pub fn prepare_import(
+        &mut self,
+        import: &Import,
+        entry: usize,
+        target: &str,
+    ) -> Result<String> {
+        let prepared = self.0.prepare_import(&import.0, entry, record_id(target)?);
+        write(&prepared.map_err(to_js)?)
+    }
+
+    /// Encrypts the records of collections, given as a JSON list, with a passphrase.
+    #[wasm_bindgen(js_name = exportRecords)]
+    pub fn export_records(&self, collections: &str, passphrase: &str) -> Result<Vec<u8>> {
+        let collections: Vec<Uuid> = serde_json::from_str(collections).map_err(|_| internal())?;
+        self.0
+            .export(&collections, &passphrase.into())
+            .map_err(to_js)
+    }
+
+    /// The link of an authenticator entry, which contains its key. For a QR code.
+    #[wasm_bindgen(js_name = otpLink)]
+    pub fn otp_link(&self, record: &str, index: usize) -> Result<String> {
+        let otp = self.0.otp(record_id(record)?, index).map_err(to_js)?;
+        Ok(otp.to_uri().expose_secret().to_owned())
+    }
+}
+
+/// An opened file. Calling `free()` erases it.
+#[wasm_bindgen]
+pub struct Import(CoreImport);
+
+#[wasm_bindgen]
+impl Import {
+    /// Reads a file of another program or an encrypted export.
+    pub fn open(file: Vec<u8>, passphrase: Option<String>) -> Result<Self> {
+        let file = Zeroizing::new(file);
+        let passphrase = passphrase.map(SecretString::from);
+        CoreImport::open(&file, passphrase.as_ref())
+            .map(Self)
+            .map_err(to_js)
+    }
+
+    /// Reads the texts of QR codes, given as a JSON list.
+    #[wasm_bindgen(js_name = fromCodes)]
+    pub fn from_codes(texts: &str) -> Result<Self> {
+        let texts =
+            Zeroizing::new(serde_json::from_str::<Vec<String>>(texts).map_err(|_| internal())?);
+        Ok(Self(CoreImport::from_codes(&texts).map_err(to_js)?))
+    }
+
+    /// Describes the content without concealed values, as JSON.
+    pub fn view(&self) -> Result<String> {
+        write(&self.0.view())
     }
 }
 
@@ -528,12 +614,32 @@ pub fn password_strength(password: &str) -> u8 {
     cyphrnex_client::password_strength(password, &[])
 }
 
-/// Reads a QR code from an image with one brightness byte per pixel.
-#[wasm_bindgen(js_name = readQrCode)]
+/// Reads all QR codes of an image with one brightness byte per pixel.
+#[wasm_bindgen(js_name = readQrCodes)]
 #[must_use]
-pub fn read_qr_code(brightness: Vec<u8>, width: usize) -> Option<String> {
+pub fn read_qr_codes(brightness: Vec<u8>, width: usize) -> Vec<String> {
     let brightness = Zeroizing::new(brightness);
-    cyphrnex_client::read_qr_code(&brightness, width).map(|text| text.expose_secret().to_owned())
+    let codes = cyphrnex_client::read_qr_codes(&brightness, width);
+    codes
+        .iter()
+        .map(|text| text.expose_secret().to_owned())
+        .collect()
+}
+
+#[derive(serde::Serialize)]
+struct OtpLinks<'a> {
+    links: Vec<&'a str>,
+    unusable: usize,
+}
+
+/// Takes the texts of QR codes as a JSON list. Returns the `otpauth://` links in them and the
+/// number of entries that cannot be used: `{ links, unusable }`.
+#[wasm_bindgen(js_name = otpLinks)]
+pub fn otp_links(texts: &str) -> Result<String> {
+    let texts = Zeroizing::new(serde_json::from_str::<Vec<String>>(texts).map_err(|_| internal())?);
+    let (links, unusable) = cyphrnex_client::otp_links(&texts);
+    let links: Vec<_> = links.iter().map(ExposeSecret::expose_secret).collect();
+    write(&OtpLinks { links, unusable })
 }
 
 /// Draws a QR code. Returns `{ size, path }` as JSON.
@@ -576,6 +682,14 @@ const fn error_code(error: ClientError) -> &'static str {
         ClientError::MissingTitle => "missingTitle",
         ClientError::TooLarge => "tooLarge",
         ClientError::DuplicateOtp => "duplicateOtp",
+        ClientError::PassphraseNeeded => "passphraseNeeded",
+        ClientError::WrongPassphrase => "wrongPassphrase",
+        ClientError::Import(error) => match error {
+            ParseError::TooLarge => "fileTooLarge",
+            ParseError::Malformed => "damagedFile",
+            ParseError::UnknownFormat => "unknownFormat",
+            ParseError::Encrypted => "encryptedFile",
+        },
         ClientError::Otp(error) => match error {
             OtpError::InvalidUri => "invalidUri",
             OtpError::UnsupportedType => "unsupportedType",

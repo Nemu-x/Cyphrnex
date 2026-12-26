@@ -6,6 +6,7 @@ import {
 import { useTranslation } from '@cyphrnex/i18n';
 import { useCopy } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
+import { QrCode } from './QrCode.tsx';
 import { useConfirmed } from './useConfirmed.tsx';
 import { useFormat } from './useFormat.ts';
 
@@ -180,15 +181,7 @@ export function SecondFactors({ security, overview, required, onChanged }: Props
           }}
         >
           <p>{t('secondFactor.scan')}</p>
-          <svg
-            className="qr-code"
-            role="img"
-            aria-label={t('secondFactor.qrCode')}
-            viewBox={`-4 -4 ${String(enrolment.qr.size + 8)} ${String(enrolment.qr.size + 8)}`}
-            shapeRendering="crispEdges"
-          >
-            <path d={enrolment.qr.path} />
-          </svg>
+          <QrCode drawing={enrolment.qr} label={t('secondFactor.qrCode')} />
           <p className="hint">{t('secondFactor.enterSecret')}</p>
           <output className="recovery-code mono">{enrolment.secret}</output>
           <div className="form-field">
