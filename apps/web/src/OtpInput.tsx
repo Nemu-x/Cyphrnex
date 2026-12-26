@@ -1,7 +1,9 @@
-import { errorCode, readOtpImage, type ErrorCode } from '@cyphrnex/api-client';
+import { errorCode, readOtpImage, splitOtpCodes, type ErrorCode } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { SecretInput } from '@cyphrnex/vault-ui';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { Camera } from './Camera.tsx';
+import { otpLabel } from './otpName.ts';
 
 interface Props {
   value: string;
@@ -12,12 +14,24 @@ interface Props {
 export function OtpInput({ value, onChange }: Props) {
   const { t } = useTranslation();
   const fileRef = useRef<HTMLInputElement>(null);
+  const id = useId();
   const [status, setStatus] = useState<'reading' | 'done' | ErrorCode | null>(null);
+  const [scanning, setScanning] = useState(false);
+  /** The links of a picture with several authenticators. */
+  const [links, setLinks] = useState<string[]>([]);
 
-  async function read(image: File) {
+  async function use(read: () => Promise<string[]>) {
     setStatus('reading');
+    setLinks([]);
     try {
-      onChange(await readOtpImage(image));
+      const found = await splitOtpCodes(await read());
+      if (found.length > 1) {
+        // One record rarely belongs to all of them.
+        setLinks(found);
+        setStatus(null);
+        return;
+      }
+      onChange(found[0] ?? '');
       setStatus('done');
     } catch (cause) {
       setStatus(errorCode(cause));
@@ -28,7 +42,7 @@ export function OtpInput({ value, onChange }: Props) {
     const image = [...(data?.files ?? [])].find((file) => file.type.startsWith('image/'));
     if (!image) return;
     event.preventDefault();
-    void read(image);
+    void use(() => readOtpImage(image));
   });
 
   // Anywhere on the page, so that nobody has to focus the right input first.
@@ -75,8 +89,8 @@ export function OtpInput({ value, onChange }: Props) {
           onChange={(event) => {
             const [image] = event.target.files ?? [];
             // The same picture can then be chosen again.
-            if (image)
-              void read(image).finally(() => fileRef.current && (fileRef.current.value = ''));
+            event.target.value = '';
+            if (image) void use(() => readOtpImage(image));
           }}
         />
         <button
@@ -87,12 +101,50 @@ export function OtpInput({ value, onChange }: Props) {
         >
           {t('editor.chooseQr')}
         </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            setStatus(null);
+            setScanning(!scanning);
+          }}
+        >
+          {t(scanning ? 'camera.stop' : 'camera.start')}
+        </button>
         <p className={failed ? 'error' : 'message'} role={failed ? 'alert' : 'status'}>
           {status === 'reading' && t('common.working')}
           {status === 'done' && t('editor.qrDone')}
           {failed && t(`error.${status}`)}
         </p>
       </div>
+      {scanning && (
+        <Camera
+          onCodes={(texts) => {
+            setScanning(false);
+            void use(() => Promise.resolve(texts));
+          }}
+        />
+      )}
+      {links.length > 0 && (
+        <div className="form-field">
+          <label htmlFor={id}>{t('editor.severalOtps')}</label>
+          <select
+            id={id}
+            value={links.indexOf(value)}
+            onChange={(event) => {
+              onChange(links[Number(event.target.value)] ?? '');
+            }}
+          >
+            <option value={-1} />
+            {links.map((link, index) => (
+              <option key={link} value={index}>
+                {otpLabel(link)}
+              </option>
+            ))}
+          </select>
+          <p className="hint">{t('editor.severalOtpsHint')}</p>
+        </div>
+      )}
     </>
   );
 }

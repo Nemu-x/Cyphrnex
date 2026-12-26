@@ -62,7 +62,7 @@ test('the web vault works against the real stack', { timeout: 60_000 }, async (t
     const input = page.getByLabel('Secret key or otpauth:// link', { exact: true });
 
     await page.evaluate(paste, await page.evaluate(toPng, drawCode('https://example.test')));
-    await page.getByText('This QR code contains no authenticator key.').waitFor();
+    await page.getByText('This QR code contains no authenticator key').waitFor();
     assert.equal(await input.inputValue(), '');
 
     await page.evaluate(paste, await page.evaluate(toPng, drawCode(uri)));

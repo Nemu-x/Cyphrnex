@@ -6,6 +6,9 @@ import type {
   Administration,
   CollectionSummary,
   Finding,
+  ImportFile,
+  ImportIssue,
+  ImportState,
   InvitationDetails,
   OpenVault,
   Organization,
@@ -144,6 +147,15 @@ function createFakeSecurity(): AccountSecurity {
   };
 }
 
+export interface FakeImport {
+  /** Whether it can only be opened with a passphrase. Any but `wrong` fits. */
+  encrypted?: boolean;
+  folders: { path: string[]; records: Omit<RecordDraft, 'id'>[] }[];
+  issues?: ImportIssue[];
+  /** Titles of records that the server loses. */
+  lost?: string[];
+}
+
 interface FakeOptions {
   administration?: Administration;
   policies?: Partial<Policies>;
@@ -155,6 +167,8 @@ interface FakeOptions {
   suspicious?: string[];
   /** What every invitation link is for. */
   invitation?: InvitationDetails;
+  /** The content of every file. */
+  importFile?: FakeImport;
 }
 
 export function createFakeVault(
@@ -169,6 +183,7 @@ export function createFakeVault(
     organization = {},
     suspicious = [],
     invitation,
+    importFile,
   }: FakeOptions = {},
 ) {
   const stored = new Map<string, Stored>();
@@ -219,6 +234,53 @@ export function createFakeVault(
 
   for (const draft of drafts) store({ ...draft, id: null });
 
+  function openFake({ folders, issues = [], lost = [] }: FakeImport): ImportFile {
+    const entries = folders.flatMap(({ records }, folder) =>
+      records.map((record) => ({ folder, record })),
+    );
+    const compare = (targets: (string | null)[]) =>
+      entries.map(({ folder, record }): ImportState => {
+        const target = targets[folder];
+        if (!target) return 'skipped';
+        const known = [...stored.values()].filter(
+          ({ revisions, deletedAt }) => deletedAt === null && revisions[0]?.title === record.title,
+        );
+        if (known.some(({ collection }) => collection === target)) return 'present';
+        return known.length > 0 ? 'similar' : 'new';
+      });
+    return {
+      view: {
+        source: 'bitwarden',
+        folders: folders.map(({ path, records }) => ({ path, count: records.length })),
+        entries: entries.map(({ folder, record: { kind, title, fields, otps } }) => ({
+          folder,
+          kind,
+          title,
+          username: fields.find(({ name }) => name === 'username')?.value ?? null,
+          otps: otps.length,
+        })),
+        blocked: issues.filter(({ blocking }) => blocking).length,
+        issues,
+      },
+      compare,
+      async run({ targets, similar }, onProgress) {
+        const states = compare(targets);
+        const wanted = entries.filter(
+          (_, index) => states[index] === 'new' || (similar && states[index] === 'similar'),
+        );
+        onProgress(0, wanted.length);
+        await Promise.resolve();
+        const kept = wanted.filter(({ record }) => !lost.includes(record.title));
+        const records = kept.map(({ folder, record }) =>
+          store({ ...record, id: null, collection: targets[folder] ?? fakePersonal.id }),
+        );
+        const missing = wanted.length - kept.length;
+        return { records, missing, verified: true, error: missing > 0 ? 'network' : null };
+      },
+      close: () => undefined,
+    };
+  }
+
   const joining: string[] = [];
   const vault: OpenVault = {
     account: 'alice',
@@ -264,6 +326,25 @@ export function createFakeVault(
     async remove(id) {
       await Promise.resolve();
       get(id).deletedAt = 1_700_000_100;
+    },
+    async removeSeveral(ids) {
+      await Promise.resolve();
+      for (const id of ids) get(id).deletedAt = 1_700_000_100;
+    },
+    async openImport(_, passphrase) {
+      await Promise.resolve();
+      if (!importFile) throw new CodedError('unknownFormat');
+      if (importFile.encrypted && passphrase === undefined) {
+        throw new CodedError('passphraseNeeded');
+      }
+      if (passphrase === 'wrong') throw new CodedError('wrongPassphrase');
+      return openFake(importFile);
+    },
+    openCodes: () => openFake(importFile ?? { folders: [] }),
+    exportRecords: () => Promise.resolve(new Blob(['synthetic export'])),
+    otpQrCode: (id, index) => {
+      required(current(id).otps[index]);
+      return { size: 21, path: 'M0 0h1v1h-1z' };
     },
     async restore(id) {
       await Promise.resolve();

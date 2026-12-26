@@ -40,6 +40,7 @@ import { RecordList } from './RecordList.tsx';
 import { Report } from './Report.tsx';
 import { useInvitationLink } from './useInvitationLink.ts';
 import { Settings, type Preferences } from './Settings.tsx';
+import { Transfer } from './transfer/Transfer.tsx';
 import { Welcome } from './Welcome.tsx';
 
 const server = connect();
@@ -137,7 +138,14 @@ function AutoLock({ onLock, minutes }: { onLock: () => void; minutes: number }) 
   return null;
 }
 
-type Page = 'vault' | 'authenticator' | 'report' | 'settings' | 'administration' | 'organizations';
+type Page =
+  | 'vault'
+  | 'authenticator'
+  | 'report'
+  | 'settings'
+  | 'administration'
+  | 'organizations'
+  | 'transfer';
 
 interface ShellProps {
   vault: OpenVault;
@@ -291,6 +299,7 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
           <h2>{t('nav.tools')}</h2>
           {pageItem(t('organization.title'), 'people', 'organizations')}
           {pageItem(t('report.title'), 'shield', 'report')}
+          {pageItem(t('transfer.title'), 'layers', 'transfer')}
           {navItem(t('nav.trash'), 'trash', { by: 'trash' })}
         </div>
       </nav>
@@ -321,9 +330,20 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
           onOpenReport={() => {
             show('report');
           }}
+          onOpenTransfer={() => {
+            show('transfer');
+          }}
           onOpenTrash={() => {
             show('vault');
             setView({ by: 'trash' });
+          }}
+        />
+      )}
+      {page === 'transfer' && (
+        <Transfer
+          vault={vault}
+          onChanged={() => {
+            setRecords(vault.records());
           }}
         />
       )}
