@@ -9,6 +9,7 @@ mod admin;
 mod app;
 mod auth;
 mod backups;
+pub mod certificate;
 mod collections;
 mod company;
 mod config;

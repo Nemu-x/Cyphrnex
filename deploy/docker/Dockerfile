@@ -82,6 +82,7 @@ COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/cyphrnex/
 COPY deploy/docker/nginx /etc/cyphrnex
 COPY --chmod=0755 deploy/docker/entrypoint.sh /usr/local/bin/entrypoint
 COPY --chmod=0755 deploy/docker/backup.sh /usr/local/bin/backup
+COPY --chmod=0755 deploy/docker/certificates.sh /usr/local/bin/certificates
 ENV CYPHRNEX_BIND=127.0.0.1:8081 \
     CYPHRNEX_SECRET_FILE=/data/server.secret \
     CYPHRNEX_BACKUP_DIRECTORY=/backups \

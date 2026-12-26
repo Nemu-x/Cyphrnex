@@ -12,6 +12,7 @@ const DATABASE_URL: &str = "CYPHRNEX_DATABASE_URL";
 const ORIGIN: &str = "CYPHRNEX_ORIGIN";
 const SETUP_CODE: &str = "CYPHRNEX_SETUP_CODE";
 const SECRET_FILE: &str = "CYPHRNEX_SECRET_FILE";
+const TLS: &str = "CYPHRNEX_TLS";
 const BACKUP_DIRECTORY: &str = "CYPHRNEX_BACKUP_DIRECTORY";
 const BACKUP_HOURS: &str = "CYPHRNEX_BACKUP_HOURS";
 const BACKUP_RECIPIENT: &str = "CYPHRNEX_BACKUP_RECIPIENT";
@@ -33,6 +34,8 @@ pub struct Config {
     pub setup_code: Option<String>,
     /// Where the server secret is stored. Must be part of every backup.
     pub secret_file: PathBuf,
+    /// How connections are encrypted: `manual`, `acme`, or by something in front.
+    pub tls: Option<String>,
     /// Where `deploy/docker/backup.sh` stores backups, if they are scheduled.
     pub backups: Option<PathBuf>,
     /// Hours between two backups, or `None` if the setting is invalid.
@@ -117,6 +120,7 @@ impl Config {
             secret_file: lookup(SECRET_FILE)
                 .unwrap_or_else(|| "data/server.secret".to_owned())
                 .into(),
+            tls: lookup(TLS),
             // The same rule as in the script. A mistake must not stop the vault.
             backup_hours: lookup(BACKUP_HOURS).map_or(Some(24), |hours| {
                 hours.parse().ok().filter(|hours| *hours > 0)

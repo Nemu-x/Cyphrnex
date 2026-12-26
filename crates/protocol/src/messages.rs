@@ -387,6 +387,26 @@ messages! {
         company_sign_in_required: bool,
     }
 
+    /// Facts about the installation.
+    SystemState {
+        /// Of the server.
+        version: String,
+        /// The certificate for HTTPS, unless another program encrypts the connections.
+        certificate: Option<CertificateState>,
+    }
+
+    /// The certificate in use.
+    CertificateState {
+        /// Whether it is renewed automatically.
+        automatic: bool,
+        /// Whether it is unreadable, or the last renewal failed.
+        failed: bool,
+        /// Unix time.
+        expires_at: Option<i64>,
+        /// Who issued it.
+        issuer: String,
+    }
+
     /// The state of the scheduled backups.
     BackupState {
         /// Whether backups are scheduled.

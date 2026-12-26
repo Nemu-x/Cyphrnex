@@ -15,8 +15,10 @@ cyphrnex-protocol.workspace = true
 data-encoding.workspace = true
 getrandom.workspace = true
 hkdf.workspace = true
+instant-acme.workspace = true
 ldap3.workspace = true
 openidconnect.workspace = true
+rcgen.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -32,6 +34,7 @@ tracing-subscriber.workspace = true
 url.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 webauthn-rs.workspace = true
+x509-parser.workspace = true
 zeroize.workspace = true
 
 [lints]
