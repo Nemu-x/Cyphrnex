@@ -26,3 +26,5 @@
 ## Planned, not yet installed
 
 sqlx (PostgreSQL), argon2, chacha20poly1305, hpke, openidconnect, webauthn-rs, ldap3, rqrr (QR decoding), WXT, Tauri. Each is evaluated again when its stage begins.
+
+Evaluated for 0.1: the browser extension uses plain Vite instead of WXT. It consists of one page and one short background script, and the manifests of all browsers fit into one file, so WXT would add many build dependencies without need.

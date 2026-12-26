@@ -6,17 +6,21 @@ Updated 2026-12-26. Everything is experimental. **Do not store real secrets.**
 
 | Area | State |
 | --- | --- |
-| Authenticator: codes, countdown, copying, search, adding by secret or `otpauth://` link | Works in the web interface through WebAssembly, tested with RFC 6238 vectors. **Entries stay in memory only.** No QR import, editing or export |
-| Psono JSON import planning | Implemented as a Rust library. No interface, imports nothing |
-| Psono effective rights | Implemented as a Rust library. No data source |
-| Encryption formats: key wrapping, signed records, shared collection keys, recovery code | Implemented as a Rust library with official and independently generated vectors. **Not used by any interface yet, not externally reviewed** |
-| API server | Liveness endpoint, security headers, limits, graceful shutdown |
-| Web interface | Vault layout, search, themes, English and Russian, phone layout. **Synthetic data only** |
-| Accounts, storage, sharing, Docker, TLS, extensions, desktop | Not started |
+| Accounts | Registration with a code from the administrator, OPAQUE sign-in, sessions, new master password through the recovery code. **No MFA, no password change, no account deletion** |
+| Personal vault | Records of twelve types with own fields, notes, tags, websites and one-time codes. Encrypted in the browser, stored in PostgreSQL. **No attachments, history, export or sharing** |
+| Authenticator | Codes, countdown, search, adding by secret or `otpauth://` link. No QR import |
+| Web interface | Themes, English and Russian, phone layout, installable as an app. It opens offline, but the vault itself needs the server |
+| Browser extension | Chrome, Edge, Firefox: search, copy, codes, filling in on request. Read-only, not in any store |
+| Docker | One image with Nginx for AMD64 and ARM64, plus PostgreSQL. Local use or own certificate. Manual backup and restore, tried once |
+| Releases | Built from a tag: image, extension archives, deployment files, checksums |
+| Psono import planning and effective rights | Rust libraries without an interface |
+| Organizations, sharing, MFA, SSO, LDAP, administration, ACME, desktop, Safari | Not started |
+
+The encryption is **not externally reviewed**.
 
 ## Plan
 
-Each milestone ends with something that can be started and tried locally in Docker. Discovery and the interface foundation are done.
+Each milestone ends with something that can be started and tried locally in Docker. Discovery, the interface foundation and 0.1 are done, 0.2 is next.
 
 | Milestone | Result | Contents |
 | --- | --- | --- |
@@ -34,5 +38,7 @@ Real secrets stay out until the external review, whatever the milestone.
 
 | Decision | Blocks |
 | --- | --- |
+| Publish the repository or buy GitHub Pro | Enforcing the [branch rules](operations/releases.md#branch-rules), free verifiable build attestations |
+| Sign the extension at Mozilla and publish it in the stores | Installing it permanently in Firefox, and simply everywhere else |
 | Who performs the external cryptographic review | Storing real secrets |
-| Psono version, edition and size, see [migration](migration/psono.md) | Stage 5 planning |
+| Psono version, edition and size, see [migration](migration/psono.md) | Planning of milestone 0.4 |

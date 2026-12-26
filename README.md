@@ -3,7 +3,7 @@
 Open-source, self-hosted password and access management for individuals and IT teams.
 
 > [!WARNING]
-> **Early development. Do not store real secrets.** There are no accounts and no storage yet, and the encryption library is neither connected to the interface nor externally reviewed. The web interface shows synthetic data.
+> **Early development. Do not store real secrets.** A personal vault works, but its encryption has not been reviewed externally, and important parts such as MFA and sharing are missing.
 
 ## Goals
 
@@ -14,13 +14,14 @@ Open-source, self-hosted password and access management for individuals and IT t
 
 ## Try it
 
+With Docker, from `deploy/docker`:
+
 ```sh
-pnpm install
-pnpm build:wasm
-pnpm dev
+sh setup.sh                                 # Windows: powershell -ExecutionPolicy Bypass -File setup.ps1
+docker compose up --detach --wait --build
 ```
 
-See [development](docs/DEVELOPMENT.md) for requirements, the API server and all checks.
+Then open <http://localhost:8088> and register with the code that the first command printed. See [Docker](docs/operations/docker.md) for servers, backup and restore, [browser extension](docs/operations/browser-extension.md), and [development](docs/DEVELOPMENT.md).
 
 ## Documentation
 

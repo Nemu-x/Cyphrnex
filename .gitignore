@@ -19,6 +19,9 @@ coverage/
 *.pfx
 *.kdbx
 *.dump
+*.secret
+/data/
+/deploy/docker/backup/
 secrets/
 
 # Vault exports must never be committed; synthetic fixtures live in tests/fixtures

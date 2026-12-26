@@ -1,6 +1,6 @@
 # Cryptographic design, version 1
 
-Status: **accepted**, 2026-12-26, not externally reviewed. `crates/crypto` implements the formats, key wrapping, records, sealing of collection keys and the recovery code. OPAQUE, Argon2id, invitations, membership certificates and organization recovery are not implemented. Decisions and alternatives: [ADR 0005](../adr/0005-cryptographic-design.md). An external cryptographic review is required before real secrets are stored.
+Status: **accepted**, 2026-12-26, not externally reviewed. `crates/crypto` implements the formats, key wrapping, records, sealing of collection keys and the recovery code; `crates/protocol` and `crates/client` add OPAQUE with Argon2id. Invitations, membership certificates and organization recovery are not implemented. Decisions and alternatives: [ADR 0005](../adr/0005-cryptographic-design.md). An external cryptographic review is required before real secrets are stored.
 
 ## Building blocks
 

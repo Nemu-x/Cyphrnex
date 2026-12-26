@@ -389,7 +389,7 @@ dependencies = [
 
 [[package]]
 name = "cyphrnex-client"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "cyphrnex-crypto",
  "cyphrnex-protocol",
@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "cyphrnex-client-wasm"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "cyphrnex-client",
  "getrandom 0.4.4",
@@ -417,7 +417,7 @@ dependencies = [
 
 [[package]]
 name = "cyphrnex-crypto"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "chacha20poly1305",
  "data-encoding",
@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "cyphrnex-e2e"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "axum",
  "cyphrnex-client",
@@ -451,7 +451,7 @@ dependencies = [
 
 [[package]]
 name = "cyphrnex-migration"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "cyphrnex-vault",
  "proptest",
@@ -461,7 +461,7 @@ dependencies = [
 
 [[package]]
 name = "cyphrnex-protocol"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "data-encoding",
  "opaque-ke",
@@ -475,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "cyphrnex-server"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "axum",
  "cyphrnex-protocol",
@@ -497,7 +497,7 @@ dependencies = [
 
 [[package]]
 name = "cyphrnex-vault"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "data-encoding",
  "percent-encoding",
