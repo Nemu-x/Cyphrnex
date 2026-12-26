@@ -457,6 +457,8 @@ const fn error_code(error: ClientError) -> &'static str {
         ClientError::InvalidRecoveryCode => "invalidRecoveryCode",
         ClientError::UntrustedServer => "untrustedServer",
         ClientError::UnknownRecord => "unknownRecord",
+        ClientError::NotAllowed => "forbidden",
+        ClientError::InvalidInvitation => "invalidInvitation",
         ClientError::MissingTitle => "missingTitle",
         ClientError::TooLarge => "tooLarge",
         ClientError::DuplicateOtp => "duplicateOtp",

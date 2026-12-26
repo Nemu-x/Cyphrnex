@@ -12,6 +12,7 @@ publish.workspace = true
 cyphrnex-crypto.workspace = true
 cyphrnex-protocol.workspace = true
 cyphrnex-vault.workspace = true
+data-encoding.workspace = true
 qrcodegen.workspace = true
 rqrr.workspace = true
 secrecy.workspace = true

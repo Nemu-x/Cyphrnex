@@ -698,6 +698,7 @@ dependencies = [
  "cyphrnex-crypto",
  "cyphrnex-protocol",
  "cyphrnex-vault",
+ "data-encoding",
  "qrcodegen",
  "rqrr",
  "secrecy",

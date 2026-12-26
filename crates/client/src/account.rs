@@ -215,11 +215,17 @@ impl Unlock {
             &account_key,
             &context,
         )?;
+        let sealing = SealingKeyPair::unwrap(
+            session.keys.wrapped_sealing_key.as_ref(),
+            &account_key,
+            &context,
+        )?;
         Ok(Vault::new(
             session.account,
             session.email.clone(),
             context,
             account_key,
+            sealing,
             signing,
         ))
     }

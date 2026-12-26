@@ -35,6 +35,12 @@ pub enum ClientError {
     /// The record is unknown.
     #[error("the record does not exist")]
     UnknownRecord,
+    /// The rights or keys for this are missing.
+    #[error("the rights for this are missing")]
+    NotAllowed,
+    /// The invitation link is damaged or meant for someone else.
+    #[error("the invitation link is invalid")]
+    InvalidInvitation,
     /// The record has no title.
     #[error("the record needs a title")]
     MissingTitle,

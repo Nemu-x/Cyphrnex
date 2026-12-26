@@ -30,6 +30,16 @@ pub struct Finding {
     pub insecure_url: bool,
     /// Not changed for a year.
     pub old: bool,
+    /// Not changed since someone who could read it lost access.
+    pub exposed: bool,
+}
+
+/// What the check needs to know about a record.
+pub(crate) struct Record<'a> {
+    pub(crate) id: Uuid,
+    pub(crate) item: &'a Item,
+    pub(crate) updated_at: i64,
+    pub(crate) exposed: bool,
 }
 
 fn value<'a>(item: &'a Item, name: &str) -> Option<&'a str> {
@@ -50,16 +60,13 @@ fn site(url: &str) -> String {
 }
 
 /// Checks all records that have a password. `now` and the times are Unix seconds.
-pub(crate) fn check<'a>(
-    records: impl Iterator<Item = (Uuid, &'a Item, i64)>,
-    now: i64,
-) -> Vec<Finding> {
+pub(crate) fn check<'a>(records: impl Iterator<Item = Record<'a>>, now: i64) -> Vec<Finding> {
     // Hashes, so that no further copies of the passwords appear in memory.
     let records: Vec<_> = records
-        .filter_map(|(id, item, updated)| {
-            let password = value(item, "password")?;
+        .filter_map(|record| {
+            let password = value(record.item, "password")?;
             let hash: [u8; 32] = Sha256::digest(password.as_bytes()).into();
-            Some((id, item, updated, password, hash))
+            Some((record, password, hash))
         })
         .collect();
     let mut uses = HashMap::<_, usize>::new();
@@ -68,7 +75,7 @@ pub(crate) fn check<'a>(
         let site = site(item.urls.first()?);
         Some((site, value(item, "username")?.to_lowercase()))
     };
-    for (_, item, _, _, hash) in &records {
+    for (Record { item, .. }, _, hash) in &records {
         *uses.entry(*hash).or_default() += 1;
         if let Some(login) = login(item) {
             *logins.entry(login).or_default() += 1;
@@ -76,13 +83,14 @@ pub(crate) fn check<'a>(
     }
     records
         .iter()
-        .map(|(id, item, updated, password, hash)| {
+        .map(|(record, password, hash)| {
+            let item = record.item;
             let mut related: Vec<&str> = vec![&item.title];
             related.extend(value(item, "username"));
             related.extend(item.urls.iter().map(String::as_str));
             let is_website = item.kind == ItemKind::WebsiteLogin;
             Finding {
-                record: *id,
+                record: record.id,
                 weak: password_strength(password, &related) < MIN_STRENGTH,
                 reused: uses[hash] - 1,
                 duplicate: login(item).is_some_and(|login| logins[&login] > 1),
@@ -91,7 +99,8 @@ pub(crate) fn check<'a>(
                     .urls
                     .iter()
                     .any(|url| url.to_ascii_lowercase().starts_with("http://")),
-                old: now - updated > OLD_SECONDS,
+                old: now - record.updated_at > OLD_SECONDS,
+                exposed: record.exposed,
             }
         })
         .filter(|finding| {
@@ -101,6 +110,7 @@ pub(crate) fn check<'a>(
                 || finding.without_otp
                 || finding.insecure_url
                 || finding.old
+                || finding.exposed
         })
         .collect()
 }
