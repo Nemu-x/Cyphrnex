@@ -19,6 +19,8 @@ export type RecordKind = (typeof recordKinds)[number];
 /** Everything a list may show. Concealed values are absent. */
 export interface RecordSummary {
   id: string;
+  /** Which state of the record this is. */
+  revision: number;
   collection: string;
   kind: RecordKind;
   title: string;
@@ -79,6 +81,8 @@ export interface PassphraseRules {
 /** `keep` refers to a position in the stored record whose value stays unchanged. */
 export interface RecordDraft {
   id: string | null;
+  /** The state that a changed record is based on. Any other one is a `conflict`. */
+  revision?: number;
   /** Where a new record goes. Without it, into the personal vault. */
   collection?: string;
   kind: RecordKind;
@@ -430,6 +434,8 @@ export interface AccountSecurity {
   addPasskey(name: string): Promise<string[]>;
   removePasskey(id: string): Promise<void>;
   renewBackupCodes(): Promise<string[]>;
+  /** Connects the browser extension. Works once, for five minutes. */
+  createConnectionCode(): Promise<string>;
 }
 
 /** An unlocked vault. Secrets are handed out one at a time. */
@@ -513,6 +519,14 @@ export interface ImportFile {
   close(): void;
 }
 
+/** A vault without its keys, whose session still exists. */
+export interface LockedVault {
+  readonly email: string;
+  /** Needs the master password only. Fails with `unauthenticated` when the session is over. */
+  unlock(password: string): Promise<OpenVault>;
+  signOut(): Promise<void>;
+}
+
 export interface OpenVault {
   readonly account: string;
   readonly email: string;
@@ -570,6 +584,8 @@ export interface OpenVault {
   generate(rules: PasswordRules | PassphraseRules): string;
   /** From 0, trivial to guess, to 4. */
   strength(password: string): number;
+  /** Erases the keys at once, but keeps the session, in memory only. */
+  suspend(): LockedVault;
   /** Erases the keys at once, then ends the session on the server. */
   lock(): Promise<void>;
 }
@@ -629,6 +645,8 @@ export interface Accounts {
   signIn(
     email: string,
     password: string,
+    /** From the web vault, instead of the second factor and the company account. */
+    connectionCode?: string,
   ): Promise<{ vault: OpenVault } | { secondFactor: SecondFactor }>;
   register(input: {
     email: string;

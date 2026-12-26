@@ -20,7 +20,10 @@ import type {
   SecurityOverview,
 } from './types.ts';
 
-interface Content extends Omit<RecordDraft, 'id' | 'collection' | 'fields' | 'otps' | 'notes'> {
+interface Content extends Omit<
+  RecordDraft,
+  'id' | 'revision' | 'collection' | 'fields' | 'otps' | 'notes'
+> {
   fields: { name: string; concealed: boolean; value: string }[];
   otps: { issuer: string; account: string; secret: string }[];
   notes: string;
@@ -32,6 +35,7 @@ interface Stored {
 }
 
 export const fakeRecoveryCode = 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF-GGGGG-HHHHH';
+export const fakeConnectionCode = 'CCCC-OOOO-DDDD-EEEE';
 export const fakeBackupCodes = ['AAAA-BBBB-CCCC-DDDD', 'EEEE-FFFF-GGGG-HHHH'];
 /** Accepted wherever a code of an authenticator app is needed. */
 export const fakeCode = '123456';
@@ -63,11 +67,13 @@ function summary(
   id: string,
   content: Content,
   { deletedAt, collection }: Pick<Stored, 'deletedAt' | 'collection'>,
+  revision: number,
 ): RecordSummary {
   const { notes, otps, fields, ...rest } = content;
   return {
     ...rest,
     id,
+    revision,
     collection,
     fields: fields.map((field) => ({ ...field, value: field.concealed ? null : field.value })),
     otps: otps.map(({ issuer, account }) => ({ issuer, account, period: 30 })),
@@ -144,6 +150,7 @@ function createFakeSecurity(): AccountSecurity {
         state.passkeys = state.passkeys.filter((passkey) => passkey.id !== id);
       }),
     renewBackupCodes: () => change(() => fakeBackupCodes),
+    createConnectionCode: () => change(() => fakeConnectionCode),
   };
 }
 
@@ -201,6 +208,9 @@ export function createFakeVault(
   function store(draft: RecordDraft): string {
     if (!draft.title.trim()) throw new CodedError('missingTitle');
     const old = draft.id === null ? undefined : current(draft.id);
+    if (draft.id !== null && draft.revision !== get(draft.id).revisions.length) {
+      throw new CodedError('conflict');
+    }
     const id = draft.id ?? crypto.randomUUID();
     const others = [...stored.keys()].filter((other) => other !== id).map(current);
     const content = {
@@ -314,7 +324,8 @@ export function createFakeVault(
       });
       get(id).deletedAt = 1_700_000_100;
     },
-    records: () => [...stored].map(([id, entry]) => summary(id, current(id), entry)),
+    records: () =>
+      [...stored].map(([id, entry]) => summary(id, current(id), entry, entry.revisions.length)),
     revealField: (id, index) => required(current(id).fields[index]).value,
     revealNotes: (id) => current(id).notes,
     otpCode: (id, index, now) => {
@@ -366,7 +377,7 @@ export function createFakeVault(
       return {
         revisions: numbered.slice(1).map(({ revision, content }) => ({
           revision,
-          content: summary(id, content, { deletedAt: null, collection }),
+          content: summary(id, content, { deletedAt: null, collection }, revision),
         })),
         rejected: 0,
         revealField: (revision, index) => required(at(revision).fields[index]).value,
@@ -384,6 +395,20 @@ export function createFakeVault(
         ? Array.from({ length: rules.words }, () => 'word').join(rules.separator)
         : 'x'.repeat(rules.length),
     strength: () => 4,
+    suspend: () => {
+      locked = true;
+      return {
+        email: 'alice@example.com',
+        async unlock(password) {
+          await Promise.resolve();
+          if (password === 'expired') throw new CodedError('unauthenticated');
+          if (password === 'wrong') throw new CodedError('wrongPassword');
+          locked = false;
+          return vault;
+        },
+        signOut: () => Promise.resolve(),
+      };
+    },
     lock: () => {
       locked = true;
       return Promise.resolve();
@@ -442,9 +467,11 @@ export function createFakeAccounts(
       invitation
         ? Promise.resolve({ ...invitation, registrationCode: 'code' })
         : Promise.reject(new CodedError('notFound')),
-    async signIn(_email, entered) {
+    async signIn(_email, entered, connectionCode) {
       await Promise.resolve();
       if (entered !== current) throw new CodedError('wrongPassword');
+      if (connectionCode === fakeConnectionCode) return { vault };
+      if (connectionCode !== undefined) throw new CodedError('wrongCode');
       if (!secondFactor) return { vault };
       return {
         secondFactor: {

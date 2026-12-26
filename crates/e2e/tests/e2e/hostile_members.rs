@@ -14,7 +14,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    ADMIN, Browser, PASSWORD, draft, record_path, server,
+    ADMIN, Browser, PASSWORD, based_on, draft, record_path, server,
     teams::{Person, done, to_account, to_group},
 };
 
@@ -583,7 +583,10 @@ async fn removing_someone_waits_for_what_they_are_saving(pool: PgPool) {
     let record = owner.write(collection, "Router").await;
     bob.sync().await;
     let change = json!({"id": record, "title": "Late", "otps": []});
-    let save = bob.vault.prepare(draft(&change)).unwrap();
+    let save = bob
+        .vault
+        .prepare(based_on(&bob.vault, draft(&change)))
+        .unwrap();
     let body = serde_json::to_value(&save.body).unwrap();
 
     let mut lock = pool.begin().await.unwrap();

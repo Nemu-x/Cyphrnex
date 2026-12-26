@@ -376,6 +376,13 @@ async fn people_hear_about_changes_to_their_account(pool: PgPool) {
     let [message] = setting.post.take().try_into().unwrap();
     assert!(message.contains("change your master password"), "{message}");
 
+    setting
+        .happens("connectionCodeUsed", "alice@example.com")
+        .await;
+    setting.send_notices().await;
+    let [message] = setting.post.take().try_into().unwrap();
+    assert!(message.contains("connection code was used"), "{message}");
+
     // An administrator did it, the person hears about it.
     let people = setting.admin.people().await.accounts;
     let account = people

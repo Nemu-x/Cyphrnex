@@ -61,7 +61,7 @@ export function connect(options: Options = {}): Accounts {
       }
     },
 
-    async signIn(email, password) {
+    async signIn(email, password, connectionCode) {
       await loadClientCore();
       const { send, setToken, setAccount } = createSender(options);
       const signIn = SignIn.start(email, password);
@@ -92,7 +92,12 @@ export function connect(options: Options = {}): Accounts {
       try {
         const challenge = await send('POST', '/api/auth/login/start', signIn.message);
         await nextFrame();
-        const answer = await send('POST', '/api/auth/login/finish', signIn.finish(challenge));
+        const proof = JSON.parse(signIn.finish(challenge)) as object;
+        const answer = await send(
+          'POST',
+          '/api/auth/login/finish',
+          JSON.stringify(connectionCode ? { ...proof, connectionCode } : proof),
+        );
         const { secondFactor } = JSON.parse(answer) as LoginResult;
         if (!secondFactor) return { vault: await open(answer) };
 

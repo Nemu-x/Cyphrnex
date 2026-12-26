@@ -5,13 +5,25 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
-import { collectProblems, newEmail, register, signIn, url } from './helpers.mjs';
+import {
+  collectProblems,
+  enrolApp,
+  newEmail,
+  password,
+  register,
+  signIn,
+  url,
+} from './helpers.mjs';
 
 const built = join(import.meta.dirname, '../../apps/browser-extension/dist/chrome');
 const secret = 'synthetic-record-secret';
 const form = `<!doctype html><title>Login</title><form>
   <input type="password" id="hidden" style="opacity:0">
-  <input id="name"><input type="password" id="password"></form>`;
+  <span style="opacity:0.01"><input type="password" class="trap"></span>
+  <input type="password" class="trap" style="position:absolute;left:-999px">
+  <span style="display:block;height:0;overflow:hidden"><input type="password" class="trap"></span>
+  <input id="name"><input type="password" id="password"></form>
+  <form><input type="password" id="new" autocomplete="new-password"></form>`;
 
 /**
  * Tests cannot answer permission dialogs or click the toolbar icon. A copy of the
@@ -28,7 +40,7 @@ async function copyWithLocalAccess(directory) {
   return copy;
 }
 
-test('the browser extension works against the real stack', { timeout: 60_000 }, async (t) => {
+test('the browser extension works against the real stack', { timeout: 120_000 }, async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'cyphrnex-test-'));
   const extension = await copyWithLocalAccess(directory);
   const site = createServer((_request, response) => {
@@ -99,15 +111,89 @@ test('the browser extension works against the real stack', { timeout: 60_000 }, 
     await panel.getByText('Filled in.').waitFor();
     assert.equal(await login.locator('#name').inputValue(), 'synthetic-user');
     assert.equal(await login.locator('#password').inputValue(), secret);
-    assert.equal(await login.locator('#hidden').inputValue(), '', 'invisible inputs stay empty');
+    for (const trap of await login.locator('#hidden, .trap').all()) {
+      assert.equal(await trap.inputValue(), '', 'invisible inputs stay empty');
+    }
     if (process.env.SCREENSHOTS) {
       await panel.screenshot({ path: `${process.env.SCREENSHOTS}/extension.png` });
     }
   });
 
+  /** The panel is a tab here, so using it like a person would change the current page. */
+  const type = (label, value) =>
+    panel.getByLabel(label, { exact: true }).evaluate((input, text) => {
+      const { set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      set.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }, value);
+
+  await t.test('save the login that was typed on a page', async () => {
+    await login.locator('#name').fill('second-user');
+    await login.locator('#password').fill('synthetic-typed-secret');
+    await click('Save login of this page');
+    await panel.getByRole('form', { name: 'Save login' }).waitFor();
+    assert.equal(await panel.getByLabel('Username').inputValue(), 'second-user');
+    await type('Title', 'Second portal');
+    await click('Save');
+    await panel.getByText('Saved.').waitFor();
+    await panel.getByRole('button', { name: 'Fill in Second portal' }).waitFor();
+  });
+
+  await t.test('update a password, with the generator', async () => {
+    await login.locator('#password').fill('');
+    await click('Save login of this page');
+    // Recognized by the username, which is still there.
+    await panel.getByRole('button', { name: 'Update password' }).waitFor();
+    await click('Generate');
+    await panel.getByRole('button', { name: 'Use' }).waitFor();
+    await click('Use');
+    await click(`Fill into ${new URL(siteUrl).host}`);
+    await panel.getByText('Filled in as the new password.').waitFor();
+    const generated = await login.locator('#new').inputValue();
+    assert.ok(generated.length >= 12);
+    await click('Update password');
+    await panel.getByText('Saved.').waitFor();
+    await click('Fill in Second portal');
+    await panel.getByText('Filled in.').waitFor();
+    assert.equal(await login.locator('#password').inputValue(), generated);
+  });
+
+  await t.test('unlock again with the master password only', async () => {
+    await click('Lock');
+    await panel.getByRole('button', { name: 'Unlock' }).waitFor();
+    assert.equal(await panel.getByText('Second portal').count(), 0);
+    await type('Master password', password);
+    await click('Unlock');
+    await panel.getByRole('button', { name: 'Fill in Second portal' }).waitFor();
+  });
+
+  await t.test('sign in with a code of the web vault instead of a second factor', async () => {
+    await click('Lock');
+    await panel.getByRole('button', { name: 'Sign out' }).waitFor();
+    await click('Sign out');
+    const settings = await context.newPage();
+    const settingsProblems = collectProblems(settings);
+    await settings.goto(url);
+    await signIn(settings, email);
+    await settings.getByRole('button', { name: 'Settings', exact: true }).click();
+    await settings.getByRole('button', { name: 'Create code' }).waitFor();
+    settings.setDefaultTimeout(10_000);
+    await settings.getByRole('button', { name: 'Set up', exact: true }).waitFor();
+    await enrolApp(settings);
+    await settings.getByRole('button', { name: 'Create code' }).click();
+    const code = await settings.locator('.recovery-code').textContent();
+    await panel.bringToFront();
+    await panel.getByRole('button', { name: 'Use a code from the web vault' }).click();
+    await panel.getByLabel('Code from the web vault').fill(code);
+    await signIn(panel, email);
+    await panel.getByRole('button', { name: /Second portal/ }).waitFor();
+    assert.deepEqual(settingsProblems, []);
+    await settings.close();
+  });
+
   await t.test('lock and store nothing but the server address', async () => {
     await click('Lock');
-    await panel.getByRole('button', { name: 'Sign in and unlock' }).waitFor();
+    await panel.getByRole('button', { name: 'Unlock' }).waitFor();
     const stored = await panel.evaluate(async () => ({
       local: { ...localStorage },
       session: { ...sessionStorage },

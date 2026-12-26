@@ -21,7 +21,8 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Company accounts | An OpenID Connect provider that also lies: wrong signature, issuer, audience, nonce, address, reused and foreign answers, stolen password | `crates/e2e/tests/e2e/company.rs` |
 | Directories | A real OpenLDAP with attributes of Active Directory: names, disabled and ambiguous people, people who leave, a broken directory, wrong certificates | `crates/e2e/tests/e2e/directory.rs` |
 | Upgrade | An older database with data is migrated | `crates/e2e/tests/e2e/upgrade.rs` |
-| Interface | Components with a stand-in for the server, accessibility with axe | `apps/web/src/**/*.test.tsx` |
+| Connection codes | Used twice, expired, foreign, without the password, after the end of the session, no endless chain | `crates/e2e/tests/e2e/connection.rs` |
+| Interface | Components with a stand-in for the server, accessibility with axe | `apps/{web,browser-extension}/src/**/*.test.tsx` |
 | Contrast, translations | Every theme and every key | `packages/themes`, `packages/i18n` |
 | Whole system | Chromium against the Docker stack: web vault, passkeys, teams with two people, company account, directory with an own certificate authority, extension, offline start | `tests/browser` |
 | Email | A mail server that also refuses, disappears and hides its encryption: settings, invitations, notices | `crates/e2e/tests/e2e/mail.rs` |
@@ -34,8 +35,8 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Client | State |
 | --- | --- |
 | Web vault in Chromium | Tested automatically on Windows. CI is meant for Linux |
-| Extension in Chrome | Tested automatically, except for the permission dialog and the toolbar click |
-| Extension in Firefox | Loads and unlocks, checked by hand in 0.1. Filling in: **not tested** |
+| Extension in Chrome | Tested automatically: filling in, saving, updating, generator, unlocking, connection code. Not the permission dialog and the toolbar click |
+| Extension in Firefox | Loaded and unlocked by hand in 0.1. Passes the linter of Mozilla without errors. Filling in and saving: **not tested** |
 | Extension in Edge | Built, **not tested** |
 | Web vault in Firefox | Opened by hand in 0.1, no automatic tests |
 | Safari, iOS, Android | **Not tested** |

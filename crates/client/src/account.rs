@@ -190,6 +190,7 @@ impl SignIn {
         let message = LoginFinish {
             attempt: challenge.attempt,
             finalization: finalization.into(),
+            connection_code: None,
         };
         Ok((Unlock { export_key }, message))
     }

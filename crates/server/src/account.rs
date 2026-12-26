@@ -16,7 +16,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::{
-    AppState, auth,
+    AppState, auth, connection,
     error::ApiError,
     events::{Event, Kind},
     factors,
@@ -59,6 +59,9 @@ pub(crate) async fn confirm_finish(
     account: CurrentAccount,
     Json(body): Json<LoginFinish>,
 ) -> Result<(NewToken, StatusCode), ApiError> {
+    if body.connection_code.is_some() {
+        return Err(ApiError::BadRequest);
+    }
     let login = state
         .auth
         .logins
@@ -85,6 +88,19 @@ pub(crate) async fn confirm_finish(
     let token = account.replace_token(&mut transaction).await?;
     transaction.commit().await?;
     Ok((token, StatusCode::NO_CONTENT))
+}
+
+/// Forgets the confirmation, for a client that locks but keeps its session. Whoever finds
+/// the token then cannot change how the account is opened.
+pub(crate) async fn confirm_end(
+    State(state): State<AppState>,
+    account: CurrentAccount,
+) -> Result<StatusCode, ApiError> {
+    sqlx::query("UPDATE sessions SET confirmed_at = '-infinity' WHERE id = $1")
+        .bind(account.session)
+        .execute(&state.pool)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub(crate) async fn password_start(
@@ -250,10 +266,13 @@ pub(crate) async fn end_other_sessions(
     State(state): State<AppState>,
     account: CurrentAccount,
 ) -> Result<StatusCode, ApiError> {
+    let mut transaction = state.pool.begin().await?;
     sqlx::query("DELETE FROM sessions WHERE account_id = $1 AND id <> $2")
         .bind(account.id)
         .bind(account.session)
-        .execute(&state.pool)
+        .execute(&mut *transaction)
         .await?;
+    connection::withdraw(&mut transaction, account.id).await?;
+    transaction.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

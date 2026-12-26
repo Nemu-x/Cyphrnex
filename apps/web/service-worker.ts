@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
  * whose names contain a hash of their content. Requests to the API never touch
  * it, so neither encrypted data nor sessions can end up in a cache. The page
  * itself always comes from the server while that is reachable, so that updates
- * and security headers apply at once.
+ * and security headers apply at once. A new version waits until no page uses the old
+ * one: such a page may still need its files, for example the client core.
  */
 export function serviceWorker(files: string[]): string {
   const paths = files.map((file) => `/${file}`).sort();
@@ -14,12 +15,7 @@ export function serviceWorker(files: string[]): string {
 const FILES = new Set(${JSON.stringify(paths)});
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) => cache.addAll(['/', ...FILES]))
-      .then(() => self.skipWaiting()),
-  );
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(['/', ...FILES])));
 });
 
 self.addEventListener('activate', (event) => {

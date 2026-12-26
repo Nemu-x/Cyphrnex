@@ -36,6 +36,9 @@ pub enum ClientError {
     /// The record is unknown.
     #[error("the record does not exist")]
     UnknownRecord,
+    /// The record changed since it was read.
+    #[error("the record changed in the meantime")]
+    Outdated,
     /// The rights or keys for this are missing.
     #[error("the rights for this are missing")]
     NotAllowed,

@@ -6,7 +6,7 @@ import {
   type SecurityOverview,
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
-import { SecretInput } from '@cyphrnex/vault-ui';
+import { SecretInput, useCopy } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useState } from 'react';
 import { NewPassword, newPasswordProblem } from './NewPassword.tsx';
 import { SaveCode } from './SaveCode.tsx';
@@ -54,6 +54,7 @@ export function Security({ vault }: { vault: OpenVault }) {
           <Sessions vault={vault} sessions={overview.sessions} onChanged={load} />
         </>
       )}
+      <Connection vault={vault} />
       <MasterPassword vault={vault} onChanged={load} />
       <RecoveryCode vault={vault} onChanged={load} />
     </>
@@ -125,6 +126,54 @@ function Sessions({
           {t('security.endOtherSessions')}
         </button>
       )}
+    </>
+  );
+}
+
+/** A code for the browser extension, which cannot use passkeys or a company account. */
+function Connection({ vault }: { vault: OpenVault }) {
+  const { t } = useTranslation();
+  const { run, busy, status } = useConfirmed(vault.security);
+  const { message, copy } = useCopy();
+  const [code, setCode] = useState('');
+
+  return (
+    <>
+      <h2>{t('connection.title')}</h2>
+      <p className="hint">{t('connection.hint')}</p>
+      {status}
+      {code && (
+        <>
+          <output className="recovery-code mono">{code}</output>
+          <p>{t('connection.warning')}</p>
+        </>
+      )}
+      <div className="form-actions">
+        {code && (
+          <button
+            type="button"
+            className="primary"
+            onClick={() => void copy(t('connection.code'), code)}
+          >
+            {t('field.copy', { field: t('connection.code') })}
+          </button>
+        )}
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              setCode(await vault.security.createConnectionCode());
+            })
+          }
+        >
+          {t(code ? 'connection.again' : 'connection.create')}
+        </button>
+      </div>
+      <p className="message" role="status">
+        {message}
+      </p>
     </>
   );
 }

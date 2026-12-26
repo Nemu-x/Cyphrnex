@@ -13,8 +13,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    Browser, CODE, PASSWORD, Reply, administrator, config, draft, record_path, secret_file, server,
-    setup_needed,
+    Browser, CODE, PASSWORD, Reply, administrator, based_on, config, draft, record_path,
+    secret_file, server, setup_needed,
 };
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -487,9 +487,8 @@ async fn conflicting_changes_are_not_lost(pool: PgPool) {
     browser
         .save(&mut vault, draft(&json!({"id": id, "title": "First"})))
         .await;
-    let late = stale
-        .prepare(draft(&json!({"id": id, "title": "Second"})))
-        .unwrap();
+    let second = draft(&json!({"id": id, "title": "Second"}));
+    let late = stale.prepare(based_on(&stale, second)).unwrap();
     browser
         .call(Method::PUT, &record_path(late.collection, id), &late.body)
         .await
@@ -755,4 +754,36 @@ async fn new_secret(pool: &PgPool) -> PathBuf {
         .await
         .unwrap();
     path
+}
+
+/// A form stays open while the vault loads a newer state. What it keeps "at position 0" is
+/// something else by then.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_draft_of_an_older_state_changes_nothing(pool: PgPool) {
+    let app = server(pool).await;
+    let mut browser = Browser::new(&app);
+    browser.register("alice@example.com", PASSWORD).await;
+    let mut vault = browser
+        .sign_in("alice@example.com", PASSWORD)
+        .await
+        .unwrap();
+    let id = browser.save(&mut vault, draft(&json!({}))).await;
+    let mut other = browser
+        .sign_in("alice@example.com", PASSWORD)
+        .await
+        .unwrap();
+    let kept = json!({
+        "id": id, "revision": vault.summaries()[0].revision, "notes": null,
+        "fields": [{"name": "username", "concealed": false, "keep": 0}], "otps": [],
+    });
+    let swapped = json!({"id": id, "otps": [], "fields": [
+        {"name": "password", "concealed": true, "value": "synthetic, newer"},
+        {"name": "username", "concealed": false, "value": "alice"},
+    ]});
+    browser.save(&mut other, draft(&swapped)).await;
+    browser.load(&mut vault).await;
+    let late = vault.prepare(draft(&kept));
+    assert_eq!(late.err(), Some(ClientError::Outdated));
+    let unknown = vault.prepare(draft(&json!({"id": id, "otps": []})));
+    assert_eq!(unknown.err(), Some(ClientError::Outdated));
 }

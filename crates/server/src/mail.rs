@@ -48,6 +48,7 @@ enum Text {
     FactorsReset,
     WrongSecondFactor,
     BackupCodeUsed,
+    ConnectionCodeUsed,
     CompanySignInMissing,
 }
 
@@ -62,6 +63,7 @@ impl Text {
             "factorsReset" => Self::FactorsReset,
             "wrongSecondFactor" => Self::WrongSecondFactor,
             "backupCodeUsed" => Self::BackupCodeUsed,
+            "connectionCodeUsed" => Self::ConnectionCodeUsed,
             "companySignInMissing" => Self::CompanySignInMissing,
             _ => return None,
         })
@@ -108,6 +110,11 @@ impl Text {
                 "Someone entered your master password and one of your backup codes. This code does \
                  not work any more.",
             ),
+            (MailLanguage::En, Self::ConnectionCodeUsed) => (
+                "A connection code was used",
+                "Someone entered your master password and a code from your web vault, for example \
+                 to connect the browser extension. This opened a new session.",
+            ),
             (MailLanguage::En, Self::CompanySignInMissing) => (
                 "Your master password without your company account",
                 "Someone entered your master password correctly, but did not sign in with your \
@@ -152,6 +159,11 @@ impl Text {
                 "Кто-то ввёл ваш мастер-пароль и один из ваших резервных кодов. Этот код больше \
                  не действует.",
             ),
+            (MailLanguage::Ru, Self::ConnectionCodeUsed) => (
+                "Использован код подключения",
+                "Кто-то ввёл ваш мастер-пароль и код из вашего веб-хранилища, например чтобы \
+                 подключить расширение браузера. Открыт новый сеанс.",
+            ),
             (MailLanguage::Ru, Self::CompanySignInMissing) => (
                 "Ваш мастер-пароль без аккаунта компании",
                 "Кто-то правильно ввёл ваш мастер-пароль, но не вошёл сначала через аккаунт \
@@ -171,14 +183,20 @@ impl Text {
             }
             (
                 MailLanguage::En,
-                Self::WrongSecondFactor | Self::BackupCodeUsed | Self::CompanySignInMissing,
+                Self::WrongSecondFactor
+                | Self::BackupCodeUsed
+                | Self::ConnectionCodeUsed
+                | Self::CompanySignInMissing,
             ) => {
                 "If this was not you, change your master password now and tell an administrator. \
                  Open the vault as usual, this message contains no link on purpose."
             }
             (
                 MailLanguage::Ru,
-                Self::WrongSecondFactor | Self::BackupCodeUsed | Self::CompanySignInMissing,
+                Self::WrongSecondFactor
+                | Self::BackupCodeUsed
+                | Self::ConnectionCodeUsed
+                | Self::CompanySignInMissing,
             ) => {
                 "Если это были не вы, сейчас же смените мастер-пароль и сообщите администратору. \
                  Откройте хранилище как обычно: ссылки в этом письме нет намеренно."
@@ -482,7 +500,7 @@ async fn collect_notices(pool: &PgPool) -> Result<(), sqlx::Error> {
          WHERE id > $1 AND id <= $2 AND at > now() - interval '1 day'
            AND kind IN ('passwordChanged', 'recoveryCodeRenewed', 'accountRecovered',
             'factorsChanged', 'factorsReset', 'wrongSecondFactor', 'backupCodeUsed',
-            'companySignInMissing')
+            'connectionCodeUsed', 'companySignInMissing')
          ORDER BY id",
     )
     .bind(last)

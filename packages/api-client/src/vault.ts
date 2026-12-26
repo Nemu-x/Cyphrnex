@@ -8,7 +8,7 @@ import {
 import { administration } from './administration.ts';
 import { errorCode, type ErrorCode } from './errors.ts';
 import { organization } from './organization.ts';
-import { accountSecurity } from './security.ts';
+import { accountSecurity, provePassword } from './security.ts';
 import type { Request, Send } from './send.ts';
 import { createTransfer } from './transfer.ts';
 import type {
@@ -86,6 +86,13 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
   }
 
   const { lock: closeTransfer, ...transfer } = createTransfer(vault, send, reload);
+
+  function erase() {
+    if (locked) return;
+    locked = true;
+    closeTransfer();
+    vault.free();
+  }
 
   return {
     ...transfer,
@@ -186,11 +193,40 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
         ? generatePassphrase(JSON.stringify(rules))
         : generatePassword(JSON.stringify(rules)),
     strength: (password) => passwordStrength(password),
+    suspend() {
+      const { email } = vault;
+      erase();
+      // Contains the keys only encrypted with the master password.
+      const kept: Session = { ...session, enrolmentRequired };
+      // Whoever finds the token of a locked client must not change how the account is opened.
+      // Without a connection, the confirmation ends by itself after ten minutes.
+      const released = send('DELETE', '/api/account/confirm').catch(() => undefined);
+      // Outdated: the sender knows the current one.
+      delete kept.token;
+      return {
+        email,
+        async unlock(password) {
+          const text = JSON.stringify(kept);
+          // Otherwise it could take back the new confirmation.
+          await released;
+          const opened = await provePassword(send, email, password, (proof) => proof.open(text));
+          const next = openVault(opened, send, kept);
+          try {
+            if (!enrolmentRequired) await next.reload();
+          } catch (error) {
+            next.suspend();
+            throw error;
+          }
+          return next;
+        },
+        async signOut() {
+          await send('POST', '/api/auth/logout');
+        },
+      };
+    },
     async lock() {
       if (locked) return;
-      locked = true;
-      closeTransfer();
-      vault.free();
+      erase();
       await send('POST', '/api/auth/logout');
     },
   };

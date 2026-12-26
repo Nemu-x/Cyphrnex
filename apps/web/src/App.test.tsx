@@ -4,6 +4,7 @@ import {
   createFakeVault,
   fakeBackupCodes,
   fakeCode,
+  fakeConnectionCode,
   fakePolicies,
   fakeRecoveryCode,
 } from '@cyphrnex/api-client/fake';
@@ -244,6 +245,17 @@ describe('security settings', () => {
     await user.click(button('I saved the code'));
     expect(await screen.findByText('The new recovery code is active.')).toBeTruthy();
     expect(document.body.innerHTML).not.toContain(fakeRecoveryCode);
+  });
+
+  it('shows a code for the extension only after the master password', async () => {
+    const user = await unlock();
+    await user.click(button('Settings'));
+    await user.click(button('Create code'));
+    expect(screen.queryByText(fakeConnectionCode)).toBeNull();
+    const form = await screen.findByRole('form', { name: 'Confirm it is you' });
+    await user.type(within(form).getByLabelText('Master password'), PASSWORD);
+    await user.click(within(form).getByRole('button', { name: 'Confirm it is you' }));
+    expect(await screen.findByText(fakeConnectionCode)).toBeTruthy();
   });
 
   it('limits the time until locking to the rules of the server', async () => {

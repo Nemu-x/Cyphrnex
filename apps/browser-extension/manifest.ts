@@ -35,6 +35,8 @@ export function manifest(target: Target) {
         "base-uri 'none'",
         "form-action 'none'",
         "frame-ancestors 'none'",
+        "require-trusted-types-for 'script'",
+        "trusted-types 'none'",
       ].join('; '),
     },
   };
@@ -53,9 +55,10 @@ export function manifest(target: Target) {
         gecko: {
           id: '{5d0c1a52-6f0e-4b7b-9a43-2f1f2c9b7e64}',
           strict_min_version: '140.0',
-          // Sent only to the server that the person connects.
+          // Sent only to the server that the person connects. The addresses are those of
+          // websites that the person saves, and encrypted.
           data_collection_permissions: {
-            required: ['authenticationInfo', 'personallyIdentifyingInfo'],
+            required: ['authenticationInfo', 'personallyIdentifyingInfo', 'browsingActivity'],
           },
         },
       },
@@ -63,7 +66,8 @@ export function manifest(target: Target) {
   }
   return {
     ...shared,
-    minimum_chrome_version: '120',
+    // Older ones ignore parts of the check for hidden inputs.
+    minimum_chrome_version: '121',
     permissions: ['activeTab', 'scripting', 'sidePanel'],
     background: { service_worker: 'background.js' },
     side_panel: { default_path: 'sidepanel.html' },

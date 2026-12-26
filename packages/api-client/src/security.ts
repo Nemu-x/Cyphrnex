@@ -3,6 +3,24 @@ import { createPasskey } from './passkeys.ts';
 import { nextFrame, type Send } from './send.ts';
 import type { AccountSecurity, QrDrawing, SecurityOverview } from './types.ts';
 
+/** Proves the master password within the session, then uses the proof on this device. */
+export async function provePassword<T>(
+  send: Send,
+  email: string,
+  password: string,
+  finish: (proof: SignIn) => T,
+): Promise<T> {
+  const proof = SignIn.start(email, password);
+  try {
+    const challenge = await send('POST', '/api/account/confirm/start', proof.message);
+    await nextFrame();
+    await send('POST', '/api/account/confirm/finish', proof.finish(challenge));
+    return finish(proof);
+  } finally {
+    proof.free();
+  }
+}
+
 export function accountSecurity(vault: Vault, send: Send): AccountSecurity {
   const post = (path: string, body: unknown = null) =>
     send('POST', `/api/account/${path}`, JSON.stringify(body));
@@ -13,14 +31,7 @@ export function accountSecurity(vault: Vault, send: Send): AccountSecurity {
       return JSON.parse(await send('GET', '/api/account/security')) as SecurityOverview;
     },
     async confirm(password) {
-      const proof = SignIn.start(vault.email, password);
-      try {
-        const challenge = await send('POST', '/api/account/confirm/start', proof.message);
-        await nextFrame();
-        await send('POST', '/api/account/confirm/finish', proof.finish(challenge));
-      } finally {
-        proof.free();
-      }
+      await provePassword(send, vault.email, password, () => undefined);
     },
     async changePassword(password) {
       const change = vault.changePassword(password);
@@ -74,6 +85,9 @@ export function accountSecurity(vault: Vault, send: Send): AccountSecurity {
     },
     async removePasskey(id) {
       await send('DELETE', `/api/account/passkeys/${id}`);
+    },
+    async createConnectionCode() {
+      return (JSON.parse(await post('connection-code')) as { code: string }).code;
     },
     async renewBackupCodes() {
       return codesFrom(await post('backup-codes'));

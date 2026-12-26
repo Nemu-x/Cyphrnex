@@ -9,6 +9,7 @@ import {
 import { useTranslation } from '@cyphrnex/i18n';
 import { IconButton } from '@cyphrnex/ui';
 import {
+  Generator,
   isMultiline,
   SecretInput,
   templates,
@@ -16,7 +17,6 @@ import {
   useFieldLabel,
 } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
-import { Generator } from './Generator.tsx';
 import { OtpInput } from './OtpInput.tsx';
 import { otpName } from './otpName.ts';
 
@@ -75,6 +75,8 @@ export function Editor({ vault, source, collection: suggested, onSaved, onCancel
   const fieldLabel = useFieldLabel();
   const id = useId();
   const record = typeof source === 'string' ? null : source;
+  // What the form started from. The list may load a newer state while it is open.
+  const [revision] = useState(record?.revision);
   const [kind, setKind] = useState(typeof source === 'string' ? source : source.kind);
   const writable = vault.collections().filter(({ writes }) => writes);
   const collectionNames = useCollectionNames(vault);
@@ -114,6 +116,7 @@ export function Editor({ vault, source, collection: suggested, onSaved, onCancel
     try {
       const saved = await vault.save({
         id: record?.id ?? null,
+        ...(revision === undefined ? {} : { revision }),
         ...(!record && collection ? { collection } : {}),
         kind,
         title,

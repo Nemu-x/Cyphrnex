@@ -10,7 +10,7 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{Browser, PASSWORD, Reply, administrator, draft, now, record_path, server};
+use crate::{Browser, PASSWORD, Reply, administrator, based_on, draft, now, record_path, server};
 
 const EMAIL: &str = "alice@example.com";
 
@@ -117,9 +117,8 @@ async fn deleted_records_wait_in_the_trash(pool: PgPool) {
     let path = record_path(collection, id);
     let trash = format!("{path}/trash");
     let delete = format!("{path}?revision=1");
-    let change = vault
-        .prepare(draft(&json!({"id": id, "otps": []})))
-        .unwrap();
+    let change = draft(&json!({"id": id, "otps": []}));
+    let change = vault.prepare(based_on(&vault, change)).unwrap();
 
     // Nothing skips the trash.
     for method in [Method::POST, Method::DELETE] {

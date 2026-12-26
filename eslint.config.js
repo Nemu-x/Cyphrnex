@@ -8,6 +8,8 @@ const browserGlobals = Object.fromEntries(
     ...[
       'URL',
       'URLSearchParams',
+      'Event',
+      'HTMLInputElement',
       'fetch',
       'caches',
       'document',

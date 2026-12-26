@@ -29,7 +29,7 @@ Companies want to use the accounts they have, for example in Microsoft Entra ID,
 - Disabling somebody at the provider prevents new sign-ins, but does not end a session that is open. Sessions last twelve hours at most. Disable the account under **Admin** to end access at once.
 - Whoever controls the provider can create accounts if that is allowed, but cannot open existing vaults.
 - Links are not shared between providers. Each account has at most one identity for each provider.
-- The browser extension cannot visit a provider yet. Where the company account is required, people cannot sign in there. Planned for 0.6.
+- The browser extension cannot visit a provider. People connect it with a code from the web vault instead, see [ADR 0016](0016-extension-sessions.md).
 - Attempts are kept in memory. After a restart of the server, people start again.
 - `openidconnect` brings the crate `rsa`, which has an open advisory about timing when using *private* keys (RUSTSEC-2023-0071). The server only verifies signatures with public keys.
 - TLS towards providers uses `rustls` with `ring`. It is the first dependency of the server with C and assembly code, compiled with Clang in the image build.
