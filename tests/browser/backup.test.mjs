@@ -58,6 +58,9 @@ test('a backup restores into a new installation', { timeout: 180_000 }, async (t
   await t.test('create, verify and keep the newest', async () => {
     assert.throws(() => backup(['create'], '', ''), /always encrypted/);
     assert.throws(() => backup(['create'], '', 'age1invalid'), /recipient/);
+    const withoutKeeping = `CYPHRNEX_BACKUP_RECIPIENT=${key.recipient} CYPHRNEX_BACKUP_KEEP=0`;
+    inContainer('rm -f /backups/failed');
+    assert.throws(() => inContainer(`${withoutKeeping} backup create`), /above 0/);
     const count = () => backup(['list']).trim().split('\n').filter(Boolean).length;
     const before = count();
     assert.match(inContainer('ls /backups'), /^failed$/m, 'a failure stays visible');

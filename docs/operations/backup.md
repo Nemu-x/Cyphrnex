@@ -32,7 +32,7 @@ Run all commands from the directory with `compose.yaml`. On Windows, use Git Bas
 > [!WARNING]
 > By default, backups are in a Docker volume on the same disk, and `docker compose down --volumes` deletes them with everything else. Copy them to another place regularly.
 
-Administrators see the time of the last backup and failed attempts in the web vault under **Admin**.
+Administrators see the time of the last backup, and a warning if one failed or is overdue, in the web vault under **Admin**.
 
 ## Commands
 
@@ -44,6 +44,9 @@ docker compose exec -T cyphrnex backup verify cyphrnex-….age < key.txt    # ne
 ```
 
 `verify` decrypts and reads the whole backup without changing anything. It sends the private key to the server, so use it on a separate test installation if you can. Each backup has a `.sha256` file that finds damaged copies without the key: `sha256sum -c cyphrnex-….age.sha256`.
+
+> [!IMPORTANT]
+> A backup is encrypted, but not signed. Whoever can write to the place where you keep backups and knows the public key can put a forged one there, and `verify` and the checksum next to it would accept it. Restoring runs the contents as the owner of the database. Restore only files from a place that others cannot change, or compare them with a checksum you noted elsewhere.
 
 ## Restore
 

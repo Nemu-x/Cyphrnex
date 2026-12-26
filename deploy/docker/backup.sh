@@ -18,27 +18,46 @@ fail() {
   exit 1
 }
 
+# Keeps the password out of the arguments, which every process on the host can see.
+separate_password() {
+  rest=${CYPHRNEX_DATABASE_URL#*://}
+  database=$CYPHRNEX_DATABASE_URL
+  login=${rest%%@*}
+  case "$rest" in
+    *:*@*)
+      database="${CYPHRNEX_DATABASE_URL%%://*}://${login%%:*}@${rest#*@}"
+      # Special characters are percent-encoded in the address.
+      PGPASSWORD=$(printf '%b' "$(printf '%s' "${login#*:}" | sed 's/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g')")
+      export PGPASSWORD
+      ;;
+  esac
+}
+
 list() {
   # Names contain the time, so they sort by age.
   find "$directory" -maxdepth 1 -name "cyphrnex-*$suffix" | sort
 }
 
 create() {
+  # Two at the same time would remove the unfinished file and the marker of the other.
+  exec 9> "$directory/lock"
+  flock -n 9 || fail "another backup is running"
+  # Stays until the end if anything goes wrong. Administrators see it in the web vault.
+  : > "$directory/failed"
   recipient=${CYPHRNEX_BACKUP_RECIPIENT:-}
   [ -n "$recipient" ] || fail "CYPHRNEX_BACKUP_RECIPIENT is not set, backups are always encrypted"
   keep=${CYPHRNEX_BACKUP_KEEP:-14}
   case "$keep" in '' | 0* | *[!0-9]*) fail "CYPHRNEX_BACKUP_KEEP must be a number above 0" ;; esac
   name=cyphrnex-$(date -u +%Y%m%dT%H%M%SZ)$suffix
-  # Stays until the end if anything goes wrong. Administrators see it in the web vault.
-  : > "$directory/failed"
   # Left over from an interrupted attempt.
   find "$directory" -maxdepth 1 -type f -name 'cyphrnex-*.partial' -delete
   # The secret is checked first: a file that misses it would be useless.
   secret=$(base64 "$secret_file" | tr -d '\n')
   [ -n "$secret" ] || fail "$secret_file is empty"
+  separate_password
   {
     printf '%s\n%s\n' "$format" "$secret"
-    pg_dump --format=custom --no-owner --no-privileges "$CYPHRNEX_DATABASE_URL"
+    pg_dump --format=custom --no-owner --no-privileges "$database"
   } | age --encrypt --recipient "$recipient" --output "$directory/$name.partial"
   sync "$directory/$name.partial"
   mv "$directory/$name.partial" "$directory/$name"
@@ -83,12 +102,13 @@ verify() {
 
 restore() {
   [ ! -e "$secret_file" ] || fail "this installation is in use, restore into a new one"
+  separate_password
   tables=$(psql --no-psqlrc --tuples-only --no-align --command \
-    "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'" "$CYPHRNEX_DATABASE_URL")
+    "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'" "$database")
   [ "$tables" = 0 ] || fail "the database is not empty, restore into a new installation"
   verify "$@"
   open | pg_restore --exit-on-error --single-transaction --no-owner --no-privileges \
-    --dbname="$CYPHRNEX_DATABASE_URL"
+    --dbname="$database"
   # Last, because it marks the installation as in use.
   cat "$work/secret" > "$secret_file.partial"
   mv "$secret_file.partial" "$secret_file"

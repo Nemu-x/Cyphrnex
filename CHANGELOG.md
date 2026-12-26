@@ -23,6 +23,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 ### Security
 
 - A recovery or sign-in that was started before a change of password or recovery code can no longer be completed afterwards. Before, an old recovery code could be enough to take over an account
+- Second factors can no longer be guessed faster from several addresses
+- Confirming the password or changing credentials replaces the session token, so a stolen copy stops working
+- A tab can no longer change an account that signed in later in another tab
+- Administrators confirm their password again before changing people or rules
+- A warning appears if backups are overdue, not only if one failed
 
 ## 0.1.0-alpha.1
 
