@@ -17,7 +17,7 @@ use sqlx::{PgConnection, PgPool, Row};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
-use crate::{AppState, access::Administrator, error::ApiError};
+use crate::{AppState, access::Administrator, error::ApiError, factors};
 
 /// Why someone may create an account.
 #[derive(Clone, Copy)]
@@ -117,20 +117,23 @@ pub(crate) async fn people(
     State(state): State<AppState>,
     _: Administrator,
 ) -> Result<Json<People>, ApiError> {
-    let accounts =
-        sqlx::query("SELECT id, email, administrator, disabled FROM accounts ORDER BY email")
-            .fetch_all(&state.pool)
-            .await?
-            .iter()
-            .map(|row| {
-                Ok(AccountEntry {
-                    id: row.try_get("id")?,
-                    email: row.try_get("email")?,
-                    administrator: row.try_get("administrator")?,
-                    disabled: row.try_get("disabled")?,
-                })
-            })
-            .collect::<Result<_, sqlx::Error>>()?;
+    let accounts = sqlx::query(
+        "SELECT id, email, administrator, disabled, enrolled
+             FROM accounts JOIN second_factors ON account_id = id ORDER BY email",
+    )
+    .fetch_all(&state.pool)
+    .await?
+    .iter()
+    .map(|row| {
+        Ok(AccountEntry {
+            id: row.try_get("id")?,
+            email: row.try_get("email")?,
+            administrator: row.try_get("administrator")?,
+            disabled: row.try_get("disabled")?,
+            second_factor: row.try_get("enrolled")?,
+        })
+    })
+    .collect::<Result<_, sqlx::Error>>()?;
     let invitations = sqlx::query(
         "SELECT id, email, administrator, created_at <= now() - interval '7 days' AS expired
          FROM invitations ORDER BY email",
@@ -237,6 +240,41 @@ pub(crate) async fn change_account(
     tracing::warn!(by = %administrator.id(), %account, administrator = body.administrator,
         disabled = body.disabled, "changed an account");
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// For people who lost every second factor. The master password is still needed.
+pub(crate) async fn reset_second_factor(
+    State(state): State<AppState>,
+    administrator: Administrator,
+    Path(account): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    // Own factors are changed in the settings, where the password must be confirmed.
+    if account == administrator.id() {
+        return Err(ApiError::BadRequest);
+    }
+    let mut transaction = state.pool.begin().await?;
+    if !factors::reset(&mut transaction, account).await? {
+        return Err(ApiError::NotFound);
+    }
+    transaction.commit().await?;
+    tracing::warn!(by = %administrator.id(), %account, "reset the second factors");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes all second factors of an account. For people with access to the server
+/// itself. Returns whether the account exists.
+pub async fn reset_second_factor_of(pool: &PgPool, email: &str) -> Result<bool, sqlx::Error> {
+    let mut transaction = pool.begin().await?;
+    let account = sqlx::query_scalar("SELECT id FROM accounts WHERE email = $1")
+        .bind(normalize_email(email))
+        .fetch_optional(&mut *transaction)
+        .await?;
+    let Some(account) = account else {
+        return Ok(false);
+    };
+    factors::reset(&mut transaction, account).await?;
+    transaction.commit().await?;
+    Ok(true)
 }
 
 /// Makes an existing account an enabled administrator. For people with access to the

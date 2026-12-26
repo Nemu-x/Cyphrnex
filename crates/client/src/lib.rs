@@ -6,14 +6,29 @@
 
 mod account;
 mod error;
+mod health;
 mod qr;
 mod vault;
 
-pub use account::{Recovery, Registration, SignIn, Unlock};
+pub use account::{PasswordChange, Recovery, Registration, SignIn, Unlock, renew_recovery_code};
 pub use cyphrnex_protocol as protocol;
-pub use cyphrnex_vault::{ExposeSecret, OtpError, SecretString};
+pub use cyphrnex_vault::{
+    ExposeSecret, OtpError, PassphraseRules, PasswordRules, SecretString, password_strength,
+};
 pub use error::ClientError;
+pub use health::Finding;
 pub use qr::read_qr_code;
 pub use vault::{
-    Draft, DraftField, DraftOtp, FieldSummary, LoadReport, OtpSummary, PreparedSave, Summary, Vault,
+    Draft, DraftField, DraftOtp, FieldSummary, HistoryView, LoadReport, OtpSummary, PreparedSave,
+    Revision, Summary, Vault,
 };
+
+/// Creates a random password.
+pub fn generate_password(rules: &PasswordRules) -> Result<SecretString, ClientError> {
+    Ok(cyphrnex_vault::generate_password(rules)?)
+}
+
+/// Creates a random passphrase.
+pub fn generate_passphrase(rules: &PassphraseRules) -> Result<SecretString, ClientError> {
+    Ok(cyphrnex_vault::generate_passphrase(rules)?)
+}

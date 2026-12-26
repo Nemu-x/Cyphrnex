@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{Bytes, password::KdfParams};
@@ -134,6 +135,8 @@ messages! {
         administrator: bool,
         /// Whether it can no longer sign in.
         disabled: bool,
+        /// Whether signing in needs a second factor.
+        second_factor: bool,
     }
 
     /// An invitation nobody has used yet.
@@ -196,6 +199,143 @@ messages! {
         finalization: Bytes,
     }
 
+    /// Answers [`LoginFinish`] with exactly one of the two.
+    LoginResult {
+        /// The account has no second factor.
+        session: Option<Session>,
+        /// A second factor is needed first.
+        second_factor: Option<SecondFactorChallenge>,
+    }
+
+    /// Which second factors can complete this sign-in.
+    SecondFactorChallenge {
+        /// Identifies this attempt.
+        attempt: Uuid,
+        /// A code from an authenticator app.
+        totp: bool,
+        /// Request options for `navigator.credentials.get`.
+        passkey: Option<Value>,
+    }
+
+    /// Answers [`SecondFactorChallenge`] with exactly one of the two.
+    SecondFactorFinish {
+        /// From [`SecondFactorChallenge`].
+        attempt: Uuid,
+        /// Code from an authenticator app, or a backup code.
+        code: Option<String>,
+        /// The credential from `navigator.credentials.get`.
+        passkey: Option<Value>,
+    }
+
+    /// Rules an administrator sets for the whole server.
+    Policies {
+        /// Whether everyone needs a second factor. Administrators always do.
+        second_factor_required: bool,
+        /// Shortest accepted new master password. Enforced by clients only,
+        /// because the server never sees passwords.
+        min_password_length: u32,
+        /// Longest time without input until clients lock.
+        max_lock_minutes: u32,
+        /// Days until deleted records are erased.
+        trash_days: u32,
+        /// Earlier revisions kept for each record.
+        history_limit: u32,
+    }
+
+    /// The second factors and sessions of an account.
+    AccountSecurity {
+        /// Whether an authenticator app is set up.
+        totp: bool,
+        /// Registered passkeys.
+        passkeys: Vec<PasskeyEntry>,
+        /// Unused backup codes.
+        backup_codes: u32,
+        /// Active sessions.
+        sessions: Vec<SessionEntry>,
+    }
+
+    /// A registered passkey.
+    PasskeyEntry {
+        /// The passkey.
+        id: Uuid,
+        /// Name chosen by the person.
+        name: String,
+        /// Unix time.
+        created_at: i64,
+        /// Unix time.
+        last_used_at: Option<i64>,
+    }
+
+    /// An active session.
+    SessionEntry {
+        /// The session. Not its token.
+        id: Uuid,
+        /// Rough description of the browser.
+        client: String,
+        /// Unix time.
+        created_at: i64,
+        /// Unix time.
+        last_used_at: i64,
+        /// Whether this request belongs to it.
+        current: bool,
+    }
+
+    /// A new secret for an authenticator app. Nothing changes until it is confirmed.
+    TotpEnrolment {
+        /// Identifies this attempt.
+        attempt: Uuid,
+        /// Base32 secret.
+        secret: String,
+        /// Content of the QR code.
+        uri: String,
+    }
+
+    /// Proves that the authenticator app works.
+    TotpConfirm {
+        /// From [`TotpEnrolment`].
+        attempt: Uuid,
+        /// Current code.
+        code: String,
+    }
+
+    /// Creation options for a passkey.
+    PasskeyEnrolment {
+        /// Identifies this attempt.
+        attempt: Uuid,
+        /// Options for `navigator.credentials.create`.
+        options: Value,
+    }
+
+    /// Registers a passkey.
+    PasskeyConfirm {
+        /// From [`PasskeyEnrolment`].
+        attempt: Uuid,
+        /// Name chosen by the person.
+        name: String,
+        /// The credential from `navigator.credentials.create`.
+        credential: Value,
+    }
+
+    /// New backup codes. Empty if the earlier ones stay valid.
+    BackupCodes {
+        /// Each works once. The server cannot show them again.
+        codes: Vec<String>,
+    }
+
+    /// Asks to replace the master password. Needs a recent confirmation.
+    PasswordChangeStart {
+        /// OPAQUE registration request.
+        request: Bytes,
+    }
+
+    /// Replaces the master password.
+    PasswordChangeFinish {
+        /// From [`RegistrationChallenge`].
+        attempt: Uuid,
+        /// New master password credential.
+        password: PasswordCredential,
+    }
+
     /// Everything a client needs to unlock after signing in.
     Session {
         /// Whether the account manages the server.
@@ -208,6 +348,10 @@ messages! {
         wrapped_account_key: Bytes,
         /// Account keys.
         keys: AccountKeys,
+        /// Rules of the server.
+        policies: Policies,
+        /// The person must set up a second factor before anything else works.
+        enrolment_required: bool,
         /// Only for clients that cannot use cookies, such as browser extensions.
         token: Option<String>,
     }
@@ -268,6 +412,16 @@ messages! {
         author: Uuid,
         /// Encrypted and signed content.
         data: Bytes,
+        /// Unix time of this revision, as claimed by the server.
+        updated_at: i64,
+        /// Unix time of the deletion, if the record is in the trash.
+        deleted_at: Option<i64>,
+    }
+
+    /// Earlier revisions of a record, newest first.
+    History {
+        /// Encrypted like the current one.
+        revisions: Vec<Record>,
     }
 
     /// All encrypted data the account may read.

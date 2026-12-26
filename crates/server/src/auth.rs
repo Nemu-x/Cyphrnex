@@ -9,14 +9,14 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use cyphrnex_protocol::{
-    AccountKeys, Bytes, LoginChallenge, LoginFinish, LoginStart, PasswordCredential,
+    AccountKeys, Bytes, LoginChallenge, LoginFinish, LoginResult, LoginStart, PasswordCredential,
     RecoverAccount, RecoverChallenge, RecoverFinish, RecoverLookup, RecoverStart,
-    RecoveryCredential, RegisterFinish, RegisterStart, RegistrationChallenge, Session,
-    normalize_email,
+    RecoveryCredential, RegisterFinish, RegisterStart, RegistrationChallenge, SecondFactorFinish,
+    Session, normalize_email,
     password::{KdfParams, ServerSignIn, registration_record},
 };
 use sha2::{Digest, Sha256};
-use sqlx::{Row, postgres::PgRow};
+use sqlx::{PgConnection, Row, postgres::PgRow};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
@@ -24,7 +24,9 @@ use crate::{
     AppState,
     admin::{self, Admission},
     error::ApiError,
+    factors::{self, PendingFactor},
     limits::{Attempts, Limiter},
+    policies,
     session::{self, CurrentAccount},
     vault::unsigned,
 };
@@ -41,8 +43,9 @@ const WRAPPED_KEY_LEN: usize = 73;
 pub(crate) struct AuthState {
     /// Long enough to write down a recovery code.
     registrations: Attempts<PendingRegistration>,
-    recoveries: Attempts<Uuid>,
-    logins: Attempts<PendingLogin>,
+    recoveries: Attempts<Credentials>,
+    pub(crate) logins: Attempts<PendingLogin>,
+    second_factors: Attempts<PendingFactor>,
     limiter: Limiter,
 }
 
@@ -52,10 +55,31 @@ struct PendingRegistration {
     admission: Admission,
 }
 
-struct PendingLogin {
+/// An account and the state of its credentials when an attempt started.
+#[derive(Clone, Copy)]
+pub(crate) struct Credentials {
+    pub(crate) account: Uuid,
+    pub(crate) version: i64,
+}
+
+pub(crate) struct PendingLogin {
     exchange: ServerSignIn,
-    account: Option<Uuid>,
+    credentials: Option<Credentials>,
     limit_keys: [String; 2],
+}
+
+impl PendingLogin {
+    /// Returns whose master password was proven.
+    pub(crate) fn finish(
+        self,
+        finalization: &Bytes,
+        auth: &AuthState,
+    ) -> Result<Credentials, ApiError> {
+        self.exchange.finish(finalization.as_ref())?;
+        let credentials = self.credentials.ok_or(ApiError::InvalidCredentials)?;
+        auth.succeeded(&self.limit_keys);
+        Ok(credentials)
+    }
 }
 
 impl Default for AuthState {
@@ -64,6 +88,7 @@ impl Default for AuthState {
             registrations: Attempts::new(Duration::from_secs(30 * 60)),
             recoveries: Attempts::new(Duration::from_secs(30 * 60)),
             logins: Attempts::new(Duration::from_secs(2 * 60)),
+            second_factors: Attempts::new(Duration::from_secs(5 * 60)),
             limiter: Limiter::new(WINDOW),
         }
     }
@@ -72,7 +97,7 @@ impl Default for AuthState {
 impl AuthState {
     /// The server only learns of failed sign-ins if the client reports them, so
     /// every start counts and success resets the counters.
-    fn limit(
+    pub(crate) fn limit(
         &self,
         action: &str,
         subject: &str,
@@ -92,7 +117,7 @@ impl AuthState {
         }
     }
 
-    fn succeeded(&self, keys: &[String; 2]) {
+    pub(crate) fn succeeded(&self, keys: &[String; 2]) {
         for key in keys {
             self.limiter.reset(key);
         }
@@ -112,13 +137,13 @@ fn check_wrapped(keys: &[&Bytes]) -> Result<(), ApiError> {
     valid.then_some(()).ok_or(ApiError::BadRequest)
 }
 
-struct CheckedPassword {
-    record: Vec<u8>,
-    kdf: KdfParams,
-    wrapped_key: Vec<u8>,
+pub(crate) struct CheckedPassword {
+    pub(crate) record: Vec<u8>,
+    pub(crate) kdf: KdfParams,
+    pub(crate) wrapped_key: Vec<u8>,
 }
 
-fn check_password(credential: PasswordCredential) -> Result<CheckedPassword, ApiError> {
+pub(crate) fn check_password(credential: PasswordCredential) -> Result<CheckedPassword, ApiError> {
     check_wrapped(&[&credential.wrapped_account_key])?;
     if !credential.kdf.is_acceptable() {
         return Err(ApiError::BadRequest);
@@ -130,7 +155,7 @@ fn check_password(credential: PasswordCredential) -> Result<CheckedPassword, Api
     })
 }
 
-fn check_recovery(credential: &RecoveryCredential) -> Result<(), ApiError> {
+pub(crate) fn check_recovery(credential: &RecoveryCredential) -> Result<(), ApiError> {
     check_wrapped(&[&credential.wrapped_account_key])?;
     if credential.verifier.0.len() == 32 {
         Ok(())
@@ -264,37 +289,55 @@ pub(crate) async fn login_start(
     Json(body): Json<LoginStart>,
 ) -> Result<Json<LoginChallenge>, ApiError> {
     let email = normalize_email(&body.email).ok_or(ApiError::BadRequest)?;
-    let limit_keys = state.auth.limit("login", &email, &headers)?;
+    challenge(&state, &email, &body.request, &headers)
+        .await
+        .map(Json)
+}
+
+/// Asks for proof of the master password.
+pub(crate) async fn challenge(
+    state: &AppState,
+    email: &str,
+    request: &Bytes,
+    headers: &HeaderMap,
+) -> Result<LoginChallenge, ApiError> {
+    let limit_keys = state.auth.limit("login", email, headers)?;
     let row = sqlx::query(
-        "SELECT id, password_record, kdf_memory_kib, kdf_passes, kdf_lanes
+        "SELECT id, credentials_version, password_record, kdf_memory_kib, kdf_passes, kdf_lanes
          FROM accounts WHERE email = $1",
     )
-    .bind(&email)
+    .bind(email)
     .fetch_optional(&state.pool)
     .await?;
-    let (account, record, kdf) = match &row {
+    let (credentials, record, kdf) = match &row {
         Some(row) => (
-            Some(row.try_get("id")?),
+            Some(Credentials {
+                account: row.try_get("id")?,
+                version: row.try_get("credentials_version")?,
+            }),
             Some(row.try_get::<Vec<u8>, _>("password_record")?),
             kdf_from(row)?,
         ),
         None => (None, None, KdfParams::MINIMUM),
     };
-    let id = account.unwrap_or_else(|| state.secret.invented_account(&email));
+    let id = credentials.map_or_else(
+        || state.secret.invented_account(email),
+        |credentials| credentials.account,
+    );
     let (exchange, response) =
         state
             .secret
             .password
-            .sign_in(body.request.as_ref(), id.as_bytes(), record.as_deref())?;
-    Ok(Json(LoginChallenge {
+            .sign_in(request.as_ref(), id.as_bytes(), record.as_deref())?;
+    Ok(LoginChallenge {
         attempt: state.auth.logins.insert(PendingLogin {
             exchange,
-            account,
+            credentials,
             limit_keys,
         }),
         response: response.into(),
         kdf,
-    }))
+    })
 }
 
 pub(crate) async fn login_finish(
@@ -307,24 +350,94 @@ pub(crate) async fn login_finish(
         .logins
         .take(body.attempt)
         .ok_or(ApiError::AttemptExpired)?;
-    login.exchange.finish(body.finalization.as_ref())?;
-    let account = login.account.ok_or(ApiError::InvalidCredentials)?;
-    state.auth.succeeded(&login.limit_keys);
+    let credentials = login.finish(&body.finalization, &state.auth)?;
 
+    let mut transaction = state.pool.begin().await?;
+    // Checked before the second factor, so that nobody is asked for it in vain.
+    check_credentials(&mut transaction, credentials).await?;
+    if let Some((pending, mut challenge)) =
+        PendingFactor::required(&state, &mut transaction, credentials).await?
+    {
+        challenge.attempt = state.auth.second_factors.insert(pending);
+        let result = LoginResult {
+            session: None,
+            second_factor: Some(challenge),
+        };
+        return Ok(Json(result).into_response());
+    }
+    let response = open_session(&mut transaction, credentials.account, &headers).await?;
+    transaction.commit().await?;
+    Ok(response)
+}
+
+pub(crate) async fn second_factor(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<SecondFactorFinish>,
+) -> Result<Response, ApiError> {
+    let mut pending = state
+        .auth
+        .second_factors
+        .take(body.attempt)
+        .ok_or(ApiError::AttemptExpired)?;
+    let credentials = pending.credentials;
+    let subject = credentials.account.to_string();
+    let limit_keys = state.auth.limit("second-factor", &subject, &headers)?;
+
+    let mut transaction = state.pool.begin().await?;
+    check_credentials(&mut transaction, credentials).await?;
+    if !factors::verify(&state, &mut transaction, &mut pending, &body).await? {
+        tracing::warn!(account = %credentials.account, "wrong second factor");
+        if pending.may_try_again() {
+            state.auth.second_factors.put_back(body.attempt, pending);
+        }
+        return Err(ApiError::WrongCode);
+    }
+    let response = open_session(&mut transaction, credentials.account, &headers).await?;
+    transaction.commit().await?;
+    state.auth.succeeded(&limit_keys);
+    Ok(response)
+}
+
+/// Fails if the credentials changed since the attempt started. Holds changes back
+/// until the transaction ends, so that they also end the session it creates.
+async fn check_credentials(
+    connection: &mut PgConnection,
+    credentials: Credentials,
+) -> Result<(), ApiError> {
+    let disabled: bool = sqlx::query_scalar(
+        "SELECT disabled FROM accounts WHERE id = $1 AND credentials_version = $2 FOR SHARE",
+    )
+    .bind(credentials.account)
+    .bind(credentials.version)
+    .fetch_optional(connection)
+    .await?
+    .ok_or(ApiError::AttemptExpired)?;
+    if disabled {
+        Err(ApiError::AccountDisabled)
+    } else {
+        Ok(())
+    }
+}
+
+async fn open_session(
+    connection: &mut PgConnection,
+    account: Uuid,
+    headers: &HeaderMap,
+) -> Result<Response, ApiError> {
     let row = sqlx::query(
         "SELECT email, password_wrapped_key, key_version, sealing_public_key, wrapped_sealing_key,
-            signing_public_key, wrapped_signing_key, administrator, disabled
-         FROM accounts WHERE id = $1",
+            signing_public_key, wrapped_signing_key, administrator,
+            required AND NOT enrolled AS enrolment_required
+         FROM accounts JOIN second_factors ON account_id = id WHERE id = $1",
     )
     .bind(account)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *connection)
     .await?;
-    if row.try_get("disabled")? {
-        return Err(ApiError::AccountDisabled);
-    }
-    let token = session::create(&state.pool, account).await?;
-    let wants_token = session::wants_token(&headers);
-    let body = Json(Session {
+    let policies = policies::load(&mut *connection).await?;
+    let token = session::create(connection, account, headers).await?;
+    let wants_token = session::wants_token(headers);
+    let session = Session {
         administrator: row.try_get("administrator")?,
         account,
         email: row.try_get("email")?,
@@ -336,7 +449,13 @@ pub(crate) async fn login_finish(
             signing_public_key: Bytes(row.try_get("signing_public_key")?),
             wrapped_signing_key: Bytes(row.try_get("wrapped_signing_key")?),
         },
+        policies,
+        enrolment_required: row.try_get("enrolment_required")?,
         token: wants_token.then(|| token.clone()),
+    };
+    let body = Json(LoginResult {
+        session: Some(session),
+        second_factor: None,
     });
     tracing::info!(%account, "signed in");
     if wants_token {
@@ -379,14 +498,19 @@ pub(crate) async fn recover_start(
         .auth
         .limit("recover", &account.to_string(), &headers)?;
     let row = sqlx::query(
-        "SELECT recovery_verifier, recovery_wrapped_key, key_version FROM accounts WHERE id = $1",
+        "SELECT recovery_verifier, recovery_wrapped_key, key_version, credentials_version
+         FROM accounts WHERE id = $1",
     )
     .bind(account)
     .fetch_optional(&state.pool)
     .await?
     .ok_or(ApiError::InvalidCredentials)?;
     let verifier: Vec<u8> = row.try_get("recovery_verifier")?;
-    if !bool::from(Sha256::digest(&body.proof.0).ct_eq(&verifier)) {
+    if !bool::from(
+        Sha256::digest(&body.proof.0)
+            .as_slice()
+            .ct_eq(verifier.as_slice()),
+    ) {
         return Err(ApiError::InvalidCredentials);
     }
     state.auth.succeeded(&keys);
@@ -396,7 +520,10 @@ pub(crate) async fn recover_start(
         .register(body.request.as_ref(), account.as_bytes())?;
     Ok(Json(RecoverChallenge {
         registration: RegistrationChallenge {
-            attempt: state.auth.recoveries.insert(account),
+            attempt: state.auth.recoveries.insert(Credentials {
+                account,
+                version: row.try_get("credentials_version")?,
+            }),
             account,
             response: response.into(),
         },
@@ -409,7 +536,7 @@ pub(crate) async fn recover_finish(
     State(state): State<AppState>,
     Json(body): Json<RecoverFinish>,
 ) -> Result<StatusCode, ApiError> {
-    let account = state
+    let Credentials { account, version } = state
         .auth
         .recoveries
         .take(body.attempt)
@@ -417,11 +544,12 @@ pub(crate) async fn recover_finish(
     let password = check_password(body.password)?;
     check_recovery(&body.recovery)?;
     let mut transaction = state.pool.begin().await?;
-    sqlx::query(
+    // The second factor stays: a recovery code must not become a way around it.
+    let changed = sqlx::query(
         "UPDATE accounts SET password_record = $2, kdf_memory_kib = $3, kdf_passes = $4,
             kdf_lanes = $5, password_wrapped_key = $6, recovery_verifier = $7,
-            recovery_wrapped_key = $8
-         WHERE id = $1",
+            recovery_wrapped_key = $8, credentials_version = credentials_version + 1
+         WHERE id = $1 AND credentials_version = $9",
     )
     .bind(account)
     .bind(password.record)
@@ -431,8 +559,12 @@ pub(crate) async fn recover_finish(
     .bind(password.wrapped_key)
     .bind(body.recovery.verifier.0)
     .bind(body.recovery.wrapped_account_key.0)
+    .bind(version)
     .execute(&mut *transaction)
     .await?;
+    if changed.rows_affected() == 0 {
+        return Err(ApiError::AttemptExpired);
+    }
     sqlx::query("DELETE FROM sessions WHERE account_id = $1")
         .bind(account)
         .execute(&mut *transaction)

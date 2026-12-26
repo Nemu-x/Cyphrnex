@@ -13,6 +13,7 @@ data-encoding.workspace = true
 opaque-ke.workspace = true
 rand_opaque.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 sha2_opaque.workspace = true
 thiserror.workspace = true
 uuid.workspace = true

@@ -12,9 +12,13 @@ use sqlx::PgPool;
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 
 use crate::{
-    Config, MIGRATOR, admin,
+    Config, MIGRATOR,
+    account::{self, AccountState},
+    admin,
     auth::{self, AuthState},
     error::ApiError,
+    factors::{self, FactorState},
+    policies,
     secret::InstallationSecret,
     session, vault,
 };
@@ -79,6 +83,8 @@ pub struct AppState {
     pub(crate) origin: Arc<str>,
     pub(crate) setup_code: Option<Arc<str>>,
     pub(crate) auth: Arc<AuthState>,
+    pub(crate) account: Arc<AccountState>,
+    pub(crate) factors: Arc<FactorState>,
 }
 
 impl AppState {
@@ -92,6 +98,8 @@ impl AppState {
             origin: config.origin.as_str().into(),
             setup_code: config.setup_code.as_deref().map(Into::into),
             auth: Arc::default(),
+            account: Arc::default(),
+            factors: Arc::new(FactorState::new(&config.origin)),
         })
     }
 }
@@ -103,6 +111,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/auth/register/finish", post(auth::register_finish))
         .route("/api/auth/login/start", post(auth::login_start))
         .route("/api/auth/login/finish", post(auth::login_finish))
+        .route("/api/auth/login/second-factor", post(auth::second_factor))
         .route("/api/auth/logout", post(auth::logout))
         .route("/api/auth/recover/lookup", post(auth::recover_lookup))
         .route("/api/auth/recover/start", post(auth::recover_start))
@@ -112,10 +121,53 @@ pub fn router(state: AppState) -> Router {
         .route("/api/admin/invitations", post(admin::invite))
         .route("/api/admin/invitations/{id}", delete(admin::withdraw))
         .route("/api/admin/accounts/{id}", put(admin::change_account))
+        .route(
+            "/api/admin/accounts/{id}/second-factor",
+            delete(admin::reset_second_factor),
+        )
+        .route(
+            "/api/admin/policies",
+            get(policies::read).put(policies::change),
+        )
+        .route("/api/account/security", get(account::security))
+        .route("/api/account/confirm/start", post(account::confirm_start))
+        .route("/api/account/confirm/finish", post(account::confirm_finish))
+        .route("/api/account/password/start", post(account::password_start))
+        .route(
+            "/api/account/password/finish",
+            post(account::password_finish),
+        )
+        .route("/api/account/recovery", put(account::renew_recovery))
+        .route("/api/account/sessions", delete(account::end_other_sessions))
+        .route("/api/account/sessions/{id}", delete(account::end_session))
+        .route("/api/account/totp/start", post(factors::start_totp))
+        .route("/api/account/totp/finish", post(factors::finish_totp))
+        .route("/api/account/totp", delete(factors::remove_totp))
+        .route("/api/account/passkeys/start", post(factors::start_passkey))
+        .route(
+            "/api/account/passkeys/finish",
+            post(factors::finish_passkey),
+        )
+        .route(
+            "/api/account/passkeys/{id}",
+            delete(factors::remove_passkey),
+        )
+        .route(
+            "/api/account/backup-codes",
+            post(factors::renew_backup_codes),
+        )
         .route("/api/vault", get(vault::read))
         .route(
             "/api/collections/{collection}/records/{record}",
             put(vault::save).delete(vault::delete),
+        )
+        .route(
+            "/api/collections/{collection}/records/{record}/history",
+            get(vault::history),
+        )
+        .route(
+            "/api/collections/{collection}/records/{record}/trash",
+            post(vault::restore).delete(vault::erase),
         )
         .layer(middleware::from_fn_with_state(
             state.clone(),

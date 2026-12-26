@@ -12,6 +12,10 @@ pub(crate) enum ApiError {
     /// Wrong password or recovery code, or an unknown account: never which one.
     InvalidCredentials,
     AttemptExpired,
+    /// Wrong code or passkey.
+    WrongCode,
+    /// The server has no domain name.
+    PasskeysUnavailable,
     Unauthenticated,
     RegistrationClosed,
     ForeignOrigin,
@@ -20,6 +24,10 @@ pub(crate) enum ApiError {
     EmailTaken,
     /// Only revealed to someone who knows the password.
     AccountDisabled,
+    /// The master password must be confirmed again first.
+    ConfirmationRequired,
+    /// The account must have a second factor.
+    SecondFactorRequired,
     /// Nobody could manage the server any more.
     LastAdministrator,
     Conflict,
@@ -32,6 +40,8 @@ impl ApiError {
         match self {
             Self::BadRequest => (StatusCode::BAD_REQUEST, "badRequest"),
             Self::InvalidCredentials => (StatusCode::FORBIDDEN, "invalidCredentials"),
+            Self::PasskeysUnavailable => (StatusCode::CONFLICT, "passkeysUnavailable"),
+            Self::WrongCode => (StatusCode::FORBIDDEN, "wrongCode"),
             Self::AttemptExpired => (StatusCode::GONE, "attemptExpired"),
             Self::Unauthenticated => (StatusCode::UNAUTHORIZED, "unauthenticated"),
             Self::RegistrationClosed => (StatusCode::FORBIDDEN, "registrationClosed"),
@@ -39,6 +49,8 @@ impl ApiError {
             Self::NotFound => (StatusCode::NOT_FOUND, "notFound"),
             Self::EmailTaken => (StatusCode::CONFLICT, "emailTaken"),
             Self::AccountDisabled => (StatusCode::FORBIDDEN, "accountDisabled"),
+            Self::ConfirmationRequired => (StatusCode::FORBIDDEN, "confirmationRequired"),
+            Self::SecondFactorRequired => (StatusCode::FORBIDDEN, "secondFactorRequired"),
             Self::LastAdministrator => (StatusCode::CONFLICT, "lastAdministrator"),
             Self::Conflict => (StatusCode::CONFLICT, "conflict"),
             Self::TooManyAttempts => (StatusCode::TOO_MANY_REQUESTS, "tooManyAttempts"),

@@ -59,6 +59,13 @@ impl<T> Attempts<T> {
         id
     }
 
+    /// Allows another try of an exchange that was taken.
+    pub(crate) fn put_back(&self, id: Uuid, value: T) {
+        let mut map = lock(&self.map);
+        make_room(&mut map, |(started, _)| *started, self.lifetime);
+        map.insert(id, (Instant::now(), value));
+    }
+
     pub(crate) fn take(&self, id: Uuid) -> Option<T> {
         let (started, value) = lock(&self.map).remove(&id)?;
         (started.elapsed() < self.lifetime).then_some(value)
