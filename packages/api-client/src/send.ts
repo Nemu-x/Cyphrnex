@@ -12,11 +12,14 @@ export type Send = (method: string, path: string, body?: string) => Promise<stri
 
 export function createSender({ server = '', useToken = false }: Options) {
   let token: string | undefined;
+  let account: string | undefined;
   const send: Send = async (method, path, body) => {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (useToken) headers['x-cyphrnex-client'] = 'extension';
     if (token) headers['authorization'] = `Bearer ${token}`;
+    // Another tab may have signed in to another account with the same cookie.
+    if (account) headers['x-cyphrnex-account'] = account;
     let response: Response;
     let text: string;
     try {
@@ -33,6 +36,8 @@ export function createSender({ server = '', useToken = false }: Options) {
     } catch {
       throw new CodedError('network');
     }
+    // The server replaces the token whenever the session gains rights.
+    if (useToken) token = response.headers.get('x-cyphrnex-token') ?? token;
     if (!response.ok) throw new CodedError(serverError(response.status, text));
     return text;
   };
@@ -40,6 +45,9 @@ export function createSender({ server = '', useToken = false }: Options) {
     send,
     setToken: (value: string | undefined) => {
       token = value;
+    },
+    setAccount: (value: string) => {
+      account = value;
     },
   };
 }

@@ -36,6 +36,9 @@ const MAX_PER_CLIENT: u32 = 10;
 /// Attempts within [`WINDOW`] for one account from anywhere. Higher, because this
 /// limit lets strangers lock someone out for a while.
 const MAX_PER_ACCOUNT: u32 = 50;
+/// Wrong second factors within [`WINDOW`] for one account from anywhere. Only someone
+/// who knows the password can cause them.
+const MAX_SECOND_FACTORS: u32 = 10;
 const WINDOW: Duration = Duration::from_secs(15 * 60);
 /// An encrypted key: format, nonce, key and tag.
 const WRAPPED_KEY_LEN: usize = 73;
@@ -47,6 +50,8 @@ pub(crate) struct AuthState {
     pub(crate) logins: Attempts<PendingLogin>,
     second_factors: Attempts<PendingFactor>,
     limiter: Limiter,
+    /// Separate, so that strangers can never fill it.
+    second_factor_limiter: Limiter,
 }
 
 struct PendingRegistration {
@@ -90,6 +95,7 @@ impl Default for AuthState {
             logins: Attempts::new(Duration::from_secs(2 * 60)),
             second_factors: Attempts::new(Duration::from_secs(5 * 60)),
             limiter: Limiter::new(WINDOW),
+            second_factor_limiter: Limiter::new(WINDOW),
         }
     }
 }
@@ -382,7 +388,11 @@ pub(crate) async fn second_factor(
         .ok_or(ApiError::AttemptExpired)?;
     let credentials = pending.credentials;
     let subject = credentials.account.to_string();
-    let limit_keys = state.auth.limit("second-factor", &subject, &headers)?;
+    let limiter = &state.auth.second_factor_limiter;
+    if !limiter.allow(&subject, MAX_SECOND_FACTORS) {
+        tracing::warn!(account = %credentials.account, "too many second factors");
+        return Err(ApiError::TooManyAttempts);
+    }
 
     let mut transaction = state.pool.begin().await?;
     check_credentials(&mut transaction, credentials).await?;
@@ -395,7 +405,8 @@ pub(crate) async fn second_factor(
     }
     let response = open_session(&mut transaction, credentials.account, &headers).await?;
     transaction.commit().await?;
-    state.auth.succeeded(&limit_keys);
+    // Not reset: the owner signing in must not give an attacker more attempts.
+    limiter.forgive(&subject);
     Ok(response)
 }
 

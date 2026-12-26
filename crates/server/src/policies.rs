@@ -4,7 +4,11 @@ use axum::{Json, extract::State, http::StatusCode};
 use cyphrnex_protocol::Policies;
 use sqlx::{PgConnection, Row};
 
-use crate::{AppState, access::Administrator, error::ApiError};
+use crate::{
+    AppState,
+    access::{Administrator, ConfirmedAdministrator},
+    error::ApiError,
+};
 
 fn unsigned(value: i32) -> Result<u32, ApiError> {
     u32::try_from(value).map_err(|_| ApiError::Internal)
@@ -33,7 +37,7 @@ pub(crate) async fn read(
 
 pub(crate) async fn change(
     State(state): State<AppState>,
-    administrator: Administrator,
+    administrator: ConfirmedAdministrator,
     Json(body): Json<Policies>,
 ) -> Result<StatusCode, ApiError> {
     // The same limits as in the schema, which would report them as an internal error.

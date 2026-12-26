@@ -227,6 +227,12 @@ pub struct Vault(CoreVault);
 
 #[wasm_bindgen]
 impl Vault {
+    /// Identifier of the account.
+    #[wasm_bindgen(getter)]
+    pub fn account(&self) -> String {
+        self.0.account().to_string()
+    }
+
     /// Email address of the account.
     #[wasm_bindgen(getter)]
     pub fn email(&self) -> String {

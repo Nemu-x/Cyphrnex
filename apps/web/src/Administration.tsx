@@ -1,6 +1,7 @@
 import {
   errorCode,
   type AccountEntry,
+  type AccountSecurity,
   type Administration as Server,
   type ErrorCode,
 } from '@cyphrnex/api-client';
@@ -9,19 +10,22 @@ import { useCopy } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Backups } from './Backups.tsx';
 import { Rules } from './Rules.tsx';
+import { useConfirmed } from './useConfirmed.tsx';
 
 interface Props {
   server: Server;
+  security: AccountSecurity;
   /** Address of the person who is signed in. */
   email: string;
 }
 
 type People = Awaited<ReturnType<Server['people']>>;
 
-export function Administration({ server, email }: Props) {
+export function Administration({ server, security, email }: Props) {
   const { t } = useTranslation();
   const [people, setPeople] = useState<People | null>(null);
   const [error, setError] = useState<ErrorCode | null>(null);
+  const confirmed = useConfirmed(security);
 
   const load = useCallback(
     () =>
@@ -35,14 +39,14 @@ export function Administration({ server, email }: Props) {
   }, [load]);
 
   async function run(action: () => Promise<void>) {
-    setError(null);
-    try {
-      await action();
-    } catch (cause) {
-      setError(errorCode(cause));
-    }
-    // Also after a failure: the list may be out of date.
-    await load();
+    await confirmed.run(async () => {
+      try {
+        await action();
+      } finally {
+        // Also after a failure: the list may be out of date.
+        await load();
+      }
+    });
   }
 
   function changes({ id, administrator, disabled, secondFactor }: AccountEntry) {
@@ -75,7 +79,8 @@ export function Administration({ server, email }: Props) {
       <p className="error" role="alert">
         {error && t(`error.${error}`)}
       </p>
-      <Invite server={server} onChanged={load} />
+      {confirmed.status}
+      <Invite server={server} security={security} onChanged={load} />
       <h2>{t('admin.accounts')}</h2>
       <ul>
         {people?.accounts.map((account) => (
@@ -132,7 +137,7 @@ export function Administration({ server, email }: Props) {
         </>
       )}
       <Backups server={server} />
-      <Rules server={server} />
+      <Rules server={server} security={security} />
     </main>
   );
 }
@@ -146,66 +151,67 @@ function Person({ email, details }: { email: string; details: (string | false)[]
   );
 }
 
-function Invite({ server, onChanged }: { server: Server; onChanged: () => Promise<void> }) {
+function Invite({
+  server,
+  security,
+  onChanged,
+}: Pick<Props, 'server' | 'security'> & { onChanged: () => Promise<void> }) {
   const { t } = useTranslation();
   const id = useId();
   const { message, copy } = useCopy();
   const [email, setEmail] = useState('');
   const [administrator, setAdministrator] = useState(false);
   const [invited, setInvited] = useState<{ email: string; code: string } | null>(null);
-  const [error, setError] = useState<ErrorCode | null>(null);
+  const { run, busy, status } = useConfirmed(security);
 
   async function submit() {
-    setError(null);
     setInvited(null);
-    try {
+    await run(async () => {
       setInvited({ email, code: await server.invite(email, administrator) });
       setEmail('');
       setAdministrator(false);
-    } catch (cause) {
-      setError(errorCode(cause));
-    }
-    await onChanged();
+      await onChanged();
+    });
   }
 
   return (
-    <form
-      className="form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit();
-      }}
-    >
+    <>
       <h2>{t('admin.invite')}</h2>
-      <div className="form-field">
-        <label htmlFor={id}>{t('field.email')}</label>
-        <input
-          id={id}
-          type="email"
-          autoComplete="off"
-          required
-          value={email}
-          onChange={(event) => {
-            setEmail(event.target.value);
-          }}
-        />
-      </div>
-      <label className="choice">
-        <input
-          type="checkbox"
-          checked={administrator}
-          onChange={(event) => {
-            setAdministrator(event.target.checked);
-          }}
-        />
-        {t('admin.asAdministrator')}
-      </label>
-      <p className="error" role="alert">
-        {error && t(`error.${error}`)}
-      </p>
-      <button type="submit" className="primary">
-        {t('admin.inviteSubmit')}
-      </button>
+      <form
+        className="form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <div className="form-field">
+          <label htmlFor={id}>{t('field.email')}</label>
+          <input
+            id={id}
+            type="email"
+            autoComplete="off"
+            required
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value);
+            }}
+          />
+        </div>
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={administrator}
+            onChange={(event) => {
+              setAdministrator(event.target.checked);
+            }}
+          />
+          {t('admin.asAdministrator')}
+        </label>
+        <button type="submit" className="primary" disabled={busy}>
+          {t('admin.inviteSubmit')}
+        </button>
+      </form>
+      {status}
       {invited && (
         <div role="status">
           <p>{t('admin.invited', { email: invited.email, address: location.origin })}</p>
@@ -222,6 +228,6 @@ function Invite({ server, onChanged }: { server: Server; onChanged: () => Promis
       <p className="message" role="status">
         {message}
       </p>
-    </form>
+    </>
   );
 }

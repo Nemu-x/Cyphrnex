@@ -17,7 +17,12 @@ use sqlx::{PgConnection, PgPool, Row};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
-use crate::{AppState, access::Administrator, error::ApiError, factors, policies};
+use crate::{
+    AppState,
+    access::{Administrator, ConfirmedAdministrator},
+    error::ApiError,
+    factors, policies,
+};
 
 /// Why someone may create an account.
 #[derive(Clone, Copy)]
@@ -163,7 +168,7 @@ pub(crate) async fn people(
 /// Inviting the same address again replaces the earlier code.
 pub(crate) async fn invite(
     State(state): State<AppState>,
-    administrator: Administrator,
+    administrator: ConfirmedAdministrator,
     Json(body): Json<Invite>,
 ) -> Result<Json<Invitation>, ApiError> {
     let email = normalize_email(&body.email).ok_or(ApiError::BadRequest)?;
@@ -210,7 +215,7 @@ pub(crate) async fn withdraw(
 
 pub(crate) async fn change_account(
     State(state): State<AppState>,
-    administrator: Administrator,
+    administrator: ConfirmedAdministrator,
     Path(account): Path<Uuid>,
     Json(body): Json<ChangeAccount>,
 ) -> Result<StatusCode, ApiError> {
@@ -249,7 +254,7 @@ pub(crate) async fn change_account(
 /// For people who lost every second factor. The master password is still needed.
 pub(crate) async fn reset_second_factor(
     State(state): State<AppState>,
-    administrator: Administrator,
+    administrator: ConfirmedAdministrator,
     Path(account): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
     // Own factors are changed in the settings, where the password must be confirmed.

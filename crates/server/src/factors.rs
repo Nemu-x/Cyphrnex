@@ -28,7 +28,11 @@ use webauthn_rs::prelude::{
 use zeroize::Zeroizing;
 
 use crate::{
-    AppState, auth::Credentials, error::ApiError, limits::Attempts, session::ConfirmedAccount,
+    AppState,
+    auth::Credentials,
+    error::ApiError,
+    limits::Attempts,
+    session::{ConfirmedAccount, NewToken},
 };
 
 const TOTP_SECRET_LEN: usize = 20;
@@ -299,7 +303,7 @@ pub(crate) async fn finish_totp(
     State(state): State<AppState>,
     account: ConfirmedAccount,
     Json(body): Json<TotpConfirm>,
-) -> Result<Json<BackupCodes>, ApiError> {
+) -> Result<(NewToken, Json<BackupCodes>), ApiError> {
     let (owner, secret) = state
         .factors
         .totp_enrolments
@@ -323,25 +327,25 @@ pub(crate) async fn finish_totp(
         .bind(step)
         .execute(&mut *transaction)
         .await?;
-    let codes = factors_changed(&mut transaction, &account).await?;
+    let (token, codes) = factors_changed(&mut transaction, &account).await?;
     transaction.commit().await?;
     tracing::warn!(account = %account.id, "set up an authenticator app");
-    Ok(Json(BackupCodes { codes }))
+    Ok((token, Json(BackupCodes { codes })))
 }
 
 pub(crate) async fn remove_totp(
     State(state): State<AppState>,
     account: ConfirmedAccount,
-) -> Result<StatusCode, ApiError> {
+) -> Result<(NewToken, StatusCode), ApiError> {
     let mut transaction = state.pool.begin().await?;
     sqlx::query("UPDATE accounts SET totp_secret = NULL WHERE id = $1")
         .bind(account.id)
         .execute(&mut *transaction)
         .await?;
-    factors_changed(&mut transaction, &account).await?;
+    let (token, _) = factors_changed(&mut transaction, &account).await?;
     transaction.commit().await?;
     tracing::warn!(account = %account.id, "removed the authenticator app");
-    Ok(StatusCode::NO_CONTENT)
+    Ok((token, StatusCode::NO_CONTENT))
 }
 
 pub(crate) async fn start_passkey(
@@ -380,7 +384,7 @@ pub(crate) async fn finish_passkey(
     State(state): State<AppState>,
     account: ConfirmedAccount,
     Json(body): Json<PasskeyConfirm>,
-) -> Result<Json<BackupCodes>, ApiError> {
+) -> Result<(NewToken, Json<BackupCodes>), ApiError> {
     let (_, registration) = state
         .factors
         .passkey_enrolments
@@ -408,7 +412,7 @@ pub(crate) async fn finish_passkey(
         .bind(serde_json::to_string(&passkey).map_err(|_| ApiError::Internal)?)
         .execute(&mut *transaction)
         .await?;
-    let codes = factors_changed(&mut transaction, &account).await?;
+    let (token, codes) = factors_changed(&mut transaction, &account).await?;
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM passkeys WHERE account_id = $1")
         .bind(account.id)
         .fetch_one(&mut *transaction)
@@ -418,14 +422,14 @@ pub(crate) async fn finish_passkey(
     }
     transaction.commit().await?;
     tracing::warn!(account = %account.id, "added a passkey");
-    Ok(Json(BackupCodes { codes }))
+    Ok((token, Json(BackupCodes { codes })))
 }
 
 pub(crate) async fn remove_passkey(
     State(state): State<AppState>,
     account: ConfirmedAccount,
     Path(passkey): Path<Uuid>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<(NewToken, StatusCode), ApiError> {
     let mut transaction = state.pool.begin().await?;
     let removed = sqlx::query("DELETE FROM passkeys WHERE id = $1 AND account_id = $2")
         .bind(passkey)
@@ -435,10 +439,10 @@ pub(crate) async fn remove_passkey(
     if removed.rows_affected() == 0 {
         return Err(ApiError::NotFound);
     }
-    factors_changed(&mut transaction, &account).await?;
+    let (token, _) = factors_changed(&mut transaction, &account).await?;
     transaction.commit().await?;
     tracing::warn!(account = %account.id, "removed a passkey");
-    Ok(StatusCode::NO_CONTENT)
+    Ok((token, StatusCode::NO_CONTENT))
 }
 
 /// Replaces all backup codes.
@@ -447,6 +451,11 @@ pub(crate) async fn renew_backup_codes(
     account: ConfirmedAccount,
 ) -> Result<Json<BackupCodes>, ApiError> {
     let mut transaction = state.pool.begin().await?;
+    // Otherwise a second request at the same time would leave its codes behind.
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
+        .bind(account.id)
+        .execute(&mut *transaction)
+        .await?;
     let (enrolled, _) = status(&mut transaction, account.id).await?;
     if !enrolled {
         return Err(ApiError::SecondFactorRequired);
@@ -471,8 +480,8 @@ async fn status(connection: &mut PgConnection, account: Uuid) -> Result<(bool, b
 async fn factors_changed(
     connection: &mut PgConnection,
     account: &ConfirmedAccount,
-) -> Result<Vec<String>, ApiError> {
-    credentials_changed(connection, account).await?;
+) -> Result<(NewToken, Vec<String>), ApiError> {
+    let token = credentials_changed(connection, account).await?;
     let (enrolled, required) = status(connection, account.id).await?;
     if required && !enrolled {
         return Err(ApiError::SecondFactorRequired);
@@ -482,25 +491,26 @@ async fn factors_changed(
             .bind(account.id)
             .execute(connection)
             .await?;
-        return Ok(Vec::new());
+        return Ok((token, Vec::new()));
     }
     let has_codes: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM backup_codes WHERE account_id = $1)")
             .bind(account.id)
             .fetch_one(&mut *connection)
             .await?;
-    if has_codes {
-        Ok(Vec::new())
+    let codes = if has_codes {
+        Vec::new()
     } else {
-        create_backup_codes(connection, account.id).await
-    }
+        create_backup_codes(connection, account.id).await?
+    };
+    Ok((token, codes))
 }
 
-/// Ends all other sessions and every attempt that is still under way.
+/// Ends all other sessions, copies of this one and every attempt that is under way.
 pub(crate) async fn credentials_changed(
     connection: &mut PgConnection,
     account: &ConfirmedAccount,
-) -> Result<(), ApiError> {
+) -> Result<NewToken, ApiError> {
     sqlx::query("UPDATE accounts SET credentials_version = credentials_version + 1 WHERE id = $1")
         .bind(account.id)
         .execute(&mut *connection)
@@ -508,9 +518,9 @@ pub(crate) async fn credentials_changed(
     sqlx::query("DELETE FROM sessions WHERE account_id = $1 AND id <> $2")
         .bind(account.id)
         .bind(account.session)
-        .execute(connection)
+        .execute(&mut *connection)
         .await?;
-    Ok(())
+    account.replace_token(connection).await
 }
 
 async fn create_backup_codes(

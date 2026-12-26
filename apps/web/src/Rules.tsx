@@ -1,11 +1,13 @@
 import {
   errorCode,
+  type AccountSecurity,
   type Administration,
   type ErrorCode,
   type Policies,
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { useEffect, useId, useState } from 'react';
+import { useConfirmed } from './useConfirmed.tsx';
 
 const limits = {
   minPasswordLength: [12, 128],
@@ -16,12 +18,13 @@ const limits = {
 const limitNames = Object.keys(limits) as (keyof typeof limits)[];
 
 /** Rules of the server that apply to everyone. */
-export function Rules({ server }: { server: Administration }) {
+export function Rules({ server, security }: { server: Administration; security: AccountSecurity }) {
   const { t } = useTranslation();
   const id = useId();
   const [policies, setPolicies] = useState<Policies | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<ErrorCode | null>(null);
+  const confirmed = useConfirmed(security);
 
   useEffect(() => {
     server.policies().then(setPolicies, (cause: unknown) => {
@@ -30,13 +33,10 @@ export function Rules({ server }: { server: Administration }) {
   }, [server]);
 
   async function save(next: Policies) {
-    setError(null);
-    try {
+    await confirmed.run(async () => {
       await server.setPolicies(next);
       setSaved(true);
-    } catch (cause) {
-      setError(errorCode(cause));
-    }
+    });
   }
 
   function change(next: Policies) {
@@ -93,6 +93,7 @@ export function Rules({ server }: { server: Administration }) {
           </button>
         </form>
       )}
+      {confirmed.status}
     </>
   );
 }

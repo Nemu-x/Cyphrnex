@@ -20,7 +20,7 @@ use crate::{
     error::ApiError,
     factors,
     limits::Attempts,
-    session::{ConfirmedAccount, CurrentAccount},
+    session::{ConfirmedAccount, CurrentAccount, NewToken},
     vault::unsigned,
 };
 
@@ -57,7 +57,7 @@ pub(crate) async fn confirm_finish(
     State(state): State<AppState>,
     account: CurrentAccount,
     Json(body): Json<LoginFinish>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<(NewToken, StatusCode), ApiError> {
     let login = state
         .auth
         .logins
@@ -67,6 +67,7 @@ pub(crate) async fn confirm_finish(
     if credentials.account != account.id {
         return Err(ApiError::InvalidCredentials);
     }
+    let mut transaction = state.pool.begin().await?;
     let confirmed = sqlx::query(
         "UPDATE sessions SET confirmed_at = now()
          WHERE id = $1
@@ -75,13 +76,14 @@ pub(crate) async fn confirm_finish(
     .bind(account.session)
     .bind(account.id)
     .bind(credentials.version)
-    .execute(&state.pool)
+    .execute(&mut *transaction)
     .await?;
-    if confirmed.rows_affected() == 1 {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::AttemptExpired)
+    if confirmed.rows_affected() == 0 {
+        return Err(ApiError::AttemptExpired);
     }
+    let token = account.replace_token(&mut transaction).await?;
+    transaction.commit().await?;
+    Ok((token, StatusCode::NO_CONTENT))
 }
 
 pub(crate) async fn password_start(
@@ -107,7 +109,7 @@ pub(crate) async fn password_finish(
     State(state): State<AppState>,
     account: ConfirmedAccount,
     Json(body): Json<PasswordChangeFinish>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<(NewToken, StatusCode), ApiError> {
     state
         .account
         .password_changes
@@ -129,10 +131,10 @@ pub(crate) async fn password_finish(
     .bind(password.wrapped_key)
     .execute(&mut *transaction)
     .await?;
-    factors::credentials_changed(&mut transaction, &account).await?;
+    let token = factors::credentials_changed(&mut transaction, &account).await?;
     transaction.commit().await?;
     tracing::warn!(account = %account.id, "changed the master password");
-    Ok(StatusCode::NO_CONTENT)
+    Ok((token, StatusCode::NO_CONTENT))
 }
 
 /// Replaces the recovery code. The old one stops working at once.
@@ -140,7 +142,7 @@ pub(crate) async fn renew_recovery(
     State(state): State<AppState>,
     account: ConfirmedAccount,
     Json(body): Json<RecoveryCredential>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<(NewToken, StatusCode), ApiError> {
     auth::check_recovery(&body)?;
     let mut transaction = state.pool.begin().await?;
     sqlx::query(
@@ -151,10 +153,10 @@ pub(crate) async fn renew_recovery(
     .bind(body.wrapped_account_key.0)
     .execute(&mut *transaction)
     .await?;
-    factors::credentials_changed(&mut transaction, &account).await?;
+    let token = factors::credentials_changed(&mut transaction, &account).await?;
     transaction.commit().await?;
     tracing::warn!(account = %account.id, "renewed the recovery code");
-    Ok(StatusCode::NO_CONTENT)
+    Ok((token, StatusCode::NO_CONTENT))
 }
 
 pub(crate) async fn security(

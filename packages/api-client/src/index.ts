@@ -24,7 +24,7 @@ export function connect(options: Options = {}): Accounts {
 
     async signIn(email, password) {
       await loadClientCore();
-      const { send, setToken } = createSender(options);
+      const { send, setToken, setAccount } = createSender(options);
       const signIn = SignIn.start(email, password);
       let released = false;
       function release() {
@@ -36,7 +36,9 @@ export function connect(options: Options = {}): Accounts {
         const { session } = JSON.parse(answer) as LoginResult;
         if (!session) throw new CodedError('untrustedServer');
         if (options.useToken) setToken(session.token);
-        const vault = openVault(signIn.open(JSON.stringify(session)), send, session);
+        const opened = signIn.open(JSON.stringify(session));
+        setAccount(opened.account);
+        const vault = openVault(opened, send, session);
         release();
         try {
           // Without a required second factor, the server hands out no records yet.

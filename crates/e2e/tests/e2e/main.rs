@@ -10,6 +10,7 @@ mod basics;
 mod factors;
 mod history;
 mod password;
+mod review;
 mod upgrade;
 
 use std::{
@@ -53,6 +54,7 @@ pub(crate) fn config(secret_file: PathBuf) -> Config {
         setup_code: Some(CODE.into()),
         secret_file,
         backups: None,
+        backup_hours: Some(24),
     }
 }
 
@@ -69,6 +71,8 @@ pub(crate) async fn server(pool: PgPool) -> Router {
 pub(crate) struct Reply {
     pub(crate) status: StatusCode,
     pub(crate) cookie: Option<String>,
+    /// New token for clients without cookies.
+    pub(crate) token: Option<String>,
     pub(crate) body: Vec<u8>,
 }
 
@@ -91,7 +95,8 @@ impl Reply {
 #[derive(Clone)]
 pub(crate) struct Browser {
     pub(crate) app: Router,
-    pub(crate) cookie: Option<String>,
+    /// Follows every new cookie, like a real browser.
+    pub(crate) cookie: RefCell<Option<String>>,
     /// Secret of the authenticator app, once one is set up.
     pub(crate) totp: Option<String>,
     pub(crate) backup_codes: Vec<String>,
@@ -101,7 +106,7 @@ impl Browser {
     pub(crate) fn new(app: &Router) -> Self {
         Self {
             app: app.clone(),
-            cookie: None,
+            cookie: RefCell::default(),
             totp: None,
             backup_codes: Vec::new(),
         }
@@ -118,7 +123,7 @@ impl Browser {
             .method(method)
             .uri(path)
             .header(header::CONTENT_TYPE, "application/json");
-        if let Some(cookie) = &self.cookie {
+        if let Some(cookie) = self.cookie.borrow().as_deref() {
             request = request.header(header::COOKIE, cookie);
         }
         for (name, value) in headers {
@@ -133,12 +138,23 @@ impl Browser {
             response.headers()[header::X_CONTENT_TYPE_OPTIONS],
             "nosniff"
         );
+        let read = |name: &str| {
+            let value = response.headers().get(name)?;
+            Some(value.to_str().unwrap().to_owned())
+        };
+        let cookie = read("set-cookie");
+        // Kept after signing out, so that tests can try to use it again.
+        if let Some(cookie) = cookie
+            .as_ref()
+            .filter(|cookie| !cookie.contains("Max-Age=0"))
+        {
+            self.cookie
+                .replace(cookie.split(';').next().map(str::to_owned));
+        }
         Reply {
             status: response.status(),
-            cookie: response
-                .headers()
-                .get(header::SET_COOKIE)
-                .map(|value| value.to_str().unwrap().to_owned()),
+            cookie,
+            token: read("x-cyphrnex-token"),
             body: response
                 .into_body()
                 .collect()
@@ -253,14 +269,13 @@ impl Browser {
     }
 
     /// Takes the cookie from a successful sign-in.
-    pub(crate) fn accept(&mut self, reply: &Reply) -> Session {
+    pub(crate) fn accept(&self, reply: &Reply) -> Session {
         let session = reply.json::<LoginResult>().session.unwrap();
         assert_eq!(session.token, None);
         let cookie = reply.cookie.as_ref().unwrap();
         for attribute in ["__Host-", "Secure", "HttpOnly", "SameSite=Strict"] {
             assert!(cookie.contains(attribute), "{cookie}");
         }
-        self.cookie = cookie.split(';').next().map(str::to_owned);
         session
     }
 

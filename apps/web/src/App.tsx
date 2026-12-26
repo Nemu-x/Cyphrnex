@@ -247,7 +247,11 @@ function Shell({ vault, onLock, preferences }: ShellProps) {
         </div>
       </nav>
       {page === 'administration' && vault.administration && (
-        <Administration server={vault.administration} email={vault.email} />
+        <Administration
+          server={vault.administration}
+          security={vault.security}
+          email={vault.email}
+        />
       )}
       {page === 'settings' && (
         <Settings

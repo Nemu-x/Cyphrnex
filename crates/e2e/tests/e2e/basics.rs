@@ -92,7 +92,7 @@ async fn database_contains_no_plaintext(pool: PgPool) {
     }
     let dump = String::from_utf8(dump).unwrap();
     assert!(dump.contains("alice@example.com"), "the dump works");
-    let cookie = browser.cookie.unwrap();
+    let cookie = browser.cookie.into_inner().unwrap();
     let token = cookie.split_once('=').unwrap().1;
     for secret in [
         PASSWORD,

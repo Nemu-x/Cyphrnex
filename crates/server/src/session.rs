@@ -2,9 +2,9 @@
 
 use axum::{
     extract::{FromRequestParts, Request, State},
-    http::{HeaderMap, HeaderValue, Method, header, request::Parts},
+    http::{HeaderMap, HeaderName, HeaderValue, Method, header, request::Parts},
     middleware::Next,
-    response::Response,
+    response::{IntoResponseParts, Response, ResponseParts},
 };
 use data_encoding::BASE64URL_NOPAD;
 use sha2::{Digest, Sha256};
@@ -18,12 +18,18 @@ const COOKIE: &str = "__Host-cyphrnex";
 /// Sent by clients that cannot use cookies. Other websites cannot set it without
 /// permission, which this server never gives.
 const CLIENT_HEADER: &str = "x-cyphrnex-client";
+/// The account a client has unlocked. Tabs share their cookie, so without it a tab
+/// could change an account that somebody else signed in to in the meantime.
+const ACCOUNT_HEADER: &str = "x-cyphrnex-account";
+/// Carries a replaced token to clients that cannot use cookies.
+const TOKEN_HEADER: HeaderName = HeaderName::from_static("x-cyphrnex-token");
 
 /// Proof that a request belongs to a signed-in account.
 pub(crate) struct CurrentAccount {
     pub(crate) id: Uuid,
     /// Identifies the session. Not its token.
     pub(crate) session: Uuid,
+    wants_token: bool,
 }
 
 /// The account also proved recently that it knows the master password. Needed for
@@ -31,6 +37,28 @@ pub(crate) struct CurrentAccount {
 pub(crate) struct ConfirmedAccount {
     pub(crate) id: Uuid,
     pub(crate) session: Uuid,
+    wants_token: bool,
+}
+
+/// A replaced session token, to be added to the response.
+pub(crate) struct NewToken {
+    token: String,
+    wants_token: bool,
+}
+
+impl IntoResponseParts for NewToken {
+    type Error = ApiError;
+
+    fn into_response_parts(self, mut parts: ResponseParts) -> Result<ResponseParts, ApiError> {
+        let (name, value) = if self.wants_token {
+            let token = HeaderValue::from_str(&self.token).map_err(|_| ApiError::Internal)?;
+            (TOKEN_HEADER, token)
+        } else {
+            (header::SET_COOKIE, set_cookie(&self.token)?)
+        };
+        parts.headers_mut().insert(name, value);
+        Ok(parts)
+    }
 }
 
 fn hash(token: &str) -> Vec<u8> {
@@ -93,15 +121,35 @@ fn describe(headers: &HeaderMap) -> String {
     parts.join(", ")
 }
 
+fn random_token() -> Result<String, ApiError> {
+    let mut bytes = [0; 32];
+    getrandom::fill(&mut bytes).map_err(|_| ApiError::Internal)?;
+    Ok(BASE64URL_NOPAD.encode(&bytes))
+}
+
+/// Replaces the token of a session, so that a stolen copy never gains the rights that
+/// the session is about to get.
+async fn replace_token(
+    connection: &mut PgConnection,
+    session: Uuid,
+    wants_token: bool,
+) -> Result<NewToken, ApiError> {
+    let token = random_token()?;
+    sqlx::query("UPDATE sessions SET token_hash = $2 WHERE id = $1")
+        .bind(session)
+        .bind(hash(&token))
+        .execute(connection)
+        .await?;
+    Ok(NewToken { token, wants_token })
+}
+
 /// Creates a session and returns its token, which is not stored.
 pub(crate) async fn create(
     connection: &mut PgConnection,
     account: Uuid,
     headers: &HeaderMap,
 ) -> Result<String, ApiError> {
-    let mut bytes = [0; 32];
-    getrandom::fill(&mut bytes).map_err(|_| ApiError::Internal)?;
-    let token = BASE64URL_NOPAD.encode(&bytes);
+    let token = random_token()?;
     sqlx::query("INSERT INTO sessions (token_hash, account_id, client) VALUES ($1, $2, $3)")
         .bind(hash(&token))
         .bind(account)
@@ -125,7 +173,25 @@ pub(crate) fn clear_cookie() -> HeaderValue {
     )
 }
 
+impl ConfirmedAccount {
+    /// See [`replace_token`].
+    pub(crate) async fn replace_token(
+        &self,
+        connection: &mut PgConnection,
+    ) -> Result<NewToken, ApiError> {
+        replace_token(connection, self.session, self.wants_token).await
+    }
+}
+
 impl CurrentAccount {
+    /// See [`replace_token`].
+    pub(crate) async fn replace_token(
+        &self,
+        connection: &mut PgConnection,
+    ) -> Result<NewToken, ApiError> {
+        replace_token(connection, self.session, self.wants_token).await
+    }
+
     pub(crate) async fn end_session(&self, pool: &PgPool) -> Result<(), ApiError> {
         sqlx::query("DELETE FROM sessions WHERE id = $1")
             .bind(self.session)
@@ -160,9 +226,16 @@ impl FromRequestParts<AppState> for CurrentAccount {
         .fetch_optional(&state.pool)
         .await?
         .ok_or(ApiError::Unauthenticated)?;
+        let id: Uuid = row.try_get("account_id")?;
+        if let Some(expected) = parts.headers.get(ACCOUNT_HEADER)
+            && expected.as_bytes() != id.to_string().as_bytes()
+        {
+            return Err(ApiError::Unauthenticated);
+        }
         Ok(Self {
-            id: row.try_get("account_id")?,
+            id,
             session: row.try_get("id")?,
+            wants_token: wants_token(&parts.headers),
         })
     }
 }
@@ -174,8 +247,11 @@ impl FromRequestParts<AppState> for ConfirmedAccount {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let CurrentAccount { id, session } =
-            CurrentAccount::from_request_parts(parts, state).await?;
+        let CurrentAccount {
+            id,
+            session,
+            wants_token,
+        } = CurrentAccount::from_request_parts(parts, state).await?;
         let recent: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM sessions
              WHERE id = $1 AND confirmed_at > now() - interval '10 minutes')",
@@ -184,7 +260,11 @@ impl FromRequestParts<AppState> for ConfirmedAccount {
         .fetch_one(&state.pool)
         .await?;
         if recent {
-            Ok(Self { id, session })
+            Ok(Self {
+                id,
+                session,
+                wants_token,
+            })
         } else {
             Err(ApiError::ConfirmationRequired)
         }

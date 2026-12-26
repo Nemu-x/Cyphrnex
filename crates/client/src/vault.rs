@@ -187,6 +187,8 @@ pub struct Vault {
     signing_public: SigningPublicKey,
     collections: BTreeMap<Uuid, OpenCollection>,
     entries: BTreeMap<Uuid, Entry>,
+    /// Highest revision seen of each record, to notice when the server goes back.
+    seen: HashMap<Uuid, u64>,
     pending: HashMap<Uuid, Entry>,
     /// Earlier revisions of the record whose history is open.
     history: Option<(Uuid, Vec<Entry>)>,
@@ -210,6 +212,7 @@ impl Vault {
             signing,
             collections: BTreeMap::new(),
             entries: BTreeMap::new(),
+            seen: HashMap::new(),
             pending: HashMap::new(),
             history: None,
         }
@@ -217,6 +220,11 @@ impl Vault {
 
     pub(crate) fn account_key(&self) -> (&AccountKey, &AccountContext) {
         (&self.account_key, &self.context)
+    }
+
+    /// The account.
+    pub fn account(&self) -> Uuid {
+        self.account
     }
 
     /// Email address of the account.
@@ -228,7 +236,7 @@ impl Vault {
     /// verified is left out and counted.
     pub fn load(&mut self, vault: &protocol::Vault) -> LoadReport {
         let mut report = LoadReport::default();
-        let previous = std::mem::take(&mut self.entries);
+        self.entries.clear();
         self.collections.clear();
         self.history = None;
         for collection in &vault.collections {
@@ -240,9 +248,10 @@ impl Vault {
             }
         }
         for record in &vault.records {
-            let seen = previous.get(&record.id).map_or(0, |entry| entry.revision);
+            let seen = self.seen.get(&record.id).copied().unwrap_or(0);
             match self.open_record(record) {
                 Ok(entry) if entry.revision >= seen => {
+                    self.seen.insert(record.id, entry.revision);
                     self.entries.insert(record.id, entry);
                 }
                 _ => report.rejected += 1,
@@ -453,11 +462,12 @@ impl Vault {
             .entries
             .get(&record)
             .ok_or(ClientError::UnknownRecord)?;
-        let mut revisions = Vec::new();
+        let mut revisions: Vec<Entry> = Vec::new();
         for old in &history.revisions {
             let expected = old.id == record
                 && old.collection == current.collection
-                && old.revision < current.revision;
+                // Strictly descending: two versions of one revision cannot both be true.
+                && old.revision < revisions.last().map_or(current.revision, |last| last.revision);
             match self.open_record(old) {
                 Ok(entry) if expected => revisions.push(entry),
                 _ => {}
@@ -550,6 +560,7 @@ impl Vault {
             .remove(&record)
             .ok_or(ClientError::UnknownRecord)?;
         entry.updated_at = now;
+        self.seen.insert(record, entry.revision);
         self.entries.insert(record, entry);
         Ok(())
     }
