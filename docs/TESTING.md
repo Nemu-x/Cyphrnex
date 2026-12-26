@@ -16,10 +16,11 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Encryption formats | Fixed vectors from a second implementation, tampering | `crates/crypto` |
 | TOTP, imports, generator | Official vectors, property tests with arbitrary input | `crates/vault`, `crates/migration` |
 | Accounts, factors, sessions, history, trash | Real client core against the server and PostgreSQL, including denied and interrupted cases | `crates/e2e` |
+| Teams | Roles and rights against every request, isolation of organizations, a server that lies about keys, access against an independent model | `authorization.rs`, `teams.rs`, `hostile_members.rs` in `crates/e2e/tests/e2e` |
 | Upgrade | An older database with data is migrated | `crates/e2e/tests/e2e/upgrade.rs` |
-| Interface | Components with a stand-in for the server, accessibility with axe | `apps/web/src/App.test.tsx` |
+| Interface | Components with a stand-in for the server, accessibility with axe | `apps/web/src/**/*.test.tsx` |
 | Contrast, translations | Every theme and every key | `packages/themes`, `packages/i18n` |
-| Whole system | Chromium against the Docker stack: web vault, passkeys, extension, offline start | `tests/browser` |
+| Whole system | Chromium against the Docker stack: web vault, passkeys, teams with two people, extension, offline start | `tests/browser` |
 | Backup and restore | Damaged files, wrong keys, restore into a second installation, sign-in there | `tests/browser/backup.test.mjs` |
 | Dependencies | Advisories, licences, sources, secrets in the history | `deny.toml`, `scripts` |
 

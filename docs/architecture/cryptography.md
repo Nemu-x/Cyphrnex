@@ -1,6 +1,6 @@
 # Cryptographic design, version 1
 
-Status: **accepted**, 2026-12-26, not externally reviewed. `crates/crypto` implements the formats, key wrapping, records, sealing of collection keys and the recovery code; `crates/protocol` and `crates/client` add OPAQUE with Argon2id. Invitations, membership certificates and organization recovery are not implemented. Decisions and alternatives: [ADR 0005](../adr/0005-cryptographic-design.md). An external cryptographic review is required before real secrets are stored.
+Status: **accepted**, 2026-12-26, not externally reviewed. `crates/crypto` implements the formats, key wrapping, records, sealing of collection keys and the recovery code; `crates/protocol` and `crates/client` add OPAQUE with Argon2id. Organization recovery is not implemented. Decisions and alternatives: [ADR 0005](../adr/0005-cryptographic-design.md), for organizations [ADR 0009](../adr/0009-teams.md). An external cryptographic review is required before real secrets are stored.
 
 ## Building blocks
 
@@ -29,6 +29,11 @@ account key (random) --wraps--> X25519 and Ed25519 private keys <---------+
 
 collection key (random, versioned) --HPKE, signed by the sender--> X25519 public key of each member
 collection key --wraps--> record key (random) --encrypts--> record content
+               '--wraps--> previous collection key
+
+management key (random, one per organization) --HPKE, signed--> X25519 public key of each administrator
+               |--wraps--> Ed25519 signing key of the organization --signs--> membership certificates
+               '--wraps--> secrets of open invitations
 ```
 
 A personal vault is a collection with a single member.
@@ -87,18 +92,20 @@ The signature stops the server from inventing or altering records. Whether that 
 
 **Trusting public keys.** Otherwise a malicious server could hand out its own key and read everything shared afterwards.
 
-1. The inviting administrator's client creates an invitation link. Its fragment, which browsers do not send to servers, contains a one-time secret and the fingerprint of the organization's signing key.
+1. The inviting administrator's client creates an invitation link. Its fragment, which browsers do not send to servers, contains a one-time secret and the public signing key of the organization.
 2. The administrator sends the link through a channel the server does not control, such as a corporate messenger.
 3. The new member's client authenticates its public keys with the one-time secret and pins the organization key.
 4. The administrator's client verifies this and signs a membership certificate. All other members accept only certified keys.
 
-If the server itself sends the link by email, this protection is lost. The two people must then compare a fingerprint, and until they do the member is shown as unverified. A web client delivered by a malicious server can defeat all of this; see the [threat model](../THREAT-MODEL.md).
+The secret is never used directly. HKDF derives one value that the person shows to the server, which stores only its SHA-256 hash, and an independent key that authenticates the public keys.
+
+If the server itself sent the link by email, this protection would be lost, so it does not. A web client delivered by a malicious server can defeat all of this; see the [threat model](../THREAT-MODEL.md).
 
 **Sharing a key.** The sender seals the collection key to the member's public key and signs the result together with the collection, its key version, both accounts and the recipient's public key. Sealing alone does not show who sealed, so without the signature the server could plant a collection key of its own. Recipients accept keys only from certified members. Whether that member was allowed to share still depends on the server.
 
-**Groups** have no keys of their own in version 1. The collection key is sealed to each member. When a group gains a member, for example through LDAP, the server lists a *pending* grant, which the client of any member allowed to share completes when online. Access through directory synchronization is therefore not instant. For organizations of the intended size this is simpler than keys for nested groups.
+**Groups** have no keys of their own in version 1. The collection key is sealed to each member. When a group gains a member, for example through LDAP, the server lists who lacks a key, and the client of any member allowed to share hands it over when online. Access through directory synchronization is therefore not instant. For organizations of the intended size this is simpler than keys for nested groups.
 
-**Removing someone** takes effect on the server immediately. The next client of a member allowed to share then creates a new collection key version for the remaining members. New and changed records use it. Old content must be treated as known to the removed member, so the interface offers a list of credentials to change.
+**Removing someone** takes effect on the server immediately. The next client of a member allowed to share then creates a new collection key version for the remaining members. It encrypts the previous version with the new one, so that the remaining members can still read older records. New and changed records use the new version. Old content must be treated as known to the removed member, so the security report lists these records until they are changed.
 
 ## Binary formats
 

@@ -11,8 +11,8 @@ Bitwarden documents its practices publicly. We adopt what fits, but **no code**:
 | Check for leaked master passwords | Have I Been Pwned | Left out: installations may be offline, and no part of a password may leave the device. Easily guessed ones are refused |
 | Session and vault timeout | Policy | Choice of the person, limited by a rule |
 | Master password requirements | Policy | At least 12 characters, more by rule, and not easy to guess |
-| Event log | Paid plans | Planned for 0.3, for everyone |
+| Event log | Paid plans | For everyone, with filter and export |
 | Required single sign-on | Policy | Planned with identity providers |
 | Account recovery by the organization | Optional enrolment, visible to members | Same principle, decided in ADR 0005, not built |
-| Restricting export and sharing | Policies | With organizations |
+| Restricting export and sharing | Policies | Sharing by right and role. Rules for export come with the export |
 | Trusted devices instead of a master password | Yes | Needs its own ADR |

@@ -29,7 +29,7 @@ Server-set `HttpOnly`, `Secure`, `SameSite=Strict` session cookies; origin check
 | --- | --- | --- |
 | Primitives and formats | Official vectors, tampering tests | TOTP done |
 | Parsers | Property tests, later continuous fuzzing | Property tests done |
-| Authorization | Matrix of role, resource and action, including cross-tenant and revoked users | Personal vaults done, organizations missing |
+| Authorization | Matrix of role, resource and action, including cross-tenant and revoked users | Done for personal vaults and organizations |
 | Client | No secrets in storage or DOM, accessibility | Tested in a real browser |
 | Deployment | Restore from backup, certificate rollback, offline TLS mode | Restore automated, certificates missing |
 | Whole system | Independent audit | Before any production claim |
