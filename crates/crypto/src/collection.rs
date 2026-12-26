@@ -50,6 +50,33 @@ pub fn unwrap_personal_key(
     keys::unwrap(account_key.bytes(), &context, wrapped).map(|key| CollectionKey::from_bytes(&key))
 }
 
+fn previous_context(collection: &CollectionContext) -> Vec<u8> {
+    Encoder::new(Purpose::PreviousCollectionKey)
+        .collection(collection)
+        .finish()
+}
+
+/// Encrypts the previous version of a collection key with the present one, so that
+/// people who get the present key can still read older records. `collection` is the
+/// context of the present version.
+pub fn wrap_previous_key(
+    previous: &CollectionKey,
+    key: &CollectionKey,
+    collection: &CollectionContext,
+) -> Result<Vec<u8>, CryptoError> {
+    keys::wrap(key.bytes(), &previous_context(collection), previous.bytes())
+}
+
+/// Reverses [`wrap_previous_key`].
+pub fn unwrap_previous_key(
+    wrapped: &[u8],
+    key: &CollectionKey,
+    collection: &CollectionContext,
+) -> Result<CollectionKey, CryptoError> {
+    keys::unwrap(key.bytes(), &previous_context(collection), wrapped)
+        .map(|key| CollectionKey::from_bytes(&key))
+}
+
 fn name_context(collection: &CollectionContext, revision: u64) -> Vec<u8> {
     Encoder::new(Purpose::CollectionName)
         .collection(collection)

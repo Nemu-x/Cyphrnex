@@ -161,6 +161,13 @@ const PURPOSE = {
   deriveRecoveryKey: 13,
   deriveRecoveryProof: 14,
   recoveryCodeChecksum: 15,
+  organizationSigningKey: 16,
+  organizationPin: 17,
+  invitationSecret: 18,
+  deriveInvitationAccess: 19,
+  invitationVouch: 20,
+  membershipCertificate: 21,
+  previousCollectionKey: 22,
 };
 const context = (purpose, ...fields) =>
   Buffer.concat([Buffer.from('cyphrnex'), Buffer.from([FORMAT, PURPOSE[purpose]]), ...fields]);
@@ -254,6 +261,22 @@ const recordSignature = crypto.sign(
   privateKey('ed25519', signingSeed),
 );
 
+const invitation = fill(0xe1, 16);
+const email = 'alice@example.com';
+const organizationSeed = fill(0x0b, 32);
+const managementKey = fill(0x0c, 32);
+const invitationSecret = fill(0x0d, 32);
+const previousKey = fill(0x0e, 32);
+const organizationPublic = publicBytes(privateKey('ed25519', organizationSeed));
+const emailHash = sha256(Buffer.from(email));
+const identityFields = [
+  organization,
+  ...accountFields,
+  emailHash,
+  sealingPublic,
+  publicBytes(privateKey('ed25519', signingSeed)),
+];
+
 const vectors = {
   account: hex(account),
   sender: hex(member),
@@ -310,6 +333,65 @@ const vectors = {
   collectionGrant: hex(Buffer.concat([sealed, grantSignature])),
   encryptedRecord: hex(Buffer.concat([wrappedRecordKey, recordSignature, encryptedContent])),
   content: content.toString(),
+  invitation: hex(invitation),
+  email,
+  organizationPublicKey: hex(organizationPublic),
+  managementKey: hex(
+    encrypt(
+      accountKey,
+      context(
+        'personalCollectionKey',
+        ...accountFields,
+        Buffer.from([2]),
+        organization,
+        organization,
+        u32(1),
+      ),
+      managementKey,
+    ),
+  ),
+  organizationSigningKey: hex(
+    encrypt(managementKey, context('organizationSigningKey', organization), organizationSeed),
+  ),
+  organizationPin: hex(
+    encrypt(
+      accountKey,
+      context('organizationPin', ...accountFields, organization),
+      organizationPublic,
+    ),
+  ),
+  invitationSecretText: invitationSecret.toString('base64url'),
+  invitationSecret: hex(
+    encrypt(
+      managementKey,
+      context('invitationSecret', organization, invitation, emailHash),
+      invitationSecret,
+    ),
+  ),
+  invitationAccess: hex(hkdf(invitationSecret, context('deriveInvitationAccess', invitation))),
+  invitationVouch: hex(
+    hkdf(
+      invitationSecret,
+      context('invitationVouch', ...identityFields, invitation, organizationPublic),
+    ),
+  ),
+  membershipCertificate: hex(
+    crypto.sign(
+      null,
+      context('membershipCertificate', ...identityFields),
+      privateKey('ed25519', organizationSeed),
+    ),
+  ),
+  previousCollectionKey: hex(
+    encrypt(collectionKey, context('previousCollectionKey', ...collectionFields), previousKey),
+  ),
+  previousName: hex(
+    encrypt(
+      previousKey,
+      context('collectionName', ...collectionFields.slice(0, 3), u32(2), u64(revision)),
+      pad(Buffer.from(name)),
+    ),
+  ),
 };
 
 const file = new URL('v1.json', import.meta.url);
