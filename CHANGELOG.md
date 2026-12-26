@@ -34,6 +34,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Security
 
+- Changes of access are carried out only as far as the preview showed them
+- Strangers can no longer use up the attempts for registering of invited people
+- New and used backup codes are logged and reported by email. So is a correct master password without the required company account
 - A recovery or sign-in that was started before a change of password or recovery code can no longer be completed afterwards. Before, an old recovery code could be enough to take over an account
 - Second factors can no longer be guessed faster from several addresses
 - Confirming the password or changing credentials replaces the session token, so a stolen copy stops working
