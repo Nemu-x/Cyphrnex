@@ -103,7 +103,7 @@ function serverCommand(...command) {
 /** Registers a new person through an invitation, like a company does. */
 export async function register(page, email) {
   await administer(page);
-  await page.getByLabel('Email').fill(email);
+  await page.getByRole('textbox', { name: 'Email', exact: true }).fill(email);
   await page.getByRole('button', { name: 'Create invitation' }).click();
   const invitation = await page.locator('.recovery-code').textContent();
   await page.getByRole('button', { name: 'Lock', exact: true }).click();

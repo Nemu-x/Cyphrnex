@@ -54,6 +54,7 @@ export function Rules({ server, security }: { server: Administration; security: 
       {policies && (
         <form
           className="form"
+          aria-label={t('admin.rules')}
           onSubmit={(event) => {
             event.preventDefault();
             void save(policies);

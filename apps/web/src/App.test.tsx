@@ -260,8 +260,8 @@ describe('security settings', () => {
   });
 });
 
-it('lets administrators set rules and reset second factors', async () => {
-  const administration = {
+function fakeAdministration() {
+  return {
     people: vi.fn<Administration['people']>().mockResolvedValue({
       accounts: [
         {
@@ -275,7 +275,12 @@ it('lets administrators set rules and reset second factors', async () => {
       ],
       invitations: [],
     }),
-    invite: vi.fn<Administration['invite']>(),
+    invite: vi
+      .fn<Administration['invite']>()
+      .mockResolvedValue({ code: 'SYNTHETICCODE', emailed: true }),
+    mail: vi.fn<Administration['mail']>().mockResolvedValue({ settings: null, failed: false }),
+    saveMail: vi.fn<Administration['saveMail']>().mockResolvedValue(),
+    removeMail: vi.fn<Administration['removeMail']>().mockResolvedValue(),
     withdraw: vi.fn<Administration['withdraw']>(),
     change: vi.fn<Administration['change']>(),
     resetSecondFactor: vi.fn<Administration['resetSecondFactor']>().mockResolvedValue(),
@@ -314,6 +319,38 @@ it('lets administrators set rules and reset second factors', async () => {
       .mockRejectedValueOnce(new Error('confirmationRequired'))
       .mockResolvedValue(),
   };
+}
+
+it('lets administrators set up email and invite people', async () => {
+  const administration = fakeAdministration();
+  const user = await unlock(createFakeVault([], { administration }));
+  await user.click(button('Admin'));
+  const mail = within(await screen.findByRole('form', { name: 'Email' }));
+  await user.type(mail.getByLabelText('Mail server'), 'smtp.example.com');
+  await user.type(mail.getByLabelText(/User name/), 'vault');
+  await user.type(mail.getByLabelText('Password for the mail server'), 'synthetic');
+  await user.type(mail.getByLabelText(/Sender/), 'vault@example.com');
+  await user.selectOptions(mail.getByLabelText('Encryption'), 'immediate');
+  await user.click(mail.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText(/A test message/)).toBeTruthy();
+  expect(administration.saveMail).toHaveBeenCalledWith(
+    {
+      host: 'smtp.example.com',
+      port: 465,
+      startsPlain: false,
+      username: 'vault',
+      sender: 'vault@example.com',
+      language: 'en',
+    },
+    'synthetic',
+  );
+  await user.type(screen.getByRole('textbox', { name: 'Email' }), 'carol@example.com');
+  await user.click(screen.getByRole('button', { name: 'Create invitation' }));
+  expect(await screen.findByText(/were sent to carol@example.com/)).toBeTruthy();
+});
+
+it('lets administrators set rules and reset second factors', async () => {
+  const administration = fakeAdministration();
   const user = await unlock(createFakeVault([], { administration }));
   await user.click(button('Admin'));
   await user.click(
@@ -366,10 +403,11 @@ it('lets administrators set rules and reset second factors', async () => {
   await user.click(await screen.findByLabelText(/Require a second factor/));
   await user.clear(screen.getByLabelText(/Days until records/));
   await user.type(screen.getByLabelText(/Days until records/), '7');
-  await user.click(button('Save'));
+  const rules = within(screen.getByRole('form', { name: 'Rules for everyone' }));
+  await user.click(rules.getByRole('button', { name: 'Save' }));
   await user.type(await screen.findByLabelText('Master password'), 'synthetic');
   await user.click(button('Confirm it is you'));
-  expect(await screen.findByText(/Saved|saved/)).toBeTruthy();
+  expect(await screen.findByText(/apply at the next sign-in/)).toBeTruthy();
   expect(administration.setPolicies).toHaveBeenCalledWith({
     ...fakePolicies,
     secondFactorRequired: true,
