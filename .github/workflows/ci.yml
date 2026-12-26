@@ -30,6 +30,17 @@ jobs:
             run: cargo clippy --workspace --all-targets --locked -- -D warnings
           - check: test
             run: cargo test --workspace --locked
+    services:
+      postgres:
+        image: postgres:18.1-alpine@sha256:aa6eb304ddb6dd26df23d05db4e5cb05af8951cda3e0dc57731b771e0ef4ab29
+        env:
+          POSTGRES_PASSWORD: synthetic
+        ports: ['127.0.0.1:5432:5432']
+        options: >-
+          --health-cmd "pg_isready --host=127.0.0.1"
+          --health-interval 2s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:synthetic@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -127,3 +138,57 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: npm advisories
         run: pnpm audit
+
+  stack:
+    needs: wasm
+    name: Docker stack and browsers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      COMPOSE_FILE: deploy/docker/compose.yaml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          tags: cyphrnex:dev
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start the stack
+        run: |
+          sh deploy/docker/setup.sh > /dev/null
+          docker compose up --detach --wait --no-build
+          grep CYPHRNEX_REGISTRATION_CODE deploy/docker/.env >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: client-core
+          path: packages/client-core/generated
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @cyphrnex/browser-extension build
+      - run: pnpm exec playwright-core install --with-deps --no-shell chromium
+      - run: pnpm test:browser
+      - name: Show server logs
+        if: failure()
+        run: docker compose logs
+
+  # The only check that branch rules need to know.
+  complete:
+    name: CI passed
+    if: always()
+    needs: [rust, wasm, web, supply-chain, stack]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: test "$RESULTS" = success,success,success,success,success
+        env:
+          RESULTS: ${{ join(needs.*.result) }}
