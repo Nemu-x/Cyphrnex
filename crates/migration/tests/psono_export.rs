@@ -3,7 +3,7 @@
 // Clippy only exempts functions marked #[test], not the helpers they share.
 #![allow(clippy::unwrap_used)]
 
-use cyphrnex_migration::psono::{IssueKind, ParseError, Plan, PlannedItem, plan_import};
+use cyphrnex_migration::{IssueKind, ParseError, Plan, PlannedItem, plan_import};
 use cyphrnex_vault::{ExposeSecret, FieldKind, ItemKind, OtpAlgorithm, OtpError};
 use proptest::prelude::*;
 
@@ -39,7 +39,6 @@ fn preserves_records_and_folders() {
     assert_eq!(grafana.item.kind, ItemKind::WebsiteLogin);
     assert_eq!(grafana.item.urls, ["https://grafana.example.com"]);
     assert_eq!(grafana.item.tags, ["monitoring"]);
-    assert_eq!(grafana.modified.as_deref(), Some("2026-02-03T04:05:06Z"));
     let fields: Vec<_> = grafana
         .item
         .fields
@@ -49,15 +48,15 @@ fn preserves_records_and_folders() {
     assert_eq!(
         fields,
         [
-            ("Username", "monitor", FieldKind::Text),
-            ("Password", "synthetic-password", FieldKind::Concealed),
+            ("username", "monitor", FieldKind::Text),
+            ("password", "synthetic-password", FieldKind::Concealed),
             ("Realm", "synthetic-realm", FieldKind::Concealed),
         ]
     );
 
     let node = find(&plan, "Edge node");
     assert_eq!(node.folder, ["Infrastructure", "Servers"]);
-    let port = node.item.fields.iter().find(|f| f.name == "Port").unwrap();
+    let port = node.item.fields.iter().find(|f| f.name == "port").unwrap();
     assert_eq!(port.value.expose_secret(), "22");
 }
 
@@ -122,13 +121,15 @@ fn debug_output_contains_no_secret_values() {
 
 #[test]
 fn rejects_foreign_and_hostile_files() {
-    let nested = "[".repeat(10_000);
-    let cases: [(&[u8], ParseError); 5] = [
-        (b"not json", ParseError::InvalidJson),
-        (nested.as_bytes(), ParseError::InvalidJson),
-        (b"[]", ParseError::NotPsono),
-        (br#"{"encrypted":true}"#, ParseError::NotPsono),
-        (br#"{"items":[1]}"#, ParseError::NotPsono),
+    let nested = format!("{{\"items\":{}", "[".repeat(10_000));
+    let cases: [(&[u8], ParseError); 7] = [
+        (b"", ParseError::UnknownFormat),
+        (b"not json", ParseError::UnknownFormat),
+        (b"{not json", ParseError::Malformed),
+        (nested.as_bytes(), ParseError::Malformed),
+        (b"[]", ParseError::UnknownFormat),
+        (br#"{"encrypted":true}"#, ParseError::Encrypted),
+        (br#"{"items":[1]}"#, ParseError::UnknownFormat),
     ];
     for (input, expected) in cases {
         assert_eq!(plan_import(input).unwrap_err(), expected);

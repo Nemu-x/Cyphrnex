@@ -9,9 +9,15 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+csv.workspace = true
 cyphrnex-vault.workspace = true
+data-encoding.workspace = true
+quick-xml.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+url.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
