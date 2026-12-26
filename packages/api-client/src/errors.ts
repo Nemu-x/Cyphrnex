@@ -17,6 +17,8 @@ export const errorCodes = [
   'missingSecret',
   'missingTitle',
   'network',
+  'noOtpInQrCode',
+  'noQrCode',
   'notFound',
   'passwordTooLong',
   'passwordTooShort',

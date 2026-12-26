@@ -3,6 +3,7 @@ import { CodedError, errorCode } from './errors.ts';
 import type { Accounts, OpenVault, RecordDraft, RecordSummary } from './types.ts';
 
 export * from './errors.ts';
+export { readOtpImage } from './qr.ts';
 export * from './types.ts';
 
 interface Options {

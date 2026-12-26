@@ -20,7 +20,7 @@ h1 {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 8px 16px;
+  padding: 0 0 16px;
   font-size: 22px;
   font-weight: 650;
   letter-spacing: -1px;
@@ -233,12 +233,16 @@ kbd {
   -webkit-text-security: disc;
 }
 .secret-input {
-  display: flex;
-  align-items: start;
-  gap: 5px;
+  position: relative;
+}
+.form-field .secret-input > :is(input, textarea) {
+  padding-right: 48px;
 }
 .secret-input > .icon-button {
-  margin-top: 3px;
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  height: 36px;
 }
 .hint {
   margin: 6px 0 14px;
@@ -289,6 +293,9 @@ kbd {
 button:disabled {
   opacity: 0.6;
   cursor: default;
+}
+.link {
+  padding: 6px 0;
 }
 .link,
 a {

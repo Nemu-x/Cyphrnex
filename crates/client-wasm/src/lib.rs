@@ -15,6 +15,7 @@ use cyphrnex_client::{
 use serde::{Serialize, de::DeserializeOwned};
 use uuid::Uuid;
 use wasm_bindgen::prelude::*;
+use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, JsError>;
 
@@ -251,6 +252,14 @@ impl Vault {
         self.0.remove(record_id(record)?);
         Ok(())
     }
+}
+
+/// Reads a QR code from an image with one brightness byte per pixel.
+#[wasm_bindgen(js_name = readQrCode)]
+#[must_use]
+pub fn read_qr_code(brightness: Vec<u8>, width: usize) -> Option<String> {
+    let brightness = Zeroizing::new(brightness);
+    cyphrnex_client::read_qr_code(&brightness, width).map(|text| text.expose_secret().to_owned())
 }
 
 /// Float-to-integer casts saturate, so negative or invalid times become zero.

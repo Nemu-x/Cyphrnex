@@ -15,6 +15,7 @@ First version that can be tried as a whole. **Do not store real secrets.**
 - Docker image with Nginx for AMD64 and ARM64, Compose files, backup and restore instructions
 - Installable web app
 - Browser extension for Chrome, Edge and Firefox: search, copy, one-time codes, filling in on request
+- Reading authenticator QR codes from a pasted screenshot, a dropped or a chosen picture, on the device
 - Release workflow and branch rules
 - Client-side encryption library: key wrapping, signed records, shared collection keys and recovery codes. Not externally reviewed
 - Authenticator view with live codes, search and manual entry
