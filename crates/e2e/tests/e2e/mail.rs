@@ -204,6 +204,11 @@ impl Setting {
             .execute(&self.pool)
             .await
             .unwrap();
+        // Nor for the next attempt after a failure.
+        sqlx::query("UPDATE mail_notices SET next_attempt = now()")
+            .execute(&self.pool)
+            .await
+            .unwrap();
         send_notices(&self.state).await.unwrap();
     }
 

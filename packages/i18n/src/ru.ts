@@ -558,6 +558,8 @@ export const ru = {
     accountCreated: 'Аккаунт создан',
     signedIn: 'Вход',
     wrongSecondFactor: 'Неверный второй фактор',
+    backupCodeUsed: 'Использован резервный код',
+    companySignInMissing: 'Мастер-пароль без аккаунта компании',
     passwordChanged: 'Мастер-пароль изменён',
     recoveryCodeRenewed: 'Код восстановления обновлён',
     accountRecovered: 'Доступ восстановлен по коду',

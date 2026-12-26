@@ -40,6 +40,8 @@ kinds! {
     AccountCreated = "accountCreated",
     SignedIn = "signedIn",
     WrongSecondFactor = "wrongSecondFactor",
+    BackupCodeUsed = "backupCodeUsed",
+    CompanySignInMissing = "companySignInMissing",
     PasswordChanged = "passwordChanged",
     RecoveryCodeRenewed = "recoveryCodeRenewed",
     AccountRecovered = "accountRecovered",

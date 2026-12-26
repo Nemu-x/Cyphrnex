@@ -13,8 +13,8 @@ Administrators hand over invitation codes by themselves, and people do not notic
 3. **Settings are saved only after a test message was accepted.** The password is encrypted with a key derived from the server secret, never returned, and never sent to another server than the one it was entered for.
 4. **Invitations to the server** contain the address of the vault and the code. The code is not part of the link, so it does not end up in histories and logs. Whoever reads the mailbox of the invited person can create the account, but it is still empty, and the code works once.
 5. **Links to organizations are not sent.** They contain a secret that protects against a server that lies about keys, so the server must not know it. People send them themselves.
-6. **People hear about changes to their account**: master password, recovery code, recovery, second factors, and a correct master password with a wrong second factor. Notices contain no links, because messages that ask people to sign in are what phishing looks like.
-7. **Notices follow the event log.** They exist only for changes that happened, survive a restart, and wait up to a day for a mail server that is away.
+6. **People hear about changes to their account**: master password, recovery code, recovery, second factors, a used backup code, and a correct master password with a wrong second factor or without the required company account. Notices contain no links, because messages that ask people to sign in are what phishing looks like.
+7. **Notices follow the event log.** They exist only for changes that happened, survive a restart, and are tried for up to a day. Each one waits for itself, so a full mailbox delays nobody else. One person gets twenty in an hour at most, and one an hour about repeated failures.
 
 ## Alternatives
 

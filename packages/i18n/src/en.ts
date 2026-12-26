@@ -536,6 +536,8 @@ export const en = {
     accountCreated: 'Account created',
     signedIn: 'Signed in',
     wrongSecondFactor: 'Wrong second factor',
+    backupCodeUsed: 'Backup code used',
+    companySignInMissing: 'Master password without company account',
     passwordChanged: 'Master password changed',
     recoveryCodeRenewed: 'Recovery code renewed',
     accountRecovered: 'Access recovered with the code',

@@ -33,6 +33,8 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 const INTERVAL: Duration = Duration::from_secs(20);
 /// Notices for one round, so that a flood does not hold up a connection for ever.
 const BATCH: i64 = 50;
+/// Notices to one person within an hour. More would only hide the important ones.
+const MAX_HOURLY: i64 = 20;
 
 /// What a message is about.
 #[derive(Clone, Copy)]
@@ -45,6 +47,8 @@ enum Text {
     FactorsChanged,
     FactorsReset,
     WrongSecondFactor,
+    BackupCodeUsed,
+    CompanySignInMissing,
 }
 
 impl Text {
@@ -57,6 +61,8 @@ impl Text {
             "factorsChanged" => Self::FactorsChanged,
             "factorsReset" => Self::FactorsReset,
             "wrongSecondFactor" => Self::WrongSecondFactor,
+            "backupCodeUsed" => Self::BackupCodeUsed,
+            "companySignInMissing" => Self::CompanySignInMissing,
             _ => return None,
         })
     }
@@ -97,6 +103,16 @@ impl Text {
                 "Wrong code after your master password",
                 "Someone entered your master password correctly, but not the second factor.",
             ),
+            (MailLanguage::En, Self::BackupCodeUsed) => (
+                "A backup code was used",
+                "Someone entered your master password and one of your backup codes. This code does \
+                 not work any more.",
+            ),
+            (MailLanguage::En, Self::CompanySignInMissing) => (
+                "Your master password without your company account",
+                "Someone entered your master password correctly, but did not sign in with your \
+                 company account first. This also happens if you forget that step.",
+            ),
             (MailLanguage::Ru, Self::Test) => (
                 "Почта работает",
                 "Это проверка. Cyphrnex может отправлять письма через этот сервер.",
@@ -131,6 +147,16 @@ impl Text {
                 "Неверный код после вашего мастер-пароля",
                 "Кто-то правильно ввёл ваш мастер-пароль, но не прошёл проверку второго фактора.",
             ),
+            (MailLanguage::Ru, Self::BackupCodeUsed) => (
+                "Использован резервный код",
+                "Кто-то ввёл ваш мастер-пароль и один из ваших резервных кодов. Этот код больше \
+                 не действует.",
+            ),
+            (MailLanguage::Ru, Self::CompanySignInMissing) => (
+                "Ваш мастер-пароль без аккаунта компании",
+                "Кто-то правильно ввёл ваш мастер-пароль, но не вошёл сначала через аккаунт \
+                 компании. Так бывает и тогда, когда вы сами забыли этот шаг.",
+            ),
         }
     }
 
@@ -143,11 +169,17 @@ impl Text {
             (MailLanguage::Ru, Self::Invitation) => {
                 "Никто и никогда не спросит ваш мастер-пароль в письме."
             }
-            (MailLanguage::En, Self::WrongSecondFactor) => {
+            (
+                MailLanguage::En,
+                Self::WrongSecondFactor | Self::BackupCodeUsed | Self::CompanySignInMissing,
+            ) => {
                 "If this was not you, change your master password now and tell an administrator. \
                  Open the vault as usual, this message contains no link on purpose."
             }
-            (MailLanguage::Ru, Self::WrongSecondFactor) => {
+            (
+                MailLanguage::Ru,
+                Self::WrongSecondFactor | Self::BackupCodeUsed | Self::CompanySignInMissing,
+            ) => {
                 "Если это были не вы, сейчас же смените мастер-пароль и сообщите администратору. \
                  Откройте хранилище как обычно: ссылки в этом письме нет намеренно."
             }
@@ -170,14 +202,8 @@ struct Mailer {
     language: MailLanguage,
 }
 
-/// Why a message was not sent. Without details, which can contain addresses.
-#[derive(Debug)]
-pub(crate) enum MailError {
-    /// Trying again is useless.
-    Refused,
-    /// The mail server cannot be reached or wants to wait.
-    Later,
-}
+/// The mail server did not accept a message. Without details, which can contain addresses.
+struct NotSent;
 
 impl Mailer {
     fn new(
@@ -225,7 +251,7 @@ impl Mailer {
         Self::new(&settings, password, &state.origin).map(Some)
     }
 
-    async fn send(&self, to: &str, text: Text, middle: &str) -> Result<(), MailError> {
+    async fn send(&self, to: &str, text: Text, middle: &str) -> Result<(), NotSent> {
         let (subject, first) = text.words(self.language);
         let paragraphs = [first, middle, text.advice(self.language)];
         let body = paragraphs
@@ -235,7 +261,7 @@ impl Mailer {
             .join("\n\n");
         let message = Message::builder()
             .from(self.sender.clone())
-            .to(to.parse().map_err(|_| MailError::Refused)?)
+            .to(to.parse().map_err(|_| NotSent)?)
             .subject(format!("Cyphrnex: {subject}"))
             // Out of office replies would go to whoever reads the sender's mailbox.
             .raw_header(lettre::message::header::HeaderValue::new(
@@ -243,13 +269,18 @@ impl Mailer {
                 "auto-generated".to_owned(),
             ))
             .body(format!("{body}\n"))
-            .map_err(|_| MailError::Refused)?;
+            .map_err(|_| NotSent)?;
         // The library waits for each answer, but not for the whole conversation.
         match tokio::time::timeout(TIMEOUT * 2, self.transport.send(message)).await {
             Ok(Ok(_)) => Ok(()),
-            Ok(Err(error)) if error.is_permanent() => Err(MailError::Refused),
-            _ => Err(MailError::Later),
+            _ => Err(NotSent),
         }
+    }
+
+    /// Whether the mail server lets us in. Then a failure is about one message only.
+    async fn is_reachable(&self) -> bool {
+        let answer = tokio::time::timeout(TIMEOUT * 2, self.transport.test_connection()).await;
+        matches!(answer, Ok(Ok(true)))
     }
 }
 
@@ -395,6 +426,9 @@ pub(crate) async fn remove(
         .fetch_optional(&mut *transaction)
         .await?
         .ok_or(ApiError::NotFound)?;
+    sqlx::query("DELETE FROM mail_notices")
+        .execute(&mut *transaction)
+        .await?;
     Event::by(administrator.id(), Kind::MailRemoved)
         .name(&host)
         .record(&mut transaction)
@@ -417,77 +451,129 @@ pub(crate) async fn send_invitation(state: &AppState, email: &str, code: &str) -
     // The code is not part of the address, where it would end up in logs and histories.
     let middle = format!("{}\n\n{code}", state.origin);
     let result = mailer.send(email, Text::Invitation, &middle).await;
-    if let Err(error) = &result {
-        tracing::warn!(?error, "an invitation could not be sent");
+    if result.is_err() {
+        tracing::warn!("an invitation could not be sent");
     }
     note(&state.pool, result.is_err()).await;
     result.is_ok()
 }
 
-/// Sends the notices that are due. If the mail server is away, they wait for a day.
-pub async fn send_notices(state: &AppState) -> Result<(), sqlx::Error> {
-    let last: Option<i64> = sqlx::query_scalar("SELECT last_event FROM mail_settings")
-        .fetch_optional(&state.pool)
+/// Finds out which new events people have to hear about.
+async fn collect_notices(pool: &PgPool) -> Result<(), sqlx::Error> {
+    let mut transaction = pool.begin().await?;
+    let last: Option<i64> = sqlx::query_scalar("SELECT last_event FROM mail_settings FOR UPDATE")
+        .fetch_optional(&mut *transaction)
         .await?;
     let Some(last) = last else { return Ok(()) };
     // Numbers are given out before a transaction ends, so the newest events have to wait
     // until no earlier one can appear any more.
-    // A wrong second factor can happen many times. Once an hour is enough.
-    let rows = sqlx::query(
-        "SELECT e.id, e.kind, to_char(e.at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS at, a.email
-         FROM events e
-         LEFT JOIN accounts a ON NOT a.disabled
-            AND e.kind IN ('passwordChanged', 'recoveryCodeRenewed', 'accountRecovered',
-                'factorsChanged', 'factorsReset', 'wrongSecondFactor')
-            AND a.id = CASE WHEN e.kind = 'factorsReset' THEN e.subject_id ELSE e.actor_id END
-            AND e.at > now() - interval '1 day'
-            AND NOT EXISTS (SELECT 1 FROM events earlier
-                WHERE e.kind = 'wrongSecondFactor' AND earlier.kind = e.kind
-                  AND earlier.actor_id = e.actor_id AND earlier.id < e.id
-                  AND earlier.at > e.at - interval '1 hour')
-         WHERE e.id > $1 AND e.at < now() - interval '10 seconds'
-         ORDER BY e.id LIMIT $2",
+    let newest: Option<i64> = sqlx::query_scalar(
+        "SELECT coalesce(min(id) FILTER (WHERE at >= now() - interval '10 seconds') - 1, max(id))
+         FROM events WHERE id > $1",
     )
     .bind(last)
+    .fetch_one(&mut *transaction)
+    .await?;
+    let Some(newest) = newest.filter(|newest| *newest > last) else {
+        return Ok(());
+    };
+    let events: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM events
+         WHERE id > $1 AND id <= $2 AND at > now() - interval '1 day'
+           AND kind IN ('passwordChanged', 'recoveryCodeRenewed', 'accountRecovered',
+            'factorsChanged', 'factorsReset', 'wrongSecondFactor', 'backupCodeUsed',
+            'companySignInMissing')
+         ORDER BY id",
+    )
+    .bind(last)
+    .bind(newest)
+    .fetch_all(&mut *transaction)
+    .await?;
+    for event in events {
+        // Some things can happen many times. One message an hour is enough, counted from
+        // when it was really sent, or one that still waits.
+        sqlx::query(
+            "INSERT INTO mail_notices (event_id, account_id, kind, at)
+             SELECT e.id, a.id, e.kind, e.at FROM events e
+             JOIN accounts a ON NOT a.disabled
+                AND a.id = CASE WHEN e.kind = 'factorsReset' THEN e.subject_id ELSE e.actor_id END
+             WHERE e.id = $1
+               AND NOT (e.kind IN ('wrongSecondFactor', 'companySignInMissing')
+                AND EXISTS (SELECT 1 FROM mail_notices n
+                    WHERE n.account_id = a.id AND n.kind = e.kind
+                      AND CASE WHEN n.sent_at IS NULL THEN n.at > now() - interval '1 day'
+                        ELSE n.sent_at > e.at - interval '1 hour' END))
+               AND (SELECT count(*) FROM mail_notices n
+                WHERE n.account_id = a.id AND n.at > e.at - interval '1 hour') < $2
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(event)
+        .bind(MAX_HOURLY)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    sqlx::query("UPDATE mail_settings SET last_event = $1")
+        .bind(newest)
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query("DELETE FROM mail_notices WHERE at < now() - interval '2 days'")
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await
+}
+
+/// Sends the notices that are due. Each is tried for a day: if the mail server is away, all
+/// of them wait, and if it only refuses one, the others go on.
+pub async fn send_notices(state: &AppState) -> Result<(), sqlx::Error> {
+    collect_notices(&state.pool).await?;
+    let rows = sqlx::query(
+        "SELECT n.event_id, n.kind, a.email,
+            to_char(n.at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS at
+         FROM mail_notices n JOIN accounts a ON a.id = n.account_id
+         WHERE n.sent_at IS NULL AND n.next_attempt <= now()
+           AND n.at > now() - interval '1 day' AND NOT a.disabled
+         ORDER BY n.next_attempt, n.event_id LIMIT $1",
+    )
     .bind(BATCH)
     .fetch_all(&state.pool)
     .await?;
-    let Some(newest) = rows.last() else {
+    if rows.is_empty() {
         return Ok(());
+    }
+    let mailer = match Mailer::load(state).await {
+        Ok(Some(mailer)) => mailer,
+        Ok(None) => return Ok(()),
+        Err(_) => {
+            tracing::error!("the settings for email are not usable");
+            return Ok(());
+        }
     };
-    let newest: i64 = newest.try_get("id")?;
-
-    let mut mailer = None;
     for row in &rows {
-        let Some(email) = row.try_get::<Option<String>, _>("email")? else {
-            continue;
-        };
         let Some(text) = Text::of(row.try_get("kind")?) else {
             continue;
         };
-        if mailer.is_none() {
-            mailer = Mailer::load(state).await.ok().flatten();
-        }
-        let Some(mailer) = &mailer else {
-            tracing::error!("the settings for email are not usable");
-            return Ok(());
-        };
-        let id: i64 = row.try_get("id")?;
+        let email: String = row.try_get("email")?;
         let time: String = row.try_get("at")?;
         let result = mailer.send(&email, text, &format!("{time} UTC")).await;
         note(&state.pool, result.is_err()).await;
-        match result {
-            Ok(()) => {}
-            Err(MailError::Refused) => tracing::warn!("the mail server refused a notice"),
-            Err(MailError::Later) => {
-                tracing::warn!("the mail server does not answer, notices wait");
-                return Ok(());
-            }
-        }
-        // After each message, so that none is sent twice after an interruption.
-        handled(&state.pool, id).await?;
+        // Stored after each message, so that none is sent twice after an interruption.
+        let query = if result.is_ok() {
+            "UPDATE mail_notices SET sent_at = now() WHERE event_id = $1"
+        } else if mailer.is_reachable().await {
+            tracing::warn!("the mail server refused a notice");
+            "UPDATE mail_notices SET attempts = attempts + 1,
+                next_attempt = now() + make_interval(mins => least(power(2, attempts), 60)::integer)
+             WHERE event_id = $1"
+        } else {
+            tracing::warn!("the mail server does not let us in, notices wait");
+            return Ok(());
+        };
+        sqlx::query(query)
+            .bind(row.try_get::<i64, _>("event_id")?)
+            .execute(&state.pool)
+            .await?;
     }
-    handled(&state.pool, newest).await
+    Ok(())
 }
 
 /// Administrators see that something is wrong with the mail server.
@@ -499,14 +585,6 @@ async fn note(pool: &PgPool, failed: bool) {
     if result.is_err() {
         tracing::error!("the state of the email could not be stored");
     }
-}
-
-async fn handled(pool: &PgPool, event: i64) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE mail_settings SET last_event = $1 WHERE last_event < $1")
-        .bind(event)
-        .execute(pool)
-        .await
-        .map(|_| ())
 }
 
 /// Sends notices as they come up. Never returns.
