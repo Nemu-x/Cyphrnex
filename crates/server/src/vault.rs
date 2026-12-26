@@ -153,12 +153,14 @@ pub(crate) async fn add(
     State(state): State<AppState>,
     account: Member,
     Path(collection): Path<Uuid>,
-    Json(body): Json<AddRecords>,
+    Json(mut body): Json<AddRecords>,
 ) -> Result<StatusCode, ApiError> {
     check_batch(body.records.len())?;
     if body.records.iter().any(|new| new.body.revision != 1) {
         return Err(ApiError::BadRequest);
     }
+    // Always the same order, so that two requests never wait for each other.
+    body.records.sort_unstable_by_key(|new| new.record);
     let mut transaction = state.pool.begin().await?;
     let collection = Access::to_write(&mut transaction, &account, collection).await?;
     for new in body.records {

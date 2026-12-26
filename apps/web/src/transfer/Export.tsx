@@ -17,6 +17,7 @@ export function Export({ vault }: { vault: OpenVault }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [status, setStatus] = useState<'working' | 'done' | null>(null);
+  const [saved, setSaved] = useState(0);
 
   async function save() {
     setError('');
@@ -39,6 +40,8 @@ export function Export({ vault }: { vault: OpenVault }) {
       setPassphrase('');
       setRepeated('');
       setPassword('');
+      const records = vault.records();
+      setSaved(records.filter((r) => r.deletedAt === null && chosen.includes(r.collection)).length);
       setStatus('done');
     } catch (cause) {
       const code = errorCode(cause);
@@ -112,8 +115,13 @@ export function Export({ vault }: { vault: OpenVault }) {
         {error}
       </p>
       <p className="message" role="status">
-        {status === 'done' && t('export.done')}
+        {status === 'done' && `${t('export.count', { count: saved })} ${t('export.done')}`}
       </p>
+      {status === 'done' && vault.rejected > 0 && (
+        <p className="error" role="alert">
+          {t('export.incomplete', { count: vault.rejected })}
+        </p>
+      )}
     </form>
   );
 }

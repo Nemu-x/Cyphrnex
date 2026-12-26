@@ -27,7 +27,15 @@ export function Import({ vault, onChanged }: Props) {
   /** The codes seen by the camera, or null while it is off. */
   const [scanned, setScanned] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ErrorCode | null>(null);
+  const [error, setError] = useState<ErrorCode | 'oneFile' | null>(null);
+  const isShown = useRef(false);
+
+  useEffect(() => {
+    isShown.current = true;
+    return () => {
+      isShown.current = false;
+    };
+  }, []);
 
   // The content is erased as soon as nobody needs it.
   useEffect(
@@ -41,7 +49,13 @@ export function Import({ vault, onChanged }: Props) {
     setBusy(true);
     setError(null);
     try {
-      setOpened(await action());
+      const file = await action();
+      if (!isShown.current) {
+        // Nobody would close it.
+        file.close();
+        return;
+      }
+      setOpened(file);
       setLocked(null);
       setPassphrase('');
     } catch (cause) {
@@ -59,6 +73,10 @@ export function Import({ vault, onChanged }: Props) {
         for (const image of files) codes.push(...(await readOtpImage(image)));
         return vault.openCodes([...new Set(codes)]);
       });
+      return;
+    }
+    if (files.length > 1) {
+      setError('oneFile');
       return;
     }
     await run(async () => {
@@ -180,7 +198,10 @@ export function Import({ vault, onChanged }: Props) {
             disabled={scanned.length === 0}
             onClick={() => {
               setScanned(null);
-              setOpened(vault.openCodes(scanned));
+              void run(async () => {
+                await Promise.resolve();
+                return vault.openCodes(scanned);
+              });
             }}
           >
             {t('import.continue')}
@@ -188,7 +209,9 @@ export function Import({ vault, onChanged }: Props) {
         </div>
       )}
       <p className="error" role="alert">
-        {error && !(locked && error === 'passphraseNeeded') && t(`error.${error}`)}
+        {error &&
+          !(locked && error === 'passphraseNeeded') &&
+          t(error === 'oneFile' ? 'import.oneFile' : `error.${error}`)}
       </p>
     </>
   );

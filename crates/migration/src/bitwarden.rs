@@ -7,7 +7,8 @@ use cyphrnex_vault::{FieldKind, Item, ItemKind, SecretString};
 use serde_json::{Map, Value};
 
 use crate::plan::{
-    IssueKind, ParseError, Plan, Source, add_otp, empty_item, field, filled, read_otp, title_from,
+    IssueKind, ParseError, Plan, Source, add_otp, check_folder, empty_item, field, filled,
+    read_otp, title_from,
 };
 
 type Object = Map<String, Value>;
@@ -33,6 +34,9 @@ const KNOWN: [&str; 18] = [
     "sshKey",
     "type",
 ];
+
+/// The part of a record that belongs to its type.
+const PARTS: [&str; 5] = ["card", "identity", "login", "secureNote", "sshKey"];
 
 const CARD: [(&str, &str, FieldKind); 4] = [
     ("cardholderName", "cardholder", FieldKind::Text),
@@ -97,6 +101,12 @@ fn is_blank(value: &Value) -> bool {
     }
 }
 
+/// Whether an object contains nothing but the kind of a note, or blank values.
+fn is_blank_part(value: &Value) -> bool {
+    let object = value.as_object();
+    object.map_or_else(|| is_blank(value), |object| object.values().all(is_blank))
+}
+
 /// Reports everything that is filled in and nobody looked at.
 fn report_unknown(object: &Object, prefix: &str, known: &[&str], issues: &mut Vec<IssueKind>) {
     for (name, value) in object {
@@ -131,6 +141,7 @@ fn copy(
         .map(|(name, ..)| *name)
         .chain(joined.iter().copied())
         .collect();
+    check_types(object, prefix, joined, &[], issues);
     report_unknown(object, prefix, &known, issues);
 }
 
@@ -200,6 +211,14 @@ fn convert(record: &Object, title: &str, issues: &mut Vec<IssueKind>) -> Option<
         issues.push(IssueKind::MalformedField(part.to_owned()));
     }
     let content = content.as_object().unwrap_or(&nothing);
+    for other in PARTS.iter().filter(|other| **other != part) {
+        if record
+            .get(*other)
+            .is_some_and(|value| !is_blank_part(value))
+        {
+            issues.push(IssueKind::UnmappedField((*other).to_owned()));
+        }
+    }
     match kind {
         ItemKind::WebsiteLogin => read_login(&mut item, content, issues),
         ItemKind::PaymentCard => {
@@ -238,7 +257,8 @@ fn convert(record: &Object, title: &str, issues: &mut Vec<IssueKind>) -> Option<
         _ => {}
     }
     let texts = ["name", "notes", "folderId"];
-    check_types(record, "", &texts, &["fields"], issues);
+    let lists = ["fields", "passwordHistory", "collectionIds"];
+    check_types(record, "", &texts, &lists, issues);
     for custom in list(record, "fields") {
         let name = custom
             .get("name")
@@ -269,7 +289,10 @@ fn convert(record: &Object, title: &str, issues: &mut Vec<IssueKind>) -> Option<
     if old > 0 {
         issues.push(IssueKind::HistoryNotIncluded(old));
     }
-    if text(record, "deletedDate").is_some() {
+    if record
+        .get("deletedDate")
+        .is_some_and(|date| !is_blank(date))
+    {
         issues.push(IssueKind::Deleted);
     }
     report_unknown(record, "", &KNOWN, issues);
@@ -294,6 +317,9 @@ pub(crate) fn read(root: &Object) -> Result<Plan, ParseError> {
             Some((id, path(folder.get("name")?.as_str()?)))
         })
         .collect();
+    for folder in folders.values() {
+        check_folder(folder)?;
+    }
     let mut plan = Plan::new(Source::Bitwarden);
     let records = root
         .get("items")
@@ -309,13 +335,13 @@ pub(crate) fn read(root: &Object) -> Result<Plan, ParseError> {
         if places.next().is_some() {
             issues.push(IssueKind::SeveralFolders);
         }
-        let folder = place
-            .and_then(|id| folders.get(id))
-            .cloned()
-            .unwrap_or_default();
+        let folder = place.and_then(|id| folders.get(id));
+        if place.is_some() && folder.is_none() {
+            issues.push(IssueKind::UnmappedField("folderId".to_owned()));
+        }
         let title = text(record, "name").map_or_else(|| title_from(None, None), str::to_owned);
         let item = convert(record, &title, &mut issues);
-        plan.add(&folder, title, item, issues);
+        plan.add(folder.map_or(&[], Vec::as_slice), &title, item, issues)?;
     }
     Ok(plan)
 }

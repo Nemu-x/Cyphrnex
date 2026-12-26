@@ -8,7 +8,7 @@ use cyphrnex_vault::{
 };
 use serde_json::{Map, Value};
 
-use crate::plan::{IssueKind, ParseError, Plan, Source, field};
+use crate::plan::{IssueKind, ParseError, Plan, Source, check_folder, field};
 
 /// Bookkeeping that carries no user data, plus autofill behaviour that Cyphrnex
 /// deliberately resets to its own safe defaults.
@@ -213,10 +213,11 @@ pub(crate) fn read(root: &Map<String, Value>) -> Result<Plan, ParseError> {
 }
 
 fn visit(folder: &Map<String, Value>, path: &[String], plan: &mut Plan) -> Result<(), ParseError> {
+    check_folder(path)?;
     for record in children(folder, "items")? {
         let mut issues = Vec::new();
         let item = convert(record, &mut issues);
-        plan.add(path, title_of(record), item, issues);
+        plan.add(path, &title_of(record), item, issues)?;
     }
     for child in children(folder, "folders")? {
         let name = text(child, "name").unwrap_or_else(|| "Unnamed folder".to_owned());

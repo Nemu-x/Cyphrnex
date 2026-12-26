@@ -277,6 +277,10 @@ export const en = {
     chooseQr: 'Choose QR code picture',
     qrDone: 'QR code read. The picture was not uploaded or stored.',
     severalOtps: 'The code contains several authenticators. Which one belongs to this record?',
+    unusableOtps_one:
+      '{{count}} entry of the code cannot be used, for example because it counts instead of using the time.',
+    unusableOtps_other:
+      '{{count}} entries of the code cannot be used, for example because they count instead of using the time.',
     severalOtpsHint: 'To add all of them as separate records, use “Import and export”.',
   },
   authenticator: {
@@ -627,6 +631,7 @@ export const en = {
       'Whoever scans or photographs this code can create the same one-time codes. Make sure nobody is watching.',
   },
   import: {
+    oneFile: 'Choose one file at a time. Only pictures can be read together.',
     title: 'Import',
     hint: 'Choose a file of another password manager. It is read and encrypted on this device, and nothing is stored before you confirm.',
     choose: 'Choose file or QR codes',
@@ -704,6 +709,9 @@ export const en = {
       unmappedField: 'Not imported: {{detail}}',
       attachments: 'Attachments are not part of the import: {{detail}}',
       history: 'Earlier passwords are not part of the import: {{detail}}',
+      looksLikeRows:
+        'This looks like several records in one. Check the quotation marks in the file: {{detail}}',
+      tooLarge: 'The record is too large.',
       missingCodes: 'This is one part of a larger export. Missing QR codes: {{detail}}',
       severalFolders: 'It was in several places. The first one is used.',
       weakOtp: 'The authenticator key is shorter than recommended.',
@@ -711,6 +719,10 @@ export const en = {
     },
   },
   export: {
+    count_one: '{{count}} record.',
+    count_other: '{{count}} records.',
+    incomplete_one: '{{count}} record could not be verified and is not in the file.',
+    incomplete_other: '{{count}} records could not be verified and are not in the file.',
     title: 'Encrypted export',
     hint: 'Saves all records in one file, encrypted with a passphrase. You can import it on any Cyphrnex server, and open it with the free program age. Records in the trash and earlier versions are not included.',
     passphrase: 'Passphrase for the file',
@@ -728,7 +740,7 @@ export const en = {
     damagedFile: 'The file is damaged or incomplete.',
     encryptedFile:
       'This file is encrypted by the other program. Export it there without encryption, or as described above.',
-    fileTooLarge: 'The file is too large.',
+    fileTooLarge: 'The file is too large or contains too much.',
     passphraseNeeded: 'This file needs its passphrase.',
     unknownFormat: 'The format of this file is not supported.',
     wrongPassphrase: 'The passphrase is wrong, or the file is damaged.',

@@ -8,7 +8,8 @@ use quick_xml::{
 };
 
 use crate::plan::{
-    IssueKind, ParseError, Plan, Source, add_otp, empty_item, field, filled, read_otp, title_from,
+    IssueKind, ParseError, Plan, Source, add_otp, check_folder, empty_item, field, filled,
+    read_otp, title_from,
 };
 
 /// Groups in groups. Also protects the stack.
@@ -175,6 +176,10 @@ fn convert(entry: &Element, issues: &mut Vec<IssueKind>) -> (String, Item) {
         let Some(text) = filled(&value.text) else {
             continue;
         };
+        // Stands for a value of another entry. As text it would look like the password.
+        if text.to_ascii_uppercase().contains("{REF:") {
+            issues.push(IssueKind::MalformedField((*key).to_owned()));
+        }
         let (name, kind) = match *key {
             "Title"
             | "URL"
@@ -237,28 +242,62 @@ fn convert(entry: &Element, issues: &mut Vec<IssueKind>) -> (String, Item) {
     if expires {
         issues.push(IssueKind::UnmappedField("ExpiryTime".to_owned()));
     }
+    report_rest(entry, issues);
     (title, item)
+}
+
+/// Reports what has no place in a record.
+fn report_rest(entry: &Element, issues: &mut Vec<IssueKind>) {
+    let mut report = |name: &str| issues.push(IssueKind::UnmappedField(name.to_owned()));
+    if filled(entry.text_of("OverrideURL")).is_some() {
+        report("OverrideURL");
+    }
+    let typing = entry.get("AutoType");
+    if typing.is_some_and(|typing| {
+        filled(typing.text_of("DefaultSequence")).is_some() || typing.get("Association").is_some()
+    }) {
+        report("AutoType");
+    }
+    let data = entry.all("CustomData").flat_map(|data| data.all("Item"));
+    // KeePassXC notes there for itself when it changed something.
+    if data.into_iter().any(|item| {
+        let key = item.text_of("Key");
+        !key.starts_with('_') && !key.starts_with("KPXC") && !key.starts_with("KeePassXC")
+    }) {
+        report("CustomData");
+    }
 }
 
 fn has_encrypted(element: &Element) -> bool {
     element.is_encrypted || element.children.iter().any(has_encrypted)
 }
 
-fn visit(group: &Element, path: &[String], trash: Option<&str>, is_deleted: bool, plan: &mut Plan) {
+fn visit(
+    group: &Element,
+    path: &[String],
+    trash: Option<&str>,
+    is_deleted: bool,
+    plan: &mut Plan,
+) -> Result<(), ParseError> {
+    check_folder(path)?;
     let is_trash = trash.is_some_and(|trash| trash == group.text_of("UUID").trim());
     let is_deleted = is_deleted || is_trash;
+    if !is_deleted && filled(group.text_of("Notes")).is_some() {
+        plan.report(path, IssueKind::UnmappedField("Notes".to_owned()))?;
+    }
     for entry in group.all("Entry") {
         let mut issues = Vec::new();
         let (title, item) = convert(entry, &mut issues);
         if is_deleted {
             issues = vec![IssueKind::Deleted];
         }
-        plan.add(path, title, Some(item), issues);
+        plan.add(path, &title, Some(item), issues)?;
     }
     for child in group.all("Group") {
         let name = child.text_of("Name").trim().to_owned();
-        visit(child, &[path, &[name]].concat(), trash, is_deleted, plan);
+        visit(child, &[path, &[name]].concat(), trash, is_deleted, plan)?;
     }
+    Ok(())
 }
 
 pub(crate) fn read(text: &str) -> Result<Plan, ParseError> {
@@ -276,7 +315,7 @@ pub(crate) fn read(text: &str) -> Result<Plan, ParseError> {
     let mut plan = Plan::new(Source::KeePass);
     // The outermost group is the database itself.
     for database in file.get("Root").ok_or(ParseError::Malformed)?.all("Group") {
-        visit(database, &[], trash, false, &mut plan);
+        visit(database, &[], trash, false, &mut plan)?;
     }
     Ok(plan)
 }

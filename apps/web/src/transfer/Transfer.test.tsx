@@ -187,6 +187,54 @@ describe('export', () => {
   });
 });
 
+describe('files that need care', () => {
+  it('erases a file that opens after the page was left', async () => {
+    const { vault, user } = await open();
+    const close = vi.fn();
+    const openImport = vault.openImport.bind(vault);
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vault.openImport = async (file) => {
+      await gate;
+      return { ...(await openImport(file)), close };
+    };
+    await choose(user);
+    await user.click(button('Settings'));
+    release?.();
+    await waitFor(() => {
+      expect(close).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('does not ignore a second file', async () => {
+    const { vault, user } = await open();
+    const openImport = vi.spyOn(vault, 'openImport');
+    const files = ['personal.json', 'company.json'].map((name) => new File(['synthetic'], name));
+    await user.upload(screen.getByLabelText('Choose file or QR codes'), files);
+    expect(await screen.findByText(/one file at a time/)).toBeTruthy();
+    expect(openImport).not.toHaveBeenCalled();
+  });
+
+  it('says how much an export contains and what is missing', async () => {
+    const vault = createFakeVault([login('Mail', 'alice'), login('Bank', 'alice')]);
+    const incomplete = { ...vault, rejected: 2, strength: () => 4 as const };
+    URL.createObjectURL = () => 'blob:synthetic';
+    URL.revokeObjectURL = () => undefined;
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const user = await unlock(incomplete);
+    await user.click(button('Import and export'));
+    for (const label of ['Passphrase for the file', 'Repeat the passphrase']) {
+      await user.type(screen.getByLabelText(label), 'several random words');
+    }
+    await user.type(screen.getByLabelText('Master password'), PASSWORD);
+    await user.click(button('Save encrypted file'));
+    expect(await screen.findByText(/^2 records\./)).toBeTruthy();
+    expect(screen.getByText(/2 records could not be verified/)).toBeTruthy();
+  });
+});
+
 describe('QR code of a record', () => {
   it('appears only after the master password', async () => {
     const vault = createFakeVault([login('GitHub', 'dev', { otps: [{ secret: 'MFRGG' }] })]);

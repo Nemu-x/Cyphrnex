@@ -14,5 +14,5 @@ pub use generator::{
     password_strength,
 };
 pub use item::{Field, FieldKind, Item, ItemKind};
-pub use otp::{OtpAlgorithm, OtpError, TotpConfig};
+pub use otp::{EnrolmentKey, OtpAlgorithm, OtpError, TotpConfig};
 pub use secrecy::{ExposeSecret, SecretString};

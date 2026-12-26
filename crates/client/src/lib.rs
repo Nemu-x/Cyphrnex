@@ -30,14 +30,16 @@ pub use vault::{
     OtpSummary, PreparedSave, Revision, Summary, Vault,
 };
 
-/// The `otpauth://` links in the texts of QR codes. A code can contain several of them.
+/// The `otpauth://` links in the texts of QR codes, and the number of entries that cannot be
+/// used. A code can contain several of them.
 #[must_use]
-pub fn otp_links(texts: &[String]) -> Vec<SecretString> {
-    let codes = cyphrnex_migration::read_codes(texts);
-    codes
+pub fn otp_links(texts: &[String]) -> (Vec<SecretString>, usize) {
+    let (codes, unusable) = cyphrnex_migration::read_codes(texts);
+    let links = codes
         .iter()
         .map(cyphrnex_vault::TotpConfig::to_uri)
-        .collect()
+        .collect();
+    (links, unusable)
 }
 
 /// Creates a random password.

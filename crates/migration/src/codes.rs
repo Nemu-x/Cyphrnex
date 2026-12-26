@@ -1,19 +1,30 @@
 //! QR codes of authenticator apps, also the export of Google Authenticator, which puts up
 //! to ten enrolments into one code.
 
+use std::collections::{HashMap, HashSet};
+
 use cyphrnex_vault::{ItemKind, OtpAlgorithm, OtpError, TotpConfig};
 use data_encoding::{BASE32_NOPAD, BASE64};
 use zeroize::Zeroizing;
 
-use crate::plan::{Issue, IssueKind, Plan, Source, add_otp, empty_item};
+use crate::plan::{IssueKind, ParseError, Plan, Source, add_otp, empty_item};
 
 const SEVERAL: &str = "otpauth-migration://offline?";
 
 /// The enrolments of one QR code.
 struct Codes {
     otps: Vec<Result<TotpConfig, OtpError>>,
-    /// Which part of a larger export it is, and how many there are.
-    part: (u64, u64),
+    /// Of an export of several.
+    part: Option<ExportPart>,
+}
+
+#[derive(Default)]
+struct ExportPart {
+    /// The same for all parts of one export.
+    batch: u64,
+    index: u64,
+    /// How many parts there are.
+    size: u64,
 }
 
 /// A field of the binary format of protocol buffers.
@@ -103,7 +114,7 @@ fn read(text: &str) -> Option<Codes> {
         let start = text.get(..8)?;
         return start.eq_ignore_ascii_case("otpauth:").then(|| Codes {
             otps: vec![TotpConfig::from_uri(text)],
-            part: (0, 1),
+            part: None,
         });
     }
     let url = url::Url::parse(text).ok()?;
@@ -112,45 +123,51 @@ fn read(text: &str) -> Option<Codes> {
     let data = Zeroizing::new(data.replace(' ', "+"));
     let data = Zeroizing::new(BASE64.decode(data.as_bytes()).ok()?);
     let mut parts = Parts(&data);
-    let mut codes = Codes {
-        otps: Vec::new(),
-        part: (0, 1),
-    };
+    let mut otps = Vec::new();
+    let mut part = ExportPart::default();
     while !parts.0.is_empty() {
         match parts.next()? {
-            (1, Part::Bytes(bytes)) => codes.otps.push(read_enrolment(bytes)),
-            (3, Part::Number(number)) => codes.part.1 = number,
-            (4, Part::Number(number)) => codes.part.0 = number,
+            (1, Part::Bytes(bytes)) => otps.push(read_enrolment(bytes)),
+            (3, Part::Number(number)) => part.size = number,
+            (4, Part::Number(number)) => part.index = number,
+            (5, Part::Number(number)) => part.batch = number,
             _ => {}
         }
     }
-    Some(codes)
+    Some(Codes {
+        otps,
+        part: Some(part),
+    })
 }
 
-/// All enrolments that can be used in the texts of QR codes. Other texts are left out.
+/// All enrolments that can be used in the texts of QR codes, and how many of them cannot.
+/// Other texts are left out.
 #[must_use]
-pub fn read_codes(texts: &[impl AsRef<str>]) -> Vec<TotpConfig> {
+pub fn read_codes(texts: &[impl AsRef<str>]) -> (Vec<TotpConfig>, usize) {
     let codes = texts.iter().filter_map(|text| read(text.as_ref()));
-    codes
-        .flat_map(|codes| codes.otps)
-        .filter_map(Result::ok)
-        .collect()
+    let all: Vec<_> = codes.flat_map(|codes| codes.otps).collect();
+    let count = all.len();
+    let usable: Vec<_> = all.into_iter().filter_map(Result::ok).collect();
+    let unusable = count - usable.len();
+    (usable, unusable)
 }
 
 /// Plans a record for each enrolment in the texts of QR codes.
-#[must_use]
-pub fn plan_codes(texts: &[impl AsRef<str>]) -> Plan {
+pub fn plan_codes(texts: &[impl AsRef<str>]) -> Result<Plan, ParseError> {
     let mut plan = Plan::new(Source::Codes);
-    let mut parts = Vec::new();
-    let mut total = 0;
+    // The parts that were seen and the size of each export.
+    let mut exports: HashMap<u64, (HashSet<u64>, u64)> = HashMap::new();
     for text in texts {
         let Some(codes) = read(text.as_ref()) else {
             let kind = IssueKind::UnsupportedType("QR".to_owned());
-            plan.add(&[], "QR".to_owned(), None, vec![kind]);
+            plan.add(&[], "QR", None, vec![kind])?;
             continue;
         };
-        total = total.max(codes.part.1);
-        parts.push(codes.part.0);
+        if let Some(part) = codes.part {
+            let (seen, size) = exports.entry(part.batch).or_default();
+            seen.insert(part.index);
+            *size = part.size.max(*size);
+        }
         for otp in codes.otps {
             let title = otp.as_ref().map_or_else(
                 |_| "QR".to_owned(),
@@ -163,22 +180,18 @@ pub fn plan_codes(texts: &[impl AsRef<str>]) -> Plan {
             let mut item = empty_item(ItemKind::Authenticator, title.clone());
             let mut issues = Vec::new();
             add_otp(&mut item, otp, &mut issues);
-            plan.add(&[], title, Some(item), issues);
+            plan.add(&[], &title, Some(item), issues)?;
         }
     }
-    parts.sort_unstable();
-    parts.dedup();
-    let missing = usize::try_from(total)
-        .unwrap_or(usize::MAX)
-        .saturating_sub(parts.len());
-    if missing > 0 && !parts.is_empty() {
-        plan.issues.push(Issue {
-            location: Vec::new(),
-            kind: IssueKind::MissingCodes(missing),
-        });
+    let missing = exports.values().fold(0, |sum: usize, (seen, size)| {
+        let size = usize::try_from(*size).unwrap_or(usize::MAX);
+        sum.saturating_add(size.saturating_sub(seen.len()))
+    });
+    if missing > 0 {
+        plan.report(&[], IssueKind::MissingCodes(missing))?;
     }
     plan.report_duplicate_otps();
-    plan
+    Ok(plan)
 }
 
 #[cfg(test)]
@@ -219,8 +232,8 @@ mod tests {
             vec![2 << 3, 1, 3 << 3, 2, 4 << 3, 0],
         ];
         let text = link(&payload.concat());
-        let otps = read_codes(&[text.as_str(), "https://example.com"]);
-        assert_eq!(otps.len(), 2);
+        let (otps, unusable) = read_codes(&[text.as_str(), "https://example.com"]);
+        assert_eq!((otps.len(), unusable), (2, 2));
         // The value from RFC 6238, shortened to six digits.
         assert_eq!(otps[0].code_at(59).expose_secret(), "287082");
         assert_eq!(otps[0].issuer.as_deref(), Some("Example"));
@@ -230,7 +243,7 @@ mod tests {
             ("SHA256", 8)
         );
 
-        let plan = plan_codes(&[text.as_str(), "https://example.com"]);
+        let plan = plan_codes(&[text.as_str(), "https://example.com"]).unwrap();
         assert_eq!((plan.items.len(), plan.blocked), (2, 3));
         assert_eq!(plan.items[1].item.title, "bob");
         let missing = plan.issues.last().unwrap();
@@ -247,9 +260,30 @@ mod tests {
             &link(&bytes(1, &[0x0a, 0x7f])),
             &link(&[0x0a, 0x7f]),
         ] {
-            assert!(read_codes(&[text]).is_empty(), "{text}");
+            assert!(read_codes(&[text]).0.is_empty(), "{text}");
         }
         let usual = "otpauth://totp/A:b?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&period=60";
-        assert_eq!(read_codes(&[usual])[0].period(), 60);
+        assert_eq!(read_codes(&[usual]).0[0].period(), 60);
+    }
+
+    #[test]
+    fn parts_are_counted_for_each_export() {
+        let part = |index: u8, size: u8, batch: u8| {
+            let numbers = vec![2 << 3, 1, 3 << 3, size, 4 << 3, index, 5 << 3, batch];
+            link(&[enrolment("a", "", [1, 1, 2]), numbers].concat())
+        };
+        let missing = |texts: &[String]| {
+            let plan = plan_codes(texts).unwrap();
+            let count = plan.issues.iter().find_map(|issue| match issue.kind {
+                IssueKind::MissingCodes(count) => Some(count),
+                _ => None,
+            });
+            count.unwrap_or_default()
+        };
+        assert_eq!(missing(&[part(0, 2, 7), part(1, 2, 7)]), 0);
+        // Another code is no part of it, and neither is one of another export.
+        let usual = "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ".to_owned();
+        assert_eq!(missing(&[usual, part(1, 2, 7)]), 1);
+        assert_eq!(missing(&[part(0, 2, 7), part(1, 2, 9)]), 2);
     }
 }

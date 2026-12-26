@@ -11,9 +11,13 @@ pub fn read_qr_codes(brightness: &[u8], width: usize) -> Vec<SecretString> {
         return Vec::new();
     }
     let height = brightness.len() / width;
-    // Applications with a dark theme often show light codes on a dark background.
+    // Applications with a dark theme often show light codes on a dark background. Looking a
+    // second time costs much in pictures full of noise, so only if nothing was found.
     let mut found: Vec<SecretString> = Vec::new();
     for inversion in [0x00, 0xFF] {
+        if !found.is_empty() {
+            break;
+        }
         let mut image = PreparedImage::prepare_from_greyscale(width, height, |x, y| {
             brightness.get(y * width + x).copied().unwrap_or(0xFF) ^ inversion
         });

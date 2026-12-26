@@ -4,15 +4,19 @@
 //! here writes anything: the caller sends what [`Vault::prepare_import`] returns.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{Read, Write},
     iter,
 };
 
+use cyphrnex_crypto::MAX_RECORD_LEN;
 use cyphrnex_migration::{
-    IssueKind, ParseError, Plan, Severity, Source, plan_codes, plan_import, write_export,
+    IssueKind, MAX_EXPORT_BYTES, MAX_RECORDS, ParseError, Plan, Severity, Source, plan_codes,
+    plan_import, write_export,
 };
-use cyphrnex_vault::{ExposeSecret, Item, ItemKind, SecretString, TotpConfig, password_strength};
+use cyphrnex_vault::{
+    EnrolmentKey, ExposeSecret, FieldKind, Item, ItemKind, SecretString, password_strength,
+};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -156,6 +160,7 @@ fn describe(kind: &IssueKind) -> (&'static str, String) {
         IssueKind::UnmappedField(name) => ("unmappedField", name.clone()),
         IssueKind::AttachmentsNotIncluded(count) => ("attachments", count.to_string()),
         IssueKind::HistoryNotIncluded(count) => ("history", count.to_string()),
+        IssueKind::LooksLikeRows(name) => ("looksLikeRows", name.clone()),
         IssueKind::MissingCodes(count) => ("missingCodes", count.to_string()),
         IssueKind::SeveralFolders => ("severalFolders", String::new()),
         IssueKind::WeakOtpSecret => ("weakOtp", String::new()),
@@ -163,8 +168,10 @@ fn describe(kind: &IssueKind) -> (&'static str, String) {
     }
 }
 
+/// Never a concealed value: it is shown in lists.
 fn username(item: &Item) -> Option<&str> {
-    let field = item.fields.iter().find(|field| field.name == "username")?;
+    let mut fields = item.fields.iter();
+    let field = fields.find(|field| field.name == "username" && field.kind == FieldKind::Text)?;
     Some(field.value.expose_secret()).filter(|name| !name.is_empty())
 }
 
@@ -186,20 +193,22 @@ impl Import {
     /// Reads a file of another program or an encrypted export.
     pub fn open(file: &[u8], passphrase: Option<&SecretString>) -> Result<Self, ClientError> {
         if !is_encrypted_export(file) {
-            return Ok(Self::new(plan_import(file)?));
+            return Self::new(plan_import(file)?);
         }
         let passphrase = passphrase.ok_or(ClientError::PassphraseNeeded)?;
-        Ok(Self::new(plan_import(&decrypt(file, passphrase)?)?))
+        Self::new(plan_import(&decrypt(file, passphrase)?)?)
     }
 
     /// Reads the texts of QR codes.
-    #[must_use]
-    pub fn from_codes(texts: &[String]) -> Self {
-        Self::new(plan_codes(texts))
+    pub fn from_codes(texts: &[String]) -> Result<Self, ClientError> {
+        Self::new(plan_codes(texts)?)
     }
 
-    fn new(plan: Plan) -> Self {
+    fn new(plan: Plan) -> Result<Self, ClientError> {
         let mut folders: Vec<Vec<String>> = Vec::new();
+        let mut positions: HashMap<Vec<String>, usize> = HashMap::new();
+        let mut blocked = plan.blocked;
+        let mut too_large = Vec::new();
         let mut entries = Vec::with_capacity(plan.items.len());
         for planned in plan.items {
             let mut item = planned.item;
@@ -209,9 +218,22 @@ impl Import {
             if plan.source != Source::Cyphrnex && !tag.is_empty() && !item.tags.contains(&tag) {
                 item.tags.push(tag);
             }
-            let known = folders.iter().position(|known| *known == planned.folder);
-            let folder = known.unwrap_or_else(|| {
-                folders.push(planned.folder);
+            if item.to_document()?.len() > MAX_RECORD_LEN {
+                blocked += 1;
+                too_large.push(IssueView {
+                    location: [
+                        planned.folder.as_slice(),
+                        &[item.title.chars().take(100).collect()],
+                    ]
+                    .concat(),
+                    kind: "tooLarge",
+                    detail: String::new(),
+                    blocking: true,
+                });
+                continue;
+            }
+            let folder = *positions.entry(planned.folder).or_insert_with_key(|path| {
+                folders.push(path.clone());
                 folders.len() - 1
             });
             entries.push((folder, item));
@@ -225,26 +247,31 @@ impl Import {
                 blocking: issue.kind.severity() == Severity::Blocking,
             }
         });
-        Self {
+        Ok(Self {
             source: plan.source,
             folders,
             entries,
-            blocked: plan.blocked,
-            issues: issues.collect(),
-        }
+            blocked,
+            issues: issues.chain(too_large).collect(),
+        })
     }
 
     /// Describes the content.
     #[must_use]
     pub fn view(&self) -> ImportView {
-        let count = |folder| self.entries.iter().filter(|(f, _)| *f == folder).count();
-        let folders = self.folders.iter().enumerate();
+        let mut counts = vec![0; self.folders.len()];
+        for (folder, _) in &self.entries {
+            if let Some(count) = counts.get_mut(*folder) {
+                *count += 1;
+            }
+        }
+        let folders = self.folders.iter().zip(counts);
         ImportView {
             source: self.source,
             folders: folders
-                .map(|(index, path)| FolderView {
+                .map(|(path, count)| FolderView {
                     path: path.clone(),
-                    count: count(index),
+                    count,
                 })
                 .collect(),
             entries: self
@@ -282,8 +309,11 @@ impl Vault {
         for entry in active() {
             present.insert((entry.collection, digest(&entry.item)?), true);
         }
-        let similar: Vec<_> = active().map(|entry| likeness(&entry.item)).collect();
-        let otps: Vec<&TotpConfig> = active().flat_map(|entry| &entry.item.otps).collect();
+        let similar: HashSet<_> = active().map(|entry| likeness(&entry.item)).collect();
+        let otps: HashSet<EnrolmentKey<'_>> = active()
+            .flat_map(|entry| &entry.item.otps)
+            .map(|otp| otp.enrolment_key())
+            .collect();
         let states = import.entries.iter().map(|(folder, item)| {
             let Some(target) = targets.get(*folder).copied().flatten() else {
                 return Ok(ImportState::Skipped);
@@ -298,7 +328,7 @@ impl Vault {
                         || item
                             .otps
                             .iter()
-                            .any(|otp| otps.iter().any(|o| o.is_same_enrolment(otp)));
+                            .any(|otp| otps.contains(&otp.enrolment_key()));
                     if is_similar {
                         ImportState::Similar
                     } else {
@@ -357,12 +387,24 @@ impl Vault {
         {
             return Err(ClientError::UnknownRecord);
         }
-        let records = self
+        let records: Vec<_> = self
             .entries
             .values()
-            .filter(|entry| entry.deleted_at.is_none() && collections.contains(&entry.collection));
-        let content =
-            write_export(records.map(|entry| (self.path(entry.collection), &entry.item)))?;
+            .filter(|entry| entry.deleted_at.is_none() && collections.contains(&entry.collection))
+            .collect();
+        // A file that nobody can open again would be worse than none.
+        let too_large = ClientError::Import(ParseError::TooLarge);
+        if records.len() > MAX_RECORDS {
+            return Err(too_large);
+        }
+        let content = write_export(
+            records
+                .iter()
+                .map(|entry| (self.path(entry.collection), &entry.item)),
+        )?;
+        if content.len() > MAX_EXPORT_BYTES {
+            return Err(too_large);
+        }
         encrypt(&content, passphrase)
     }
 }

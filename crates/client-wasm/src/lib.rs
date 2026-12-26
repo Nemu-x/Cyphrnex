@@ -316,6 +316,12 @@ impl Vault {
             .map_err(to_js)
     }
 
+    /// Erases a prepared change that was not stored.
+    pub fn forget(&mut self, record: &str) -> Result<()> {
+        self.0.forget(record_id(record)?);
+        Ok(())
+    }
+
     /// Opens the history of a record and describes it as JSON.
     #[wasm_bindgen(js_name = openHistory)]
     pub fn open_history(&mut self, record: &str, history: &str) -> Result<String> {
@@ -463,7 +469,7 @@ impl Import {
     pub fn from_codes(texts: &str) -> Result<Self> {
         let texts =
             Zeroizing::new(serde_json::from_str::<Vec<String>>(texts).map_err(|_| internal())?);
-        Ok(Self(CoreImport::from_codes(&texts)))
+        Ok(Self(CoreImport::from_codes(&texts).map_err(to_js)?))
     }
 
     /// Describes the content without concealed values, as JSON.
@@ -620,17 +626,20 @@ pub fn read_qr_codes(brightness: Vec<u8>, width: usize) -> Vec<String> {
         .collect()
 }
 
-/// The `otpauth://` links in the texts of QR codes, both as JSON lists.
+#[derive(serde::Serialize)]
+struct OtpLinks<'a> {
+    links: Vec<&'a str>,
+    unusable: usize,
+}
+
+/// Takes the texts of QR codes as a JSON list. Returns the `otpauth://` links in them and the
+/// number of entries that cannot be used: `{ links, unusable }`.
 #[wasm_bindgen(js_name = otpLinks)]
 pub fn otp_links(texts: &str) -> Result<String> {
     let texts = Zeroizing::new(serde_json::from_str::<Vec<String>>(texts).map_err(|_| internal())?);
-    let links = cyphrnex_client::otp_links(&texts);
-    write(
-        &links
-            .iter()
-            .map(ExposeSecret::expose_secret)
-            .collect::<Vec<_>>(),
-    )
+    let (links, unusable) = cyphrnex_client::otp_links(&texts);
+    let links: Vec<_> = links.iter().map(ExposeSecret::expose_secret).collect();
+    write(&OtpLinks { links, unusable })
 }
 
 /// Draws a QR code. Returns `{ size, path }` as JSON.
