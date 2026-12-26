@@ -1,0 +1,939 @@
+//! Who may do what: every role and right against every request, attempts across
+//! organizations, and the definition of access against an independent model.
+
+use std::collections::{HashMap, HashSet};
+
+use axum::http::{Method, StatusCode};
+use cyphrnex_client::protocol::{AccessChange, Events, OrganizationDetails, Role};
+use cyphrnex_server::MIGRATOR;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::{
+    record_path, server,
+    teams::{Person, done, to_account, to_group},
+};
+
+struct Fixture {
+    organization: Uuid,
+    collection: Uuid,
+    record: Uuid,
+    /// A second collection, where everyone who asks may write.
+    open: Uuid,
+    open_record: Uuid,
+    group: Uuid,
+    victim: Uuid,
+    invitation: Uuid,
+}
+
+impl Fixture {
+    /// Every request that changes or shows something of an organization. All of them
+    /// are well-formed, so that only the rights decide.
+    fn requests(&self) -> Vec<(&'static str, Method, String, Value)> {
+        let organization = format!("/api/organizations/{}", self.organization);
+        let collection = format!("/api/collections/{}", self.collection);
+        let record = record_path(self.collection, self.record);
+        let bytes = |length: usize| {
+            serde_json::to_value(cyphrnex_client::protocol::Bytes(vec![1; length])).unwrap()
+        };
+        let sealed = json!({"account": self.victim, "sealedKey": bytes(145)});
+        let new = Uuid::new_v4();
+        let nothing = json!(null);
+        let save = json!({"keyVersion": 1, "revision": 1, "data": bytes(100)});
+        vec![
+            (
+                "details",
+                Method::GET,
+                organization.clone(),
+                nothing.clone(),
+            ),
+            (
+                "events",
+                Method::GET,
+                format!("{organization}/events"),
+                nothing.clone(),
+            ),
+            (
+                "rename",
+                Method::PUT,
+                organization.clone(),
+                json!({"name": "New"}),
+            ),
+            (
+                "invite",
+                Method::POST,
+                format!("{organization}/invitations"),
+                json!({
+                    "id": new, "email": "new@example.com", "role": "member",
+                    "accessHash": bytes(32), "wrappedSecret": bytes(73),
+                }),
+            ),
+            (
+                "invite owner",
+                Method::POST,
+                format!("{organization}/invitations"),
+                json!({
+                    "id": new, "email": "new@example.com", "role": "owner",
+                    "accessHash": bytes(32), "wrappedSecret": bytes(73),
+                }),
+            ),
+            (
+                "withdraw",
+                Method::DELETE,
+                format!("{organization}/invitations/{}", self.invitation),
+                nothing.clone(),
+            ),
+            (
+                "change member",
+                Method::PUT,
+                format!("{organization}/members/{}", self.victim),
+                json!({"role": "readOnly", "suspended": true}),
+            ),
+            (
+                "promote",
+                Method::PUT,
+                format!("{organization}/members/{}", self.victim),
+                json!({"role": "administrator", "suspended": false}),
+            ),
+            (
+                "remove member",
+                Method::DELETE,
+                format!("{organization}/members/{}", self.victim),
+                nothing.clone(),
+            ),
+            (
+                "save group",
+                Method::PUT,
+                format!("{organization}/groups/{}", self.group),
+                json!({"name": "New", "members": [], "confirmed": true}),
+            ),
+            (
+                "delete group",
+                Method::DELETE,
+                format!("{organization}/groups/{}", self.group),
+                nothing.clone(),
+            ),
+            (
+                "create collection",
+                Method::POST,
+                format!("{organization}/collections"),
+                json!({
+                    "id": new, "parent": null, "inherits": false, "name": bytes(50),
+                    "sealedKey": bytes(145),
+                }),
+            ),
+            (
+                "create below",
+                Method::POST,
+                format!("{organization}/collections"),
+                json!({
+                    "id": new, "parent": self.collection, "inherits": true, "name": bytes(50),
+                    "sealedKey": bytes(145),
+                }),
+            ),
+            (
+                "rename collection",
+                Method::PUT,
+                format!("{collection}/name"),
+                json!({"keyVersion": 1, "name": bytes(50), "nameRevision": 2}),
+            ),
+            (
+                "change access",
+                Method::PUT,
+                format!("{collection}/access"),
+                json!({
+                    "parent": null, "inherits": false, "confirmed": true,
+                    "grants": [to_account(self.victim, false, true)],
+                }),
+            ),
+            (
+                "give key",
+                Method::POST,
+                format!("{collection}/keys"),
+                json!({"keyVersion": 1, "keys": [sealed]}),
+            ),
+            (
+                "read history",
+                Method::GET,
+                format!("{record}/history"),
+                nothing.clone(),
+            ),
+            (
+                "create record",
+                Method::PUT,
+                record_path(self.collection, new),
+                save.clone(),
+            ),
+            (
+                "move record",
+                Method::POST,
+                format!("{record}/move"),
+                json!({
+                    "collection": self.open, "record": new, "revision": 1, "copy": save,
+                }),
+            ),
+            (
+                "move record here",
+                Method::POST,
+                format!("{}/move", record_path(self.open, self.open_record)),
+                json!({
+                    "collection": self.collection, "record": new, "revision": 1, "copy": save,
+                }),
+            ),
+            (
+                "delete record",
+                Method::DELETE,
+                format!("{record}?revision=1"),
+                nothing,
+            ),
+        ]
+    }
+}
+
+async fn fixture(owner: &mut Person, name: &str, domain: &str) -> (Fixture, Person) {
+    let organization = owner.create_organization(name).await;
+    let email = format!("victim@{domain}");
+    let victim = owner.add(organization, &email, Role::Member).await;
+    let collection = owner.create_collection(organization, None, false).await;
+    owner.grant(collection, &[(&victim, false, true)]).await;
+    let record = owner.write(collection, "Router").await;
+    let open = owner.create_collection(organization, None, false).await;
+    let open_record = owner.write(open, "Printer").await;
+    let group = Uuid::new_v4();
+    let path = format!("/api/organizations/{organization}/groups/{group}");
+    let body = json!({"name": "Group", "members": [victim.vault.account()], "confirmed": true});
+    done(&owner.call(Method::PUT, &path, &body).await);
+    let email = format!("invited@{domain}");
+    let new = owner
+        .vault
+        .invite(organization, &email, Role::Member)
+        .unwrap();
+    let path = format!("/api/organizations/{organization}/invitations");
+    done(&owner.browser.post(&path, &new.message).await);
+    let fixture = Fixture {
+        organization,
+        collection,
+        record,
+        open,
+        open_record,
+        group,
+        victim: victim.vault.account(),
+        invitation: new.message.id,
+    };
+    (fixture, victim)
+}
+
+async fn outcome(person: &Person, request: (Method, &str, &Value)) -> StatusCode {
+    let (method, path, body) = request;
+    person.call(method, path, body).await.status
+}
+
+/// Every table whose content somebody without rights must not change.
+async fn state(pool: &PgPool) -> String {
+    let mut state = String::new();
+    for table in [
+        "organizations",
+        "members",
+        "certificates",
+        "organization_invitations",
+        "groups",
+        "group_members",
+        "collections",
+        "collection_keys",
+        "previous_keys",
+        "grants",
+        "records",
+        "record_revisions",
+        "management_keys",
+    ] {
+        let query = format!(
+            "SELECT coalesce(string_agg(t::text, '|' ORDER BY t::text), '') FROM {table} t"
+        );
+        let dump: String = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        state.push_str(&dump);
+    }
+    state
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
+    let app = server(pool.clone()).await;
+    let mut owner = Person::first(&app).await;
+    let (fixture, _) = fixture(&mut owner, "First", "first.example.com").await;
+    let organization = fixture.organization;
+
+    // Name, role, and rights in the collection: none, or whether they write and share.
+    let people = [
+        ("administrator", Role::Administrator, None),
+        ("manager", Role::Manager, None),
+        ("member", Role::Member, None),
+        ("readonly", Role::ReadOnly, Some((true, true))),
+        ("reader", Role::Member, Some((false, false))),
+        ("writer", Role::Member, Some((true, false))),
+        ("sharer", Role::Member, Some((false, true))),
+        ("suspended", Role::Owner, Some((true, true))),
+    ];
+    // What each may do. Everything that is not listed must be denied.
+    let allowed: HashMap<&str, HashSet<&str>> = [
+        (
+            "administrator",
+            vec![
+                "details",
+                "events",
+                "rename",
+                "invite",
+                "withdraw",
+                "change member",
+                "remove member",
+                "save group",
+                "delete group",
+                "create collection",
+            ],
+        ),
+        ("manager", vec!["create collection"]),
+        ("member", vec![]),
+        ("readonly", vec!["read history"]),
+        ("reader", vec!["read history"]),
+        (
+            "writer",
+            vec![
+                "read history",
+                "create record",
+                "delete record",
+                "move record",
+                "move record here",
+            ],
+        ),
+        (
+            "sharer",
+            vec![
+                "details",
+                "read history",
+                "create below",
+                "rename collection",
+                "change access",
+                "give key",
+            ],
+        ),
+        ("suspended", vec![]),
+        ("stranger", vec![]),
+    ]
+    .map(|(name, actions)| (name, actions.into_iter().collect()))
+    .into();
+
+    let mut askers = HashMap::new();
+    let mut open_grants = vec![to_account(owner.vault.account(), true, true)];
+    let mut grants = vec![
+        to_account(owner.vault.account(), true, true),
+        to_account(fixture.victim, false, true),
+    ];
+    for (name, role, rights) in people {
+        let email = format!("{name}@first.example.com");
+        let person = owner.add(organization, &email, role).await;
+        if let Some((writes, shares)) = rights {
+            grants.push(to_account(person.vault.account(), writes, shares));
+        }
+        open_grants.push(to_account(person.vault.account(), true, false));
+        askers.insert(name, person);
+    }
+    let access =
+        json!({"parent": null, "inherits": false, "grants": open_grants, "confirmed": true});
+    done(&owner.set_access(fixture.open, access).await);
+    let access = json!({"parent": null, "inherits": false, "grants": grants, "confirmed": true});
+    done(&owner.set_access(fixture.collection, access).await);
+    owner.sync().await;
+    let path = format!(
+        "/api/organizations/{organization}/members/{}",
+        askers["suspended"].vault.account()
+    );
+    let body = json!({"role": "owner", "suspended": true});
+    done(&owner.call(Method::PUT, &path, &body).await);
+    let code = owner.browser.invite("stranger@example.com", false).await;
+    let mut browser = crate::Browser::new(&app);
+    browser
+        .register_with("stranger@example.com", &code, crate::PASSWORD)
+        .await;
+    let vault = browser
+        .sign_in("stranger@example.com", crate::PASSWORD)
+        .await
+        .unwrap();
+    askers.insert("stranger", Person { browser, vault });
+
+    // First everything that must fail: it may not leave any trace.
+    let before = state(&pool).await;
+    let mut denied = 0;
+    for (name, person) in &askers {
+        for (action, method, path, body) in fixture.requests() {
+            if allowed[name].contains(action) {
+                continue;
+            }
+            let status = outcome(person, (method, &path, &body)).await;
+            let expected = [StatusCode::FORBIDDEN, StatusCode::NOT_FOUND];
+            assert!(
+                expected.contains(&status),
+                "{name}: {action} returned {status}"
+            );
+            denied += 1;
+        }
+    }
+    assert!(denied > 120, "{denied}");
+    assert_eq!(state(&pool).await, before);
+
+    // Then what must work, each on its own copy of the data.
+    for (name, person) in &askers {
+        for action in &allowed[name] {
+            let mut requests = fixture.requests().into_iter();
+            let (_, method, path, body) = requests.find(|request| request.0 == *action).unwrap();
+            let snapshot = Snapshot::take(&pool).await;
+            let reply = person.call(method, &path, &body).await;
+            assert!(
+                reply.status.is_success(),
+                "{name}: {action} returned {} {}",
+                reply.status,
+                reply.error()
+            );
+            snapshot.restore(&pool).await;
+        }
+    }
+}
+
+/// Copies of all tables within the same database, so that each allowed request starts
+/// from the same state.
+struct Snapshot;
+
+const TABLES: [&str; 13] = [
+    "organizations",
+    "members",
+    "certificates",
+    "organization_invitations",
+    "management_keys",
+    "groups",
+    "group_members",
+    "collections",
+    "collection_keys",
+    "previous_keys",
+    "grants",
+    "records",
+    "record_revisions",
+];
+
+impl Snapshot {
+    async fn take(pool: &PgPool) -> Self {
+        for table in TABLES {
+            let query = format!(
+                "DROP TABLE IF EXISTS copy_{table}; CREATE TABLE copy_{table} AS TABLE {table}"
+            );
+            sqlx::raw_sql(sqlx::AssertSqlSafe(query))
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+        Self
+    }
+
+    async fn restore(self, pool: &PgPool) {
+        let mut script = String::from("SET session_replication_role = replica;");
+        for table in TABLES.iter().rev() {
+            script += &format!("DELETE FROM {table};");
+        }
+        for table in TABLES {
+            script += &format!("INSERT INTO {table} SELECT * FROM copy_{table};");
+        }
+        script += "SET session_replication_role = DEFAULT;";
+        sqlx::raw_sql(sqlx::AssertSqlSafe(script))
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn organizations_cannot_reach_each_other(pool: PgPool) {
+    let app = server(pool.clone()).await;
+    let mut first = Person::first(&app).await;
+    let (one, mut attacker) = fixture(&mut first, "First", "first.example.com").await;
+    // The attacker owns another organization, with every right there.
+    let account = first.browser.people().await;
+    let id = account
+        .accounts
+        .iter()
+        .find(|a| a.email == "victim@first.example.com")
+        .unwrap()
+        .id;
+    done(&first.browser.change(id, true, false).await);
+    attacker.browser = {
+        let mut browser = crate::Browser::new(&app);
+        browser
+            .open("victim@first.example.com", crate::PASSWORD)
+            .await
+            .unwrap();
+        browser.enrol().await;
+        browser
+    };
+    let path = format!("/api/organizations/{}/members/{id}", one.organization);
+    done(&first.call(Method::DELETE, &path, &json!(null)).await);
+    attacker.sync().await;
+    let two = attacker.create_organization("Second").await;
+    let own = attacker.create_collection(two, None, false).await;
+    let own_group = Uuid::new_v4();
+    let path = format!("/api/organizations/{two}/groups/{own_group}");
+    let body = json!({"name": "Mine", "members": [], "confirmed": true});
+    done(&attacker.call(Method::PUT, &path, &body).await);
+
+    let before = state(&pool).await;
+    for (action, method, path, body) in one.requests() {
+        let status = outcome(&attacker, (method, &path, &body)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{action}");
+    }
+    // Own organization in the path, foreign things in the path or body.
+    let victim = first.vault.account();
+    let base = format!("/api/organizations/{two}");
+    let own_access = |grants: Value, parent: Value| json!({"parent": parent, "inherits": false, "grants": grants, "confirmed": true});
+    let mine = to_account(id, true, true);
+    let attempts = [
+        (
+            Method::DELETE,
+            format!("{base}/collections/{}", one.collection),
+            json!(null),
+        ),
+        (
+            Method::DELETE,
+            format!("{base}/groups/{}", one.group),
+            json!(null),
+        ),
+        (
+            Method::PUT,
+            format!("{base}/groups/{}", one.group),
+            json!({"name": "Stolen", "members": [], "confirmed": true}),
+        ),
+        (
+            Method::PUT,
+            format!("{base}/groups/{own_group}"),
+            json!({"name": "Mine", "members": [victim], "confirmed": true}),
+        ),
+        (
+            Method::DELETE,
+            format!("{base}/members/{victim}"),
+            json!(null),
+        ),
+        (
+            Method::PUT,
+            format!("{base}/members/{victim}"),
+            json!({"role": "member", "suspended": false}),
+        ),
+        (
+            Method::DELETE,
+            format!("{base}/invitations/{}", one.invitation),
+            json!(null),
+        ),
+        (
+            Method::PUT,
+            format!("/api/collections/{own}/access"),
+            own_access(json!([mine, to_account(victim, true, true)]), json!(null)),
+        ),
+        (
+            Method::PUT,
+            format!("/api/collections/{own}/access"),
+            own_access(json!([mine, to_group(one.group, true, true)]), json!(null)),
+        ),
+        (
+            Method::PUT,
+            format!("/api/collections/{own}/access"),
+            own_access(json!([mine]), json!(one.collection)),
+        ),
+        // A record of another collection, addressed through the own one.
+        (
+            Method::DELETE,
+            format!("{}?revision=1", record_path(own, one.record)),
+            json!(null),
+        ),
+        (
+            Method::DELETE,
+            format!("{}/trash", record_path(own, one.record)),
+            json!(null),
+        ),
+    ];
+    for (method, path, body) in attempts {
+        let status = outcome(&attacker, (method, &path, &body)).await;
+        assert!(status.is_client_error(), "{path} {body} returned {status}");
+    }
+    let history = attacker
+        .get(&format!("{}/history", record_path(own, one.record)))
+        .await;
+    assert_eq!(history.json::<Value>(), json!({"revisions": []}));
+    assert_eq!(state(&pool).await, before);
+    let seen = attacker.browser.fetch().await;
+    assert!(seen.records.is_empty() && seen.organizations.len() == 1);
+
+    // The database refuses it as well, if the code above it ever fails.
+    let grant = "INSERT INTO grants VALUES ($1, $2, $3, NULL, true, true)";
+    for (organization, collection, account) in [
+        (two, one.collection, id),
+        (one.organization, own, victim),
+        (two, own, victim),
+    ] {
+        let result = sqlx::query(grant)
+            .bind(organization)
+            .bind(collection)
+            .bind(account)
+            .execute(&pool)
+            .await;
+        assert!(result.is_err());
+    }
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn changes_show_who_gains_access_before_they_happen(pool: PgPool) {
+    let app = server(pool.clone()).await;
+    let mut alice = Person::first(&app).await;
+    let organization = alice.create_organization("Example Ltd").await;
+    let bob = alice
+        .add(organization, "bob@example.com", Role::Administrator)
+        .await;
+    let carol = alice
+        .add(organization, "carol@example.com", Role::Member)
+        .await;
+    let (a, b, c) = (
+        alice.vault.account(),
+        bob.vault.account(),
+        carol.vault.account(),
+    );
+    let parent = alice.create_collection(organization, None, false).await;
+    let child = alice
+        .create_collection(organization, Some(parent), true)
+        .await;
+    let access = |parent: Value, inherits: bool, grants: Value, confirmed: bool| json!({"parent": parent, "inherits": inherits, "grants": grants, "confirmed": confirmed});
+    let own = to_account(a, true, true);
+
+    // The child inherits, so both are affected.
+    let list = json!([own, to_account(c, true, false)]);
+    let body = access(json!(null), false, list.clone(), false);
+    let change: AccessChange = alice.set_access(parent, body).await.json();
+    assert_eq!(
+        (change.gained.len(), change.lost.len(), change.applied),
+        (2, 0, false)
+    );
+    let before = state(&pool).await;
+    assert!(!before.contains(&format!("{c},,t,f")));
+    let body = access(json!(null), false, list.clone(), true);
+    let change: AccessChange = alice.set_access(parent, body).await.json();
+    assert!(change.applied);
+
+    // An own list replaces everything from above. Nobody gains, so it needs no question.
+    let body = access(json!(parent), false, json!([own]), false);
+    let change: AccessChange = alice.set_access(child, body).await.json();
+    assert_eq!(
+        (change.gained.len(), change.lost.len(), change.applied),
+        (0, 1, true)
+    );
+
+    // Groups: an administrator adds others, but not themselves.
+    let group = Uuid::new_v4();
+    let path = format!("/api/organizations/{organization}/groups/{group}");
+    let members = |members: Value, confirmed: bool| json!({"name": "Operators", "members": members, "confirmed": confirmed});
+    done(
+        &bob.call(Method::PUT, &path, &members(json!([]), false))
+            .await,
+    );
+    let body = access(
+        json!(parent),
+        false,
+        json!([own, to_group(group, false, false)]),
+        false,
+    );
+    let change: AccessChange = alice.set_access(child, body).await.json();
+    assert!(change.applied, "an empty group gives nobody access");
+    bob.call(Method::PUT, &path, &members(json!([b]), true))
+        .await
+        .fails(StatusCode::FORBIDDEN, "forbidden");
+    let change: AccessChange = bob
+        .call(Method::PUT, &path, &members(json!([c]), false))
+        .await
+        .json();
+    assert_eq!((change.gained.len(), change.applied), (1, false));
+    let change: AccessChange = bob
+        .call(Method::PUT, &path, &members(json!([c]), true))
+        .await
+        .json();
+    assert!(change.applied);
+    let details: OrganizationDetails = bob
+        .get(&format!("/api/organizations/{organization}"))
+        .await
+        .json();
+    let reason = details
+        .reasons
+        .iter()
+        .find(|r| r.collection == child && r.account == c)
+        .unwrap();
+    assert_eq!((reason.group, reason.source), (Some(group), child));
+
+    // Nobody passes on more than they hold.
+    let list = json!([own, to_account(c, false, true)]);
+    done(
+        &alice
+            .set_access(parent, access(json!(null), false, list, true))
+            .await,
+    );
+    let list = json!([own, to_account(c, false, true), to_account(b, true, false)]);
+    carol
+        .set_access(parent, access(json!(null), false, list, true))
+        .await
+        .fails(StatusCode::FORBIDDEN, "forbidden");
+    let list = json!([own, to_account(c, true, true)]);
+    carol
+        .set_access(parent, access(json!(null), false, list, true))
+        .await
+        .fails(StatusCode::FORBIDDEN, "forbidden");
+    let list = json!([own, to_account(c, false, true), to_account(b, false, false)]);
+    done(
+        &carol
+            .set_access(parent, access(json!(null), false, list, true))
+            .await,
+    );
+
+    // A collection keeps someone who can share it, and is never below itself.
+    let list = json!([to_account(a, true, false)]);
+    alice
+        .set_access(child, access(json!(parent), false, list, true))
+        .await
+        .fails(StatusCode::CONFLICT, "lastManager");
+    for target in [parent, child] {
+        alice
+            .set_access(parent, access(json!(target), true, json!([]), true))
+            .await
+            .fails(StatusCode::BAD_REQUEST, "badRequest");
+    }
+    // The last owner stays.
+    let me = format!("/api/organizations/{organization}/members/{a}");
+    for body in [
+        json!({"role": "member", "suspended": false}),
+        json!({"role": "owner", "suspended": true}),
+    ] {
+        alice
+            .call(Method::PUT, &me, &body)
+            .await
+            .fails(StatusCode::CONFLICT, "lastOwner");
+    }
+    alice
+        .call(Method::DELETE, &me, &json!(null))
+        .await
+        .fails(StatusCode::CONFLICT, "lastOwner");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn events_are_complete_and_only_for_administrators(pool: PgPool) {
+    let app = server(pool.clone()).await;
+    let mut alice = Person::first(&app).await;
+    let organization = alice.create_organization("Example Ltd").await;
+    let mut bob = alice
+        .add(organization, "bob@example.com", Role::Member)
+        .await;
+    let collection = alice.create_collection(organization, None, false).await;
+    alice.grant(collection, &[(&bob, true, false)]).await;
+    bob.sync().await;
+    bob.write(collection, "Router").await;
+    let path = format!("/api/organizations/{organization}/events");
+    let kinds = |events: &Events| -> Vec<String> {
+        events
+            .events
+            .iter()
+            .map(|event| event.kind.clone())
+            .collect()
+    };
+    let events: Events = alice.get(&path).await.json();
+    assert_eq!(
+        kinds(&events),
+        [
+            "recordCreated",
+            "keyShared",
+            "accessGained",
+            "collectionCreated",
+            "memberConfirmed",
+            "invitationAccepted",
+            "memberInvited",
+        ]
+    );
+    assert_eq!(events.events[0].actor, "bob@example.com");
+    let filtered = |query: &'static str| {
+        let (alice, path) = (&alice, &path);
+        async move { alice.get(&format!("{path}?{query}")).await.json::<Events>() }
+    };
+    assert_eq!(
+        kinds(&filtered("person=BOB&kind=keyShared").await),
+        ["keyShared"]
+    );
+    assert_eq!(filtered("to=1").await.events.len(), 0);
+    let page = filtered("limit=2").await;
+    assert!(page.more && page.events.len() == 2);
+    let older = alice
+        .get(&format!("{path}?before={}", page.events[1].id))
+        .await;
+    assert_eq!(older.json::<Events>().events.len(), 5);
+    bob.get(&path)
+        .await
+        .fails(StatusCode::FORBIDDEN, "forbidden");
+    bob.get("/api/admin/events")
+        .await
+        .fails(StatusCode::NOT_FOUND, "notFound");
+
+    // The log of the server says nothing about records, not even personal ones.
+    bob.browser
+        .save(&mut bob.vault, crate::draft(&json!({"otps": []})))
+        .await;
+    let events: Events = alice.get("/api/admin/events").await.json();
+    assert!(kinds(&events).contains(&"organizationCreated".to_owned()));
+    assert!(!kinds(&events).iter().any(|kind| kind.starts_with("record")));
+
+    sqlx::query("UPDATE events SET at = now() - interval '366 days'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    cyphrnex_server::maintenance::clean_up(&pool).await.unwrap();
+    assert_eq!(alice.get(&path).await.json::<Events>().events.len(), 0);
+}
+
+/// Small deterministic generator, so that failures can be repeated.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, limit: u64) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) % limit
+    }
+}
+
+/// Computes access in the simplest possible way and compares it with the view.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_view_agrees_with_a_simple_model(pool: PgPool) {
+    let mut random = Random(7);
+    for round in 0..40 {
+        let organization = Uuid::new_v4();
+        let mut script = format!(
+            "INSERT INTO organizations VALUES ('{organization}', 'x', now(), decode(repeat('00', 73), 'hex'));"
+        );
+        let mut people = Vec::new();
+        for index in 0..5 {
+            let (id, role) = (Uuid::new_v4(), ["owner", "member", "readOnly"][index % 3]);
+            let (suspended, disabled) = (random.below(6) == 0, random.below(8) == 0);
+            script += &format!(
+                "INSERT INTO accounts SELECT '{id}', '{id}@example.com', now(), '', 1, 1, 1, '',
+                    decode(repeat('00', 32), 'hex'), '', 1, decode(repeat('00', 32), 'hex'), '',
+                    decode(repeat('00', 32), 'hex'), '', false, {disabled};
+                 INSERT INTO members VALUES ('{organization}', '{id}', '{role}', {suspended},
+                    decode(repeat('00', 73), 'hex'));"
+            );
+            people.push((id, role, suspended || disabled));
+        }
+        let mut groups = Vec::new();
+        for index in 0..3 {
+            let group = Uuid::new_v4();
+            script +=
+                &format!("INSERT INTO groups VALUES ('{group}', '{organization}', '{index}');");
+            let members: Vec<Uuid> = people
+                .iter()
+                .filter(|_| random.below(2) == 0)
+                .map(|p| p.0)
+                .collect();
+            for member in &members {
+                script += &format!(
+                    "INSERT INTO group_members VALUES ('{organization}', '{group}', '{member}');"
+                );
+            }
+            groups.push((group, members));
+        }
+        // Collections with their parent, whether they inherit, and their own list.
+        type Line = (Option<Uuid>, Option<usize>, bool, bool);
+        let mut collections: Vec<(Uuid, Option<usize>, bool, Vec<Line>)> = Vec::new();
+        for index in 0..8u64 {
+            let id = Uuid::new_v4();
+            let parent = (index > 0 && random.below(4) > 0)
+                .then(|| usize::try_from(random.below(index)).unwrap());
+            let inherits = parent.is_some() && random.below(2) == 0;
+            let parent_id = parent.map_or("NULL".into(), |p| format!("'{}'", collections[p].0));
+            script += &format!(
+                "INSERT INTO collections (id, organization_id, parent_id, inherits, key_version,
+                    name, name_revision)
+                 VALUES ('{id}', '{organization}', {parent_id}, {inherits}, 1, '', 1);"
+            );
+            let mut list: Vec<Line> = Vec::new();
+            if !inherits {
+                for person in &people {
+                    if random.below(4) == 0 {
+                        list.push((
+                            Some(person.0),
+                            None,
+                            random.below(2) == 0,
+                            random.below(2) == 0,
+                        ));
+                    }
+                }
+                for group in 0..groups.len() {
+                    if random.below(3) == 0 {
+                        list.push((
+                            None,
+                            Some(group),
+                            random.below(2) == 0,
+                            random.below(2) == 0,
+                        ));
+                    }
+                }
+            }
+            for (account, group, writes, shares) in &list {
+                let quote = |id: Option<Uuid>| id.map_or("NULL".into(), |id| format!("'{id}'"));
+                let (account, group) = (quote(*account), quote(group.map(|g| groups[g].0)));
+                script += &format!(
+                    "INSERT INTO grants VALUES
+                        ('{organization}', '{id}', {account}, {group}, {writes}, {shares});"
+                );
+            }
+            collections.push((id, parent, inherits, list));
+        }
+        sqlx::raw_sql(sqlx::AssertSqlSafe(script))
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let mut expected = Vec::new();
+        for (index, collection) in collections.iter().enumerate() {
+            let mut source = index;
+            while collections[source].2 {
+                source = collections[source].1.unwrap();
+            }
+            for (person, role, inactive) in &people {
+                let lines: Vec<_> = collections[source]
+                    .3
+                    .iter()
+                    .filter(|(account, group, ..)| {
+                        *account == Some(*person)
+                            || group.is_some_and(|group| groups[group].1.contains(person))
+                    })
+                    .collect();
+                if *inactive || lines.is_empty() {
+                    continue;
+                }
+                let limited = *role == "readOnly";
+                let writes = !limited && lines.iter().any(|line| line.2);
+                let shares = !limited && lines.iter().any(|line| line.3);
+                expected.push((collection.0, *person, writes, shares));
+            }
+        }
+        expected.sort();
+        let mut actual: Vec<(Uuid, Uuid, bool, bool)> = sqlx::query_as(
+            "SELECT collection_id, account_id, writes, shares FROM effective_access
+             WHERE organization_id = $1",
+        )
+        .bind(organization)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        actual.sort();
+        assert_eq!(actual, expected, "round {round}");
+    }
+}
