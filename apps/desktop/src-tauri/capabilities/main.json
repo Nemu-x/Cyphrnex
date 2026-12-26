@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The only window. It may use the commands of this application and none of Tauri.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-state",
+    "allow-connect",
+    "allow-change",
+    "allow-request",
+    "allow-copy",
+    "allow-save-file",
+    "allow-open-web-vault",
+    "allow-describe",
+    "allow-watch",
+    "allow-quit"
+  ]
+}

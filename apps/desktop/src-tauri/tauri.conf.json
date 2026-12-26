@@ -1,0 +1,54 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Cyphrnex",
+  "identifier": "io.github.nemu-x.cyphrnex",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "beforeBuildCommand": "pnpm build",
+    "devUrl": "http://localhost:5174",
+    "frontendDist": "../dist",
+    "removeUnusedCommands": true
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "capabilities": ["main"],
+      "freezePrototype": true,
+      "csp": {
+        "default-src": "'none'",
+        "script-src": "'self' 'wasm-unsafe-eval'",
+        "style-src": "'self'",
+        "img-src": "'self'",
+        "connect-src": "'self' ipc: http://ipc.localhost https://ipc.localhost",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-ancestors": "'none'",
+        "require-trusted-types-for": "'script'",
+        "trusted-types": "'none'"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "category": "Utility",
+    "copyright": "Cyphrnex contributors",
+    "license": "AGPL-3.0-only",
+    "licenseFile": "../../../LICENSE",
+    "shortDescription": "Client for a self-hosted Cyphrnex vault. Experimental.",
+    "createUpdaterArtifacts": false,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "targets": ["nsis", "deb", "rpm", "dmg"],
+    "windows": { "nsis": { "installMode": "currentUser" } },
+    "linux": {
+      "deb": { "depends": ["ca-certificates"] },
+      "rpm": { "depends": ["ca-certificates"] }
+    },
+    "macOS": { "signingIdentity": "-", "entitlements": "./Entitlements.plist" }
+  }
+}

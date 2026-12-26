@@ -1,5 +1,7 @@
 design/
 target/
+apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/permissions/
 **/dist/
 packages/client-core/generated/
 pnpm-lock.yaml

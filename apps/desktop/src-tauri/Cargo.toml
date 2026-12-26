@@ -1,0 +1,56 @@
+[package]
+name = "cyphrnex-desktop"
+description = "Desktop application for a self-hosted Cyphrnex vault"
+version = "0.1.0-alpha.1"
+edition = "2024"
+license = "AGPL-3.0-only"
+rust-version = "1.101"
+repository = "https://github.com/Nemu-x/Cyphrnex"
+publish = false
+
+# A workspace of its own: the server must never pull in, build or ship any of this.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", default-features = false, features = [] }
+
+[dependencies]
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
+# Certificates as the system judges them, so that companies can use their own authority.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "system-proxy"] }
+# Only to recognize errors of reqwest.
+rustls = { version = "0.23", default-features = false, features = ["std"] }
+secrecy = { version = "0.10.3", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tauri = { version = "2.13.1", default-features = false, features = ["common-controls-v6", "compression", "dbus", "tray-icon", "wry", "x11"] }
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-opener = "2.7.3"
+tauri-plugin-single-instance = "2.5.5"
+tokio = { version = "1.55.0", default-features = false, features = ["time"] }
+url = "2.5.9"
+zeroize = "1.9.2"
+
+[dev-dependencies]
+tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "rt"] }
+
+[features]
+# Set by the Tauri command line for builds that contain the interface.
+custom-protocol = ["tauri/custom-protocol"]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+expect_used = "warn"
+panic = "warn"
+print_stderr = "warn"
+print_stdout = "warn"
+unwrap_used = "warn"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
