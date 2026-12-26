@@ -1,6 +1,6 @@
 # Authorization model
 
-Status: **draft for review**, not implemented.
+Status: **draft for review**. Only server administrators ([ADR 0006](../adr/0006-administrators.md)) and personal vaults are implemented.
 
 ## Two questions, answered separately
 

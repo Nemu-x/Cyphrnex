@@ -20,7 +20,7 @@ use cyphrnex_client::{
         Session,
     },
 };
-use cyphrnex_server::{AppState, Config, MIGRATOR, SetupError, router};
+use cyphrnex_server::{AppState, Config, MIGRATOR, SetupError, grant_administrator, router};
 use http_body_util::BodyExt;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -29,7 +29,8 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 const ORIGIN: &str = "https://vault.example.com";
-const CODE: &str = "synthetic-registration-code";
+const CODE: &str = "synthetic-setup-code";
+const ADMIN: &str = "admin@example.com";
 const PASSWORD: &str = "synthetic master password";
 
 fn config(secret_file: PathBuf) -> Config {
@@ -39,7 +40,7 @@ fn config(secret_file: PathBuf) -> Config {
         // The tests pass their own pool.
         database: "postgres://unused@localhost/unused".parse().unwrap(),
         origin: ORIGIN.into(),
-        registration_code: Some(CODE.into()),
+        setup_code: Some(CODE.into()),
         secret_file,
     }
 }
@@ -140,8 +141,39 @@ impl Browser {
         self.call(Method::POST, path, body).await
     }
 
+    /// Creates an account like a new employee: an administrator sends an invitation.
     async fn register(&self, email: &str, password: &str) -> SecretString {
-        let (state, start) = Registration::start(email, CODE, password).unwrap();
+        let admin = administrator(&self.app).await;
+        let code = admin.invite(email, false).await;
+        self.register_with(email, &code, password).await
+    }
+
+    async fn invite(&self, email: &str, administrator: bool) -> String {
+        let body = protocol::Invite {
+            email: email.into(),
+            administrator,
+        };
+        let reply = self.post("/api/admin/invitations", &body).await;
+        reply.json::<protocol::Invitation>().code
+    }
+
+    async fn people(&self) -> protocol::People {
+        self.call(Method::GET, "/api/admin/people", &())
+            .await
+            .json()
+    }
+
+    async fn change(&self, account: Uuid, administrator: bool, disabled: bool) -> Reply {
+        let body = protocol::ChangeAccount {
+            administrator,
+            disabled,
+        };
+        let path = format!("/api/admin/accounts/{account}");
+        self.call(Method::PUT, &path, &body).await
+    }
+
+    async fn register_with(&self, email: &str, code: &str, password: &str) -> SecretString {
+        let (state, start) = Registration::start(email, code, password).unwrap();
         let challenge: RegistrationChallenge =
             self.post("/api/auth/register/start", &start).await.json();
         let (finish, code) = state.finish(&challenge, "Personal").unwrap();
@@ -183,6 +215,21 @@ impl Browser {
         vault.commit(save.record).unwrap();
         save.record
     }
+}
+
+/// A signed-in administrator. Sets the server up if nobody has done it yet.
+async fn administrator(app: &Router) -> Browser {
+    let mut browser = Browser::new(app);
+    if setup_needed(&browser).await {
+        browser.register_with(ADMIN, CODE, PASSWORD).await;
+    }
+    browser.sign_in(ADMIN, PASSWORD).await.unwrap();
+    browser
+}
+
+async fn setup_needed(browser: &Browser) -> bool {
+    let reply = browser.call(Method::GET, "/api/setup", &()).await;
+    reply.json::<protocol::SetupState>().needed
 }
 
 fn record_path(collection: Uuid, record: Uuid) -> String {
@@ -344,43 +391,227 @@ async fn guessing_is_limited_per_account(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
-async fn registration_needs_the_code_and_a_free_address(pool: PgPool) {
+async fn only_the_first_account_can_use_the_setup_code(pool: PgPool) {
     let app = server(pool.clone()).await;
     let browser = Browser::new(&app);
-    let (_, wrong) = Registration::start("alice@example.com", "wrong", PASSWORD).unwrap();
-    browser
-        .post("/api/auth/register/start", &wrong)
-        .await
-        .fails(StatusCode::FORBIDDEN, "registrationClosed");
+    assert!(setup_needed(&browser).await);
+    let refused = |code: &'static str| {
+        let browser = browser.clone();
+        async move {
+            let (_, start) = Registration::start("eve@example.com", code, PASSWORD).unwrap();
+            browser
+                .post("/api/auth/register/start", &start)
+                .await
+                .fails(StatusCode::FORBIDDEN, "registrationClosed");
+        }
+    };
+    refused("wrong").await;
 
-    browser.register("alice@example.com", PASSWORD).await;
-    let (state, start) = Registration::start("ALICE@example.com", CODE, PASSWORD).unwrap();
+    // Two people set the server up at the same time: only the faster one wins.
+    let (slow, start) = Registration::start("eve@example.com", CODE, PASSWORD).unwrap();
     let challenge = browser
         .post("/api/auth/register/start", &start)
         .await
         .json();
+    let (slow, _) = slow.finish(&challenge, "Personal").unwrap();
+    let admin = administrator(&app).await;
+    browser
+        .post("/api/auth/register/finish", &slow)
+        .await
+        .fails(StatusCode::FORBIDDEN, "registrationClosed");
+    assert!(!setup_needed(&browser).await);
+    refused(CODE).await;
+    let people = admin.people().await;
+    assert_eq!(people.accounts.len(), 1);
+    assert!(people.accounts[0].administrator);
+
+    let mut closed = config(secret_file());
+    closed.setup_code = None;
+    for table in ["accounts", "installation"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}")))
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let app = router(AppState::new(&closed, pool).await.unwrap());
+    Browser::new(&app)
+        .post("/api/auth/register/start", &start)
+        .await
+        .fails(StatusCode::FORBIDDEN, "registrationClosed");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn invitations_are_personal_and_work_once(pool: PgPool) {
+    let app = server(pool.clone()).await;
+    let admin = administrator(&app).await;
+    let browser = Browser::new(&app);
+    let start = |email: &str, code: &str| {
+        let (_, start) = Registration::start(email, code, PASSWORD).unwrap();
+        let browser = browser.clone();
+        async move { browser.post("/api/auth/register/start", &start).await }
+    };
+
+    let replaced = admin.invite("alice@example.com", false).await;
+    let code = admin.invite("ALICE@example.com", false).await;
+    for (email, code) in [
+        ("eve@example.com", &code),
+        ("alice@example.com", &replaced),
+        ("alice@example.com", &String::new()),
+    ] {
+        start(email, code)
+            .await
+            .fails(StatusCode::FORBIDDEN, "registrationClosed");
+    }
+
+    // Withdrawn after the registration has started.
+    let (state, message) = Registration::start("alice@example.com", &code, PASSWORD).unwrap();
+    let challenge = browser
+        .post("/api/auth/register/start", &message)
+        .await
+        .json();
     let (finish, _) = state.finish(&challenge, "Personal").unwrap();
+    let id = admin.people().await.invitations[0].id;
+    let path = format!("/api/admin/invitations/{id}");
+    let reply = admin.call(Method::DELETE, &path, &()).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
     browser
         .post("/api/auth/register/finish", &finish)
         .await
-        .fails(StatusCode::CONFLICT, "emailTaken");
+        .fails(StatusCode::FORBIDDEN, "registrationClosed");
     // An attempt works only once.
     browser
         .post("/api/auth/register/finish", &finish)
         .await
         .fails(StatusCode::GONE, "attemptExpired");
 
-    let mut closed = config(secret_file());
-    closed.registration_code = None;
-    sqlx::query("DELETE FROM installation")
+    let code = admin.invite("alice@example.com", false).await;
+    sqlx::query("UPDATE invitations SET created_at = now() - interval '8 days'")
         .execute(&pool)
         .await
         .unwrap();
-    let app = router(AppState::new(&closed, pool).await.unwrap());
-    Browser::new(&app)
-        .post("/api/auth/register/start", &start)
+    assert!(admin.people().await.invitations[0].expired);
+    start("alice@example.com", &code)
         .await
         .fails(StatusCode::FORBIDDEN, "registrationClosed");
+
+    let code = admin.invite("alice@example.com", false).await;
+    browser
+        .register_with("alice@example.com", &code, PASSWORD)
+        .await;
+    start("alice@example.com", &code)
+        .await
+        .fails(StatusCode::FORBIDDEN, "registrationClosed");
+    let people = admin.people().await;
+    assert!(people.invitations.is_empty());
+    assert!(!people.accounts[1].administrator);
+    let again = protocol::Invite {
+        email: "alice@example.com".into(),
+        administrator: false,
+    };
+    admin
+        .post("/api/admin/invitations", &again)
+        .await
+        .fails(StatusCode::CONFLICT, "emailTaken");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn only_administrators_manage_people(pool: PgPool) {
+    let app = server(pool.clone()).await;
+    let mut member = Browser::new(&app);
+    member.register("alice@example.com", PASSWORD).await;
+    let id = Uuid::new_v4();
+    let invite = json!({"email": "eve@example.com", "administrator": true});
+    let change = json!({"administrator": true, "disabled": false});
+    let requests = [
+        (Method::GET, "/api/admin/people".to_owned(), json!(null)),
+        (Method::POST, "/api/admin/invitations".to_owned(), invite),
+        (
+            Method::DELETE,
+            format!("/api/admin/invitations/{id}"),
+            json!(null),
+        ),
+        (Method::PUT, format!("/api/admin/accounts/{id}"), change),
+    ];
+    for (method, path, body) in &requests {
+        member
+            .call(method.clone(), path, body)
+            .await
+            .fails(StatusCode::UNAUTHORIZED, "unauthenticated");
+    }
+    member.sign_in("alice@example.com", PASSWORD).await.unwrap();
+    for (method, path, body) in &requests {
+        member
+            .call(method.clone(), path, body)
+            .await
+            .fails(StatusCode::NOT_FOUND, "notFound");
+    }
+    assert!(
+        administrator(&app)
+            .await
+            .people()
+            .await
+            .invitations
+            .is_empty()
+    );
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn administrators_disable_accounts_but_never_the_last_of_them(pool: PgPool) {
+    let app = server(pool.clone()).await;
+    let admin = administrator(&app).await;
+    let mut alice = Browser::new(&app);
+    let code = admin.invite("alice@example.com", true).await;
+    alice
+        .register_with("alice@example.com", &code, PASSWORD)
+        .await;
+    alice.sign_in("alice@example.com", PASSWORD).await.unwrap();
+    let accounts = admin.people().await.accounts;
+    let [admin_id, alice_id] = [accounts[0].id, accounts[1].id];
+    let changed = |reply: Reply| assert_eq!(reply.status, StatusCode::NO_CONTENT);
+
+    // Rights end at once, in the running session.
+    changed(alice.change(admin_id, true, false).await);
+    changed(admin.change(alice_id, false, false).await);
+    alice
+        .change(alice_id, true, false)
+        .await
+        .fails(StatusCode::NOT_FOUND, "notFound");
+    for (administrator, disabled) in [(false, false), (true, true)] {
+        admin
+            .change(admin_id, administrator, disabled)
+            .await
+            .fails(StatusCode::CONFLICT, "lastAdministrator");
+    }
+
+    // Disabling ends the session and prevents new ones.
+    changed(admin.change(alice_id, false, true).await);
+    alice
+        .call(Method::GET, "/api/vault", &())
+        .await
+        .fails(StatusCode::UNAUTHORIZED, "unauthenticated");
+    let (state, start) = SignIn::start("alice@example.com", PASSWORD).unwrap();
+    let challenge = alice.post("/api/auth/login/start", &start).await.json();
+    let (_, finish) = state.finish(&challenge).unwrap();
+    alice
+        .post("/api/auth/login/finish", &finish)
+        .await
+        .fails(StatusCode::FORBIDDEN, "accountDisabled");
+    changed(admin.change(alice_id, false, false).await);
+    alice.sign_in("alice@example.com", PASSWORD).await.unwrap();
+
+    // The way back for someone with access to the server itself.
+    assert!(
+        grant_administrator(&pool, " Alice@example.com")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !grant_administrator(&pool, "nobody@example.com")
+            .await
+            .unwrap()
+    );
+    assert!(!grant_administrator(&pool, "").await.unwrap());
+    alice.people().await;
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]

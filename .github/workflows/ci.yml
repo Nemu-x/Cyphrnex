@@ -146,6 +146,7 @@ jobs:
     timeout-minutes: 25
     env:
       COMPOSE_FILE: deploy/docker/compose.yaml
+      COMPOSE_ENV_FILES: deploy/docker/test.env
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -160,10 +161,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Start the stack
-        run: |
-          sh deploy/docker/setup.sh > /dev/null
-          docker compose up --detach --wait --no-build
-          grep CYPHRNEX_REGISTRATION_CODE deploy/docker/.env >> "$GITHUB_ENV"
+        run: docker compose up --detach --wait --no-build
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

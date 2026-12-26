@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 
 const browserGlobals = Object.fromEntries(
   [
-    ...['URL', 'caches', 'document', 'indexedDB', 'innerWidth', 'location'],
+    ...['URL', 'fetch', 'caches', 'document', 'indexedDB', 'innerWidth', 'location'],
     ...['localStorage', 'sessionStorage', 'chrome'],
     ...['Buffer', 'ClipboardEvent', 'DataTransfer', 'File', 'OffscreenCanvas'],
   ].map((name) => [name, 'readonly']),

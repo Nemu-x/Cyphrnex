@@ -11,6 +11,7 @@ import type { ThemeId } from '@cyphrnex/themes';
 import { Icon, type IconName } from '@cyphrnex/ui';
 import { filterRecords, templates, useAutoLock, type View } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Administration } from './Administration.tsx';
 import { Authenticator } from './Authenticator.tsx';
 import { Editor } from './Editor.tsx';
 import { loadLanguage, loadTheme, saveTheme } from './preferences.ts';
@@ -63,6 +64,8 @@ function Main({ accounts }: { accounts: Accounts }) {
   );
 }
 
+type Page = 'vault' | 'authenticator' | 'settings' | 'administration';
+
 interface ShellProps {
   vault: OpenVault;
   onLock: () => void;
@@ -73,7 +76,7 @@ interface ShellProps {
 function Shell({ vault, onLock, theme, onThemeChange }: ShellProps) {
   const { t } = useTranslation();
   const [records, setRecords] = useState(() => vault.records());
-  const [page, setPage] = useState<'vault' | 'authenticator' | 'settings'>('vault');
+  const [page, setPage] = useState<Page>('vault');
   const [view, setView] = useState<View>({ by: 'all' });
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -135,7 +138,7 @@ function Shell({ vault, onLock, theme, onThemeChange }: ShellProps) {
     );
   }
 
-  function pageItem(label: string, icon: IconName, target: 'authenticator' | 'settings') {
+  function pageItem(label: string, icon: IconName, target: Exclude<Page, 'vault'>) {
     return (
       <button
         type="button"
@@ -162,6 +165,7 @@ function Shell({ vault, onLock, theme, onThemeChange }: ShellProps) {
           {navItem(t('nav.allItems'), 'layers', { by: 'all' })}
           {navItem(t('nav.favorites'), 'star', { by: 'favorites' })}
           {pageItem(t('nav.authenticator'), 'clock', 'authenticator')}
+          {vault.administration && pageItem(t('nav.administration'), 'people', 'administration')}
           {pageItem(t('nav.settings'), 'settings', 'settings')}
           <button type="button" className="nav-item" onClick={onLock}>
             <Icon name="lock" />
@@ -177,6 +181,9 @@ function Shell({ vault, onLock, theme, onThemeChange }: ShellProps) {
           {tags.map((tag) => navItem(tag, 'folder', { by: 'tag', tag }))}
         </div>
       </nav>
+      {page === 'administration' && vault.administration && (
+        <Administration server={vault.administration} email={vault.email} />
+      )}
       {page === 'settings' && (
         <Settings email={vault.email} theme={theme} onThemeChange={onThemeChange} />
       )}

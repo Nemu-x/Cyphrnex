@@ -1,0 +1,252 @@
+//! Administrators: first setup, invitations and accounts.
+//!
+//! Nothing here can reach a vault, because administrators hold no keys of others.
+
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
+use cyphrnex_protocol::{
+    AccountEntry, ChangeAccount, Invitation, InvitationEntry, Invite, People, SetupState,
+    normalize_email,
+};
+use data_encoding::BASE32_NOPAD;
+use sha2::{Digest, Sha256};
+use sqlx::{PgConnection, PgPool, Row};
+use subtle::ConstantTimeEq;
+use uuid::Uuid;
+
+use crate::{AppState, access::Administrator, error::ApiError};
+
+/// Why someone may create an account.
+#[derive(Clone, Copy)]
+pub(crate) enum Admission {
+    /// The first administrator, who knows the setup code of the server.
+    Setup,
+    /// Someone an administrator has invited.
+    Invitation(Uuid),
+}
+
+fn hash(code: &str) -> [u8; 32] {
+    Sha256::digest(code.as_bytes()).into()
+}
+
+/// Whether anyone can manage this server. Disabled administrators count, so that
+/// disabling accounts never reopens the setup.
+async fn has_administrator(connection: &mut PgConnection) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE administrator)")
+        .fetch_one(connection)
+        .await
+}
+
+/// Makes changes to administrators wait for each other.
+async fn lock_administration(connection: &mut PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT 1 FROM installation FOR UPDATE")
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn setup_state(
+    State(state): State<AppState>,
+) -> Result<Json<SetupState>, ApiError> {
+    let mut connection = state.pool.acquire().await?;
+    let needed = !has_administrator(&mut connection).await?;
+    Ok(Json(SetupState { needed }))
+}
+
+/// Checks a code before the client does any work. [`admit`] decides.
+pub(crate) async fn check_code(
+    state: &AppState,
+    email: &str,
+    code: &str,
+) -> Result<Admission, ApiError> {
+    let code = hash(code.trim());
+    let mut connection = state.pool.acquire().await?;
+    if !has_administrator(&mut connection).await? {
+        let expected = state
+            .setup_code
+            .as_deref()
+            .ok_or(ApiError::RegistrationClosed)?;
+        return if bool::from(code.ct_eq(&hash(expected))) {
+            Ok(Admission::Setup)
+        } else {
+            Err(ApiError::RegistrationClosed)
+        };
+    }
+    sqlx::query_scalar(
+        "SELECT id FROM invitations
+         WHERE email = $1 AND code_hash = $2 AND created_at > now() - interval '7 days'",
+    )
+    .bind(email)
+    .bind(code.as_slice())
+    .fetch_optional(&mut *connection)
+    .await?
+    .map(Admission::Invitation)
+    .ok_or(ApiError::RegistrationClosed)
+}
+
+/// Uses up the admission within the transaction that creates the account. Returns
+/// whether the account becomes an administrator.
+pub(crate) async fn admit(
+    transaction: &mut PgConnection,
+    admission: Admission,
+) -> Result<bool, ApiError> {
+    match admission {
+        Admission::Setup => {
+            lock_administration(transaction).await?;
+            if has_administrator(transaction).await? {
+                Err(ApiError::RegistrationClosed)
+            } else {
+                Ok(true)
+            }
+        }
+        // It may have been withdrawn or replaced in the meantime.
+        Admission::Invitation(id) => {
+            sqlx::query_scalar("DELETE FROM invitations WHERE id = $1 RETURNING administrator")
+                .bind(id)
+                .fetch_optional(transaction)
+                .await?
+                .ok_or(ApiError::RegistrationClosed)
+        }
+    }
+}
+
+pub(crate) async fn people(
+    State(state): State<AppState>,
+    _: Administrator,
+) -> Result<Json<People>, ApiError> {
+    let accounts =
+        sqlx::query("SELECT id, email, administrator, disabled FROM accounts ORDER BY email")
+            .fetch_all(&state.pool)
+            .await?
+            .iter()
+            .map(|row| {
+                Ok(AccountEntry {
+                    id: row.try_get("id")?,
+                    email: row.try_get("email")?,
+                    administrator: row.try_get("administrator")?,
+                    disabled: row.try_get("disabled")?,
+                })
+            })
+            .collect::<Result<_, sqlx::Error>>()?;
+    let invitations = sqlx::query(
+        "SELECT id, email, administrator, created_at <= now() - interval '7 days' AS expired
+         FROM invitations ORDER BY email",
+    )
+    .fetch_all(&state.pool)
+    .await?
+    .iter()
+    .map(|row| {
+        Ok(InvitationEntry {
+            id: row.try_get("id")?,
+            email: row.try_get("email")?,
+            administrator: row.try_get("administrator")?,
+            expired: row.try_get("expired")?,
+        })
+    })
+    .collect::<Result<_, sqlx::Error>>()?;
+    Ok(Json(People {
+        accounts,
+        invitations,
+    }))
+}
+
+/// Inviting the same address again replaces the earlier code.
+pub(crate) async fn invite(
+    State(state): State<AppState>,
+    administrator: Administrator,
+    Json(body): Json<Invite>,
+) -> Result<Json<Invitation>, ApiError> {
+    let email = normalize_email(&body.email).ok_or(ApiError::BadRequest)?;
+    let taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE email = $1)")
+        .bind(&email)
+        .fetch_one(&state.pool)
+        .await?;
+    if taken {
+        return Err(ApiError::EmailTaken);
+    }
+    let mut bytes = [0; 20];
+    getrandom::fill(&mut bytes).map_err(|_| ApiError::Internal)?;
+    let code = BASE32_NOPAD.encode(&bytes);
+    sqlx::query(
+        "INSERT INTO invitations (id, email, code_hash, administrator) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (email) DO UPDATE SET id = excluded.id, code_hash = excluded.code_hash,
+            administrator = excluded.administrator, created_at = now()",
+    )
+    .bind(Uuid::new_v4())
+    .bind(&email)
+    .bind(hash(&code).as_slice())
+    .bind(body.administrator)
+    .execute(&state.pool)
+    .await?;
+    tracing::info!(by = %administrator.id(), administrator = body.administrator, "invited someone");
+    Ok(Json(Invitation { code }))
+}
+
+pub(crate) async fn withdraw(
+    State(state): State<AppState>,
+    administrator: Administrator,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let deleted = sqlx::query("DELETE FROM invitations WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if deleted.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
+    tracing::info!(by = %administrator.id(), "withdrew an invitation");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn change_account(
+    State(state): State<AppState>,
+    administrator: Administrator,
+    Path(account): Path<Uuid>,
+    Json(body): Json<ChangeAccount>,
+) -> Result<StatusCode, ApiError> {
+    let mut transaction = state.pool.begin().await?;
+    lock_administration(&mut transaction).await?;
+    let changed =
+        sqlx::query("UPDATE accounts SET administrator = $2, disabled = $3 WHERE id = $1")
+            .bind(account)
+            .bind(body.administrator)
+            .bind(body.disabled)
+            .execute(&mut *transaction)
+            .await?;
+    if changed.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
+    let someone_is_left: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM accounts WHERE administrator AND NOT disabled)",
+    )
+    .fetch_one(&mut *transaction)
+    .await?;
+    if !someone_is_left {
+        return Err(ApiError::LastAdministrator);
+    }
+    if body.disabled {
+        sqlx::query("DELETE FROM sessions WHERE account_id = $1")
+            .bind(account)
+            .execute(&mut *transaction)
+            .await?;
+    }
+    transaction.commit().await?;
+    tracing::warn!(by = %administrator.id(), %account, administrator = body.administrator,
+        disabled = body.disabled, "changed an account");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Makes an existing account an enabled administrator. For people with access to the
+/// server itself, for example when no administrator can sign in any more.
+/// Returns whether the account exists.
+pub async fn grant_administrator(pool: &PgPool, email: &str) -> Result<bool, sqlx::Error> {
+    let changed =
+        sqlx::query("UPDATE accounts SET administrator = true, disabled = false WHERE email = $1")
+            .bind(normalize_email(email))
+            .execute(pool)
+            .await?;
+    Ok(changed.rows_affected() == 1)
+}

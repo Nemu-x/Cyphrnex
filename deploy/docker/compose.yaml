@@ -15,7 +15,7 @@ services:
       CYPHRNEX_ORIGIN: ${CYPHRNEX_ORIGIN:-http://localhost:8088}
       CYPHRNEX_TLS: ${CYPHRNEX_TLS:-off}
       CYPHRNEX_LOG: ${CYPHRNEX_LOG:-info}
-      CYPHRNEX_REGISTRATION_CODE: ${CYPHRNEX_REGISTRATION_CODE:-}
+      CYPHRNEX_SETUP_CODE: ${CYPHRNEX_SETUP_CODE:-}
       CYPHRNEX_DATABASE_URL: postgres://cyphrnex:${POSTGRES_PASSWORD:?run setup first, see docs/operations/docker.md}@postgres/cyphrnex
     ports:
       - 127.0.0.1:${CYPHRNEX_PORT:-8088}:8080

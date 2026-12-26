@@ -10,10 +10,10 @@ const BIND: &str = "CYPHRNEX_BIND";
 const LOG: &str = "CYPHRNEX_LOG";
 const DATABASE_URL: &str = "CYPHRNEX_DATABASE_URL";
 const ORIGIN: &str = "CYPHRNEX_ORIGIN";
-const REGISTRATION_CODE: &str = "CYPHRNEX_REGISTRATION_CODE";
+const SETUP_CODE: &str = "CYPHRNEX_SETUP_CODE";
 const SECRET_FILE: &str = "CYPHRNEX_SECRET_FILE";
 
-const MIN_REGISTRATION_CODE_LEN: usize = 16;
+const MIN_SETUP_CODE_LEN: usize = 16;
 
 /// Server configuration, read from environment variables.
 #[derive(Clone)]
@@ -26,13 +26,13 @@ pub struct Config {
     pub database: PgConnectOptions,
     /// Address people open in the browser, without a trailing slash.
     pub origin: String,
-    /// Required to create an account. Without it nobody can register.
-    pub registration_code: Option<String>,
+    /// Required to create the first administrator. Useless afterwards.
+    pub setup_code: Option<String>,
     /// Where the server secret is stored. Must be part of every backup.
     pub secret_file: PathBuf,
 }
 
-/// Leaves out the database password and the registration code.
+/// Leaves out the database password and the setup code.
 impl fmt::Debug for Config {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Config")
@@ -58,9 +58,9 @@ pub enum ConfigError {
          without a path; http is only accepted for localhost"
     )]
     InvalidOrigin,
-    /// `CYPHRNEX_REGISTRATION_CODE` is guessable.
-    #[error("{REGISTRATION_CODE} must have at least {MIN_REGISTRATION_CODE_LEN} characters")]
-    WeakRegistrationCode,
+    /// `CYPHRNEX_SETUP_CODE` is guessable.
+    #[error("{SETUP_CODE} must have at least {MIN_SETUP_CODE_LEN} characters")]
+    WeakSetupCode,
 }
 
 fn is_valid_origin(origin: &str) -> bool {
@@ -94,19 +94,19 @@ impl Config {
         if !is_valid_origin(&origin) {
             return Err(ConfigError::InvalidOrigin);
         }
-        let registration_code = lookup(REGISTRATION_CODE);
-        if registration_code
+        let setup_code = lookup(SETUP_CODE);
+        if setup_code
             .as_ref()
-            .is_some_and(|code| code.len() < MIN_REGISTRATION_CODE_LEN)
+            .is_some_and(|code| code.len() < MIN_SETUP_CODE_LEN)
         {
-            return Err(ConfigError::WeakRegistrationCode);
+            return Err(ConfigError::WeakSetupCode);
         }
         Ok(Self {
             bind,
             log: lookup(LOG).unwrap_or_else(|| "info".to_owned()),
             database,
             origin,
-            registration_code,
+            setup_code,
             secret_file: lookup(SECRET_FILE)
                 .unwrap_or_else(|| "data/server.secret".to_owned())
                 .into(),
@@ -132,12 +132,12 @@ mod tests {
     fn defaults_are_closed() {
         let config = with("", "").unwrap();
         assert!(config.bind.ip().is_loopback());
-        assert_eq!(config.registration_code, None);
+        assert_eq!(config.setup_code, None);
     }
 
     #[test]
     fn debug_output_hides_secrets() {
-        let config = with(REGISTRATION_CODE, "sixteen-or-more-chars").unwrap();
+        let config = with(SETUP_CODE, "sixteen-or-more-chars").unwrap();
         let printed = format!("{config:?}");
         assert!(
             !printed.contains("hunter2") && !printed.contains("sixteen"),
@@ -150,11 +150,7 @@ mod tests {
         for (name, value, error) in [
             (BIND, "localhost", ConfigError::InvalidBind),
             (DATABASE_URL, "nonsense", ConfigError::InvalidDatabaseUrl),
-            (
-                REGISTRATION_CODE,
-                "short",
-                ConfigError::WeakRegistrationCode,
-            ),
+            (SETUP_CODE, "short", ConfigError::WeakSetupCode),
             (ORIGIN, "vault.example.com", ConfigError::InvalidOrigin),
             (
                 ORIGIN,

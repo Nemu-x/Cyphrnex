@@ -1,6 +1,6 @@
 /** In-memory stand-in for tests of the interface. No server, no encryption. */
 import { CodedError } from './errors.ts';
-import type { Accounts, OpenVault, RecordDraft, RecordSummary } from './types.ts';
+import type { Accounts, Administration, OpenVault, RecordDraft, RecordSummary } from './types.ts';
 
 interface Stored extends Omit<RecordDraft, 'fields' | 'otps' | 'notes'> {
   id: string;
@@ -11,7 +11,10 @@ interface Stored extends Omit<RecordDraft, 'fields' | 'otps' | 'notes'> {
 
 export const fakeRecoveryCode = 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF-GGGGG-HHHHH';
 
-export function createFakeVault(drafts: Omit<RecordDraft, 'id'>[] = []) {
+export function createFakeVault(
+  drafts: Omit<RecordDraft, 'id'>[] = [],
+  administration: Administration | null = null,
+) {
   const stored = new Map<string, Stored>();
   let locked = false;
 
@@ -57,6 +60,7 @@ export function createFakeVault(drafts: Omit<RecordDraft, 'id'>[] = []) {
 
   const vault: OpenVault = {
     email: 'alice@example.com',
+    administration,
     rejected: 0,
     records: () =>
       [...stored.values()].map(({ notes, otps, fields, ...rest }): RecordSummary => ({
@@ -88,7 +92,11 @@ export function createFakeVault(drafts: Omit<RecordDraft, 'id'>[] = []) {
   return vault;
 }
 
-export function createFakeAccounts(vault: OpenVault, password: string): Accounts {
+export function createFakeAccounts(
+  vault: OpenVault,
+  password: string,
+  setupNeeded = false,
+): Accounts {
   let current = password;
   const pending = (next: string) =>
     Promise.resolve({
@@ -99,6 +107,7 @@ export function createFakeAccounts(vault: OpenVault, password: string): Accounts
       },
     });
   return {
+    setupNeeded: () => Promise.resolve(setupNeeded),
     signIn: (_email, entered) =>
       entered === current
         ? Promise.resolve(vault)

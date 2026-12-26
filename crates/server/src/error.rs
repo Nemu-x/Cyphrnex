@@ -18,6 +18,10 @@ pub(crate) enum ApiError {
     /// Also used for things that exist but belong to someone else.
     NotFound,
     EmailTaken,
+    /// Only revealed to someone who knows the password.
+    AccountDisabled,
+    /// Nobody could manage the server any more.
+    LastAdministrator,
     Conflict,
     TooManyAttempts,
     Internal,
@@ -34,6 +38,8 @@ impl ApiError {
             Self::ForeignOrigin => (StatusCode::FORBIDDEN, "foreignOrigin"),
             Self::NotFound => (StatusCode::NOT_FOUND, "notFound"),
             Self::EmailTaken => (StatusCode::CONFLICT, "emailTaken"),
+            Self::AccountDisabled => (StatusCode::FORBIDDEN, "accountDisabled"),
+            Self::LastAdministrator => (StatusCode::CONFLICT, "lastAdministrator"),
             Self::Conflict => (StatusCode::CONFLICT, "conflict"),
             Self::TooManyAttempts => (StatusCode::TOO_MANY_REQUESTS, "tooManyAttempts"),
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),

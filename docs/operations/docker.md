@@ -7,7 +7,7 @@ Two containers: `cyphrnex` (API server, web vault and Nginx) and `postgres`. You
 
 ## Try it on this computer
 
-1. Create `.env` with random secrets. The script prints the **registration code**.
+1. Create `.env` with random secrets. The script prints the **setup code**.
 
    ```sh
    sh setup.sh                                      # Linux, macOS
@@ -20,7 +20,7 @@ Two containers: `cyphrnex` (API server, web vault and Nginx) and `postgres`. You
    docker compose up --detach --wait --build
    ```
 
-3. Open <http://localhost:8088>, choose **Create an account** and enter the registration code.
+3. Open <http://localhost:8088>, and create the administrator with the setup code. Then invite everyone else under **Admin**. Everybody needs an own invitation, there is no open registration.
 
 The vault is reachable from this computer only. Use Chrome, Edge or Firefox: Safari rejects secure cookies without HTTPS, even on localhost.
 
@@ -45,12 +45,20 @@ Behind your own reverse proxy, keep `CYPHRNEX_TLS=off` and use `compose.yaml` on
 | Variable in `.env` | Meaning | Default |
 | --- | --- | --- |
 | `POSTGRES_PASSWORD` | Database password, set by the setup script | required |
-| `CYPHRNEX_REGISTRATION_CODE` | Needed to create an account, at least 16 characters. Registration is closed without it | closed |
+| `CYPHRNEX_SETUP_CODE` | Needed once, to create the first administrator. At least 16 characters | none, setup is closed |
 | `CYPHRNEX_ORIGIN` | Exact address in the browser. Changes from other addresses are rejected | `http://localhost:8088` |
 | `CYPHRNEX_PORT` | Local port. Change `CYPHRNEX_ORIGIN` as well | `8088` |
 | `CYPHRNEX_LOG` | Log filter, for example `debug` | `info` |
 
-Remove the registration code and run `docker compose up --detach` once everyone has an account.
+## When no administrator can sign in
+
+Make an existing account an active administrator. This needs access to the server:
+
+```sh
+docker compose exec cyphrnex cyphrnex-server grant-admin you@example.com
+```
+
+It changes rights only. A forgotten master password still needs the recovery code.
 
 ## Back up
 

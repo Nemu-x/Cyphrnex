@@ -1,6 +1,6 @@
 import { loadClientCore, Recovery, Registration, SignIn, type Vault } from '@cyphrnex/client-core';
 import { CodedError, errorCode } from './errors.ts';
-import type { Accounts, OpenVault, RecordDraft, RecordSummary } from './types.ts';
+import type { Accounts, Administration, OpenVault, RecordDraft, RecordSummary } from './types.ts';
 
 export * from './errors.ts';
 export { readOtpImage } from './qr.ts';
@@ -67,6 +67,11 @@ async function nextFrame() {
 
 export function connect(options: Options = {}): Accounts {
   return {
+    async setupNeeded() {
+      const state = await createSender(options).send('GET', '/api/setup');
+      return (JSON.parse(state) as { needed: boolean }).needed;
+    },
+
     async signIn(email, password) {
       await loadClientCore();
       const { send, setToken } = createSender(options);
@@ -75,8 +80,12 @@ export function connect(options: Options = {}): Accounts {
         const challenge = await send('POST', '/api/auth/login/start', signIn.message);
         await nextFrame();
         const session = await send('POST', '/api/auth/login/finish', signIn.finish(challenge));
-        if (options.useToken) setToken((JSON.parse(session) as { token?: string }).token);
-        const vault = openVault(signIn.open(session), send);
+        const { administrator, token } = JSON.parse(session) as {
+          administrator: boolean;
+          token?: string;
+        };
+        if (options.useToken) setToken(token);
+        const vault = openVault(signIn.open(session), send, administrator);
         await vault.reload();
         return vault;
       } finally {
@@ -129,11 +138,33 @@ function pendingCode(code: string | undefined, store: () => Promise<string>) {
   };
 }
 
-function openVault(vault: Vault, send: Send): OpenVault {
+function administration(send: Send): Administration {
+  return {
+    async people() {
+      return JSON.parse(await send('GET', '/api/admin/people')) as Awaited<
+        ReturnType<Administration['people']>
+      >;
+    },
+    async invite(email, administrator) {
+      const body = JSON.stringify({ email, administrator });
+      return (JSON.parse(await send('POST', '/api/admin/invitations', body)) as { code: string })
+        .code;
+    },
+    async withdraw(invitation) {
+      await send('DELETE', `/api/admin/invitations/${invitation}`);
+    },
+    async change(account, state) {
+      await send('PUT', `/api/admin/accounts/${account}`, JSON.stringify(state));
+    },
+  };
+}
+
+function openVault(vault: Vault, send: Send, administrator: boolean): OpenVault {
   let rejected = 0;
   let locked = false;
   return {
     email: vault.email,
+    administration: administrator ? administration(send) : null,
     get rejected() {
       return rejected;
     },

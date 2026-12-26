@@ -1,5 +1,6 @@
 /** Codes from crates/client-wasm and crates/server, plus those of this package. */
 export const errorCodes = [
+  'accountDisabled',
   'attemptExpired',
   'badRequest',
   'conflict',
@@ -14,6 +15,7 @@ export const errorCodes = [
   'invalidRecoveryCode',
   'invalidSecret',
   'invalidUri',
+  'lastAdministrator',
   'missingSecret',
   'missingTitle',
   'network',

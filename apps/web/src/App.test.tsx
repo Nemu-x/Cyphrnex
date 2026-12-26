@@ -78,9 +78,9 @@ describe('account', () => {
     const user = userEvent.setup();
     const accounts = createFakeAccounts(createFakeVault(), 'unused');
     render(<App accounts={accounts} />);
-    await user.click(button('Create an account'));
+    await user.click(button('I have an invitation'));
     await user.type(screen.getByLabelText('Email'), 'alice@example.com');
-    await user.type(screen.getByLabelText('Registration code'), 'code');
+    await user.type(screen.getByLabelText('Invitation code'), 'code');
     await user.type(screen.getByLabelText('Master password'), PASSWORD);
     await user.type(screen.getByLabelText('Repeat the master password'), 'different');
     await user.click(button('Create account'));
