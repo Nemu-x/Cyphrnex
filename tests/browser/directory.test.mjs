@@ -8,7 +8,7 @@ import { setTimeout } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 
 // This test has a server of its own, because it needs another certificate authority.
-process.env.CYPHRNEX_URL = 'http://localhost:8090';
+process.env.CYPHRNEX_URL = 'http://localhost:8093';
 const { administer, collectProblems, compose, createAccount, signIn, url } =
   await import('./helpers.mjs');
 
@@ -47,7 +47,7 @@ function start(certificates) {
     CYPHRNEX_DATABASE_URL: `postgres://cyphrnex:synthetic@postgres/${database}`,
   };
   docker(
-    ...['create', '--name', server, '--publish', '127.0.0.1:8090:8080'],
+    ...['create', '--name', server, '--publish', '127.0.0.1:8093:8080'],
     ...['--network', 'cyphrnex-test_frontend', '--volume', `${certificates}:/certs:ro`],
     ...['--read-only', '--tmpfs', '/tmp:uid=101,gid=101,mode=0700'],
     ...Object.entries(settings).flatMap(([name, value]) => ['--env', `${name}=${value}`]),

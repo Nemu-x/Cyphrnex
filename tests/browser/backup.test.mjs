@@ -11,8 +11,8 @@ const secret = 'synthetic-record-secret';
 /** Another installation with its own database password, only for this test. */
 const environment = {
   POSTGRES_PASSWORD: 'other-synthetic-password',
-  CYPHRNEX_PORT: '8090',
-  CYPHRNEX_ORIGIN: 'http://localhost:8090',
+  CYPHRNEX_PORT: '8093',
+  CYPHRNEX_ORIGIN: 'http://localhost:8093',
 };
 
 function createKey() {
