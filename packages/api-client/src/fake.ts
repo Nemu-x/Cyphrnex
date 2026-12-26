@@ -4,20 +4,25 @@ import type {
   Accounts,
   AccountSecurity,
   Administration,
+  CollectionSummary,
   Finding,
+  InvitationDetails,
   OpenVault,
+  Organization,
+  OrganizationSummary,
   Policies,
   RecordDraft,
   RecordSummary,
   SecurityOverview,
 } from './types.ts';
 
-interface Content extends Omit<RecordDraft, 'id' | 'fields' | 'otps' | 'notes'> {
+interface Content extends Omit<RecordDraft, 'id' | 'collection' | 'fields' | 'otps' | 'notes'> {
   fields: { name: string; concealed: boolean; value: string }[];
   otps: { issuer: string; account: string; secret: string }[];
   notes: string;
 }
 interface Stored {
+  collection: string;
   revisions: Content[];
   deletedAt: number | null;
 }
@@ -32,6 +37,15 @@ export const fakePolicies: Policies = {
   maxLockMinutes: 60,
   trashDays: 30,
   historyLimit: 20,
+  eventDays: 365,
+};
+export const fakePersonal: CollectionSummary = {
+  id: 'personal',
+  organization: null,
+  parent: null,
+  name: 'Personal',
+  writes: true,
+  shares: false,
 };
 
 function required<T>(value: T | undefined): T {
@@ -39,11 +53,16 @@ function required<T>(value: T | undefined): T {
   return value;
 }
 
-function summary(id: string, content: Content, deletedAt: number | null): RecordSummary {
+function summary(
+  id: string,
+  content: Content,
+  { deletedAt, collection }: Pick<Stored, 'deletedAt' | 'collection'>,
+): RecordSummary {
   const { notes, otps, fields, ...rest } = content;
   return {
     ...rest,
     id,
+    collection,
     fields: fields.map((field) => ({ ...field, value: field.concealed ? null : field.value })),
     otps: otps.map(({ issuer, account }) => ({ issuer, account, period: 30 })),
     hasNotes: notes !== '',
@@ -127,11 +146,27 @@ interface FakeOptions {
   policies?: Partial<Policies>;
   enrolmentRequired?: boolean;
   findings?: (records: RecordSummary[]) => Finding[];
+  collections?: CollectionSummary[];
+  organizations?: OrganizationSummary[];
+  organization?: Partial<Organization>;
+  suspicious?: string[];
+  /** What every invitation link is for. */
+  invitation?: InvitationDetails;
 }
 
 export function createFakeVault(
   drafts: Omit<RecordDraft, 'id'>[] = [],
-  { administration, policies, enrolmentRequired = false, findings }: FakeOptions = {},
+  {
+    administration,
+    policies,
+    enrolmentRequired = false,
+    findings,
+    collections = [],
+    organizations = [],
+    organization = {},
+    suspicious = [],
+    invitation,
+  }: FakeOptions = {},
 ) {
   const stored = new Map<string, Stored>();
   let locked = false;
@@ -171,20 +206,49 @@ export function createFakeVault(
       }),
       notes: draft.notes ?? old?.notes ?? '',
     };
-    stored.set(id, { revisions: [content, ...(stored.get(id)?.revisions ?? [])], deletedAt: null });
+    stored.set(id, {
+      collection: stored.get(id)?.collection ?? draft.collection ?? fakePersonal.id,
+      revisions: [content, ...(stored.get(id)?.revisions ?? [])],
+      deletedAt: null,
+    });
     return id;
   }
 
   for (const draft of drafts) store({ ...draft, id: null });
 
+  const joining: string[] = [];
   const vault: OpenVault = {
+    account: 'alice',
     email: 'alice@example.com',
     policies: { ...fakePolicies, ...policies },
     administration: administration ?? null,
     security: createFakeSecurity(),
     enrolmentRequired,
     rejected: 0,
-    records: () => [...stored].map(([id, { deletedAt }]) => summary(id, current(id), deletedAt)),
+    suspicious,
+    joining,
+    collections: () => [fakePersonal, ...collections],
+    organizations: () => organizations,
+    // Tests provide the functions they need. Any other one fails.
+    organization: () => organization as Organization,
+    createOrganization: () => Promise.reject(new CodedError('forbidden')),
+    openInvitation: () =>
+      invitation ? Promise.resolve(invitation) : Promise.reject(new CodedError('notFound')),
+    async join() {
+      await Promise.resolve();
+      if (invitation) joining.push(invitation.name);
+    },
+    async move(id, collection) {
+      await Promise.resolve();
+      const { revisions } = get(id);
+      stored.set(crypto.randomUUID(), {
+        collection,
+        revisions: [required(revisions[0])],
+        deletedAt: null,
+      });
+      get(id).deletedAt = 1_700_000_100;
+    },
+    records: () => [...stored].map(([id, entry]) => summary(id, current(id), entry)),
     revealField: (id, index) => required(current(id).fields[index]).value,
     revealNotes: (id) => current(id).notes,
     otpCode: (id, index, now) => {
@@ -207,7 +271,7 @@ export function createFakeVault(
     },
     async history(id) {
       await Promise.resolve();
-      const { revisions } = get(id);
+      const { revisions, collection } = get(id);
       const numbered = revisions.map((content, index) => ({
         revision: revisions.length - index,
         content,
@@ -215,9 +279,10 @@ export function createFakeVault(
       const at = (revision: number) =>
         required(numbered.find((entry) => entry.revision === revision)).content;
       return {
-        revisions: numbered
-          .slice(1)
-          .map(({ revision, content }) => ({ revision, content: summary(id, content, null) })),
+        revisions: numbered.slice(1).map(({ revision, content }) => ({
+          revision,
+          content: summary(id, content, { deletedAt: null, collection }),
+        })),
         rejected: 0,
         revealField: (revision, index) => required(at(revision).fields[index]).value,
         revealNotes: (revision) => at(revision).notes,
@@ -246,12 +311,13 @@ interface FakeAccountOptions {
   setupNeeded?: boolean;
   /** Ask for a code after the password. */
   secondFactor?: boolean;
+  invitation?: InvitationDetails;
 }
 
 export function createFakeAccounts(
   vault: OpenVault,
   password: string,
-  { setupNeeded = false, secondFactor = false }: FakeAccountOptions = {},
+  { setupNeeded = false, secondFactor = false, invitation }: FakeAccountOptions = {},
 ): Accounts {
   let current = password;
   const pending = (next: string) =>
@@ -264,6 +330,10 @@ export function createFakeAccounts(
     });
   return {
     setup: () => Promise.resolve({ needed: setupNeeded, minPasswordLength: 12 }),
+    openInvitation: () =>
+      invitation
+        ? Promise.resolve({ ...invitation, registrationCode: 'code' })
+        : Promise.reject(new CodedError('notFound')),
     async signIn(_email, entered) {
       await Promise.resolve();
       if (entered !== current) throw new CodedError('wrongPassword');

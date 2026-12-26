@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 const problems = {
   weak: (finding: Finding) => finding.weak,
+  exposed: (finding: Finding) => finding.exposed,
   reused: (finding: Finding) => finding.reused > 0,
   insecureUrl: (finding: Finding) => finding.insecureUrl,
   withoutOtp: (finding: Finding) => finding.withoutOtp,

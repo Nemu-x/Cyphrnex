@@ -1,0 +1,250 @@
+import {
+  errorCode,
+  type ErrorCode,
+  type OpenVault,
+  type Organization,
+  type OrganizationDetails,
+  type OrganizationSummary,
+} from '@cyphrnex/api-client';
+import { organizationEventKinds, useTranslation } from '@cyphrnex/i18n';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { EventLog } from '../EventLog.tsx';
+import { useConfirmed } from '../useConfirmed.tsx';
+import { Collections } from './Collections.tsx';
+import { General } from './General.tsx';
+import { Groups } from './Groups.tsx';
+import { Join } from './Join.tsx';
+import { useNames, type Names } from './names.ts';
+import { People } from './People.tsx';
+
+interface Props {
+  vault: OpenVault;
+  /** An invitation link that was opened, to be joined after a question. */
+  link: string | null;
+  onLinkUsed: () => void;
+  /** The content of the vault may be different now. */
+  onChanged: () => void;
+}
+
+export interface SectionProps {
+  vault: OpenVault;
+  organization: OrganizationSummary;
+  server: Organization;
+  details: OrganizationDetails;
+  names: Names;
+  onChanged: () => Promise<void>;
+}
+
+export function Organizations({ vault, link, onLinkUsed, onChanged }: Props) {
+  const { t } = useTranslation();
+  const id = useId();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const organizations = vault.organizations();
+  const selected = organizations.find((known) => known.id === selectedId) ?? organizations[0];
+
+  return (
+    <main className="settings organizations">
+      <h1>{t('organization.title')}</h1>
+      <p className="hint">{t('organization.hint')}</p>
+      {vault.suspicious.map((email) => (
+        <p key={email} className="error" role="alert">
+          {t('organization.suspicious', { email })}
+        </p>
+      ))}
+      {vault.joining.map((name) => (
+        <p key={name} role="status">
+          {t('organization.joining', { name })}
+        </p>
+      ))}
+      {link !== null && (
+        <Join key={link} vault={vault} link={link} onDone={onLinkUsed} onChanged={onChanged} />
+      )}
+      {organizations.length > 1 && (
+        <div className="form">
+          <div className="form-field">
+            <label htmlFor={id}>{t('organization.choose')}</label>
+            <select
+              id={id}
+              value={selected?.id}
+              onChange={(event) => {
+                setSelectedId(event.target.value);
+              }}
+            >
+              {organizations.map((known) => (
+                <option key={known.id} value={known.id}>
+                  {known.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+      {selected ? (
+        <Selected key={selected.id} vault={vault} organization={selected} onChanged={onChanged} />
+      ) : (
+        <p>{t('organization.none')}</p>
+      )}
+      {vault.administration && (
+        <Create
+          vault={vault}
+          onCreated={() => {
+            onChanged();
+          }}
+        />
+      )}
+      {link === null && (
+        <Join vault={vault} link={null} onDone={onLinkUsed} onChanged={onChanged} />
+      )}
+    </main>
+  );
+}
+
+const nothing: OrganizationDetails = {
+  members: [],
+  invitations: [],
+  groups: [],
+  collections: [],
+  grants: [],
+  reasons: [],
+};
+
+type Section = 'general' | 'people' | 'groups' | 'collections' | 'events';
+
+function Selected({
+  vault,
+  organization,
+  onChanged,
+}: {
+  vault: OpenVault;
+  organization: OrganizationSummary;
+  onChanged: () => void;
+}) {
+  const { t } = useTranslation();
+  const server = useMemo(() => vault.organization(organization.id), [vault, organization.id]);
+  const [loaded, setLoaded] = useState<OrganizationDetails | null>(null);
+  const [error, setError] = useState<ErrorCode | null>(null);
+  const administers = organization.role === 'administrator' || organization.role === 'owner';
+  const sharesSome = vault
+    .collections()
+    .some((collection) => collection.organization === organization.id && collection.shares);
+  const isManager = administers || sharesSome;
+  // Others may not ask. A manager without collections starts with an empty list.
+  const details = isManager ? loaded : nothing;
+  const names = useNames(vault, organization, details);
+  const sections: Section[] = [
+    ...(administers ? (['people', 'groups'] as const) : []),
+    ...(isManager || organization.role === 'manager' ? (['collections'] as const) : []),
+    ...(administers ? (['events'] as const) : []),
+    'general',
+  ];
+  const [chosen, setChosen] = useState<Section | null>(null);
+  const section = chosen && sections.includes(chosen) ? chosen : sections[0];
+
+  const load = useCallback(
+    () =>
+      server.details().then(
+        (loaded) => {
+          setLoaded(loaded);
+          setError(null);
+        },
+        (cause: unknown) => {
+          setError(errorCode(cause));
+        },
+      ),
+    [server],
+  );
+  useEffect(() => {
+    if (isManager) void load();
+  }, [load, isManager]);
+
+  const props = details && {
+    vault,
+    organization,
+    server,
+    details,
+    names,
+    onChanged: async () => {
+      onChanged();
+      // Whoever left, or deleted everything, has nothing to load.
+      const remains = vault.organizations().some((known) => known.id === organization.id);
+      if (remains && isManager) await load();
+    },
+  };
+
+  return (
+    <section aria-label={organization.name}>
+      <h2>{organization.name}</h2>
+      <p className="hint">{t('organization.yourRole', { role: t(`role.${organization.role}`) })}</p>
+      {organization.waiting > 0 && (
+        <p role="status">{t('organization.waiting', { count: organization.waiting })}</p>
+      )}
+      <nav className="tabs" aria-label={t('organization.sections')}>
+        {sections.map((name) => (
+          <button
+            key={name}
+            type="button"
+            aria-current={name === section ? 'page' : undefined}
+            onClick={() => {
+              setChosen(name);
+            }}
+          >
+            {t(`organization.${name}`)}
+          </button>
+        ))}
+      </nav>
+      <p className="error" role="alert">
+        {error && t(`error.${error}`)}
+      </p>
+      {props && section === 'people' && <People {...props} />}
+      {props && section === 'groups' && <Groups {...props} />}
+      {props && section === 'collections' && <Collections {...props} />}
+      {props && section === 'general' && <General {...props} />}
+      {section === 'events' && (
+        <EventLog load={server.events} kinds={organizationEventKinds} nameOf={names.collection} />
+      )}
+    </section>
+  );
+}
+
+function Create({ vault, onCreated }: { vault: OpenVault; onCreated: () => void }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const [name, setName] = useState('');
+  const { run, busy, status } = useConfirmed(vault.security);
+  return (
+    <>
+      <h2>{t('organization.create')}</h2>
+      <form
+        className="form"
+        aria-label={t('organization.create')}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void run(async () => {
+            await vault.createOrganization(name);
+            setName('');
+            onCreated();
+          });
+        }}
+      >
+        <div className="form-field">
+          <label htmlFor={id}>{t('organization.name')}</label>
+          <input
+            id={id}
+            type="text"
+            autoComplete="off"
+            required
+            maxLength={100}
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value);
+            }}
+          />
+        </div>
+        <button type="submit" className="primary" disabled={busy}>
+          {t('organization.createSubmit')}
+        </button>
+      </form>
+      {status}
+    </>
+  );
+}

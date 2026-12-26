@@ -5,7 +5,8 @@ export type View =
   | { by: 'favorites' }
   | { by: 'trash' }
   | { by: 'kind'; kind: RecordKind }
-  | { by: 'tag'; tag: string };
+  | { by: 'tag'; tag: string }
+  | { by: 'collection'; collection: string };
 
 export function subtitleOf(record: RecordSummary): string {
   const visible = record.fields.find((field) => field.value);
@@ -33,6 +34,8 @@ export function filterRecords(records: RecordSummary[], view: View, query: strin
           return record.kind === view.kind;
         case 'tag':
           return record.tags.includes(view.tag);
+        case 'collection':
+          return record.collection === view.collection;
       }
     })
     .filter((record) =>

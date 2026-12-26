@@ -1,13 +1,14 @@
 import {
   errorCode,
   type ErrorCode,
+  type CollectionSummary,
   type OpenVault,
   type RecordSummary,
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { IconButton } from '@cyphrnex/ui';
 import { RecordFields } from '@cyphrnex/vault-ui';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { History } from './History.tsx';
 import { useFormat } from './useFormat.ts';
 
@@ -29,6 +30,10 @@ export function RecordDetail({ vault, record, onBack, onEdit, onChanged, onRemov
   const [showingHistory, setShowingHistory] = useState(false);
   const [error, setError] = useState<ErrorCode | null>(null);
   const { deletedAt } = record;
+  const collections = vault.collections();
+  const collection = collections.find(({ id }) => id === record.collection);
+  const canWrite = collection?.writes ?? false;
+  const targets = collections.filter(({ id, writes }) => writes && id !== record.collection);
 
   async function run(action: () => Promise<void>) {
     try {
@@ -46,9 +51,15 @@ export function RecordDetail({ vault, record, onBack, onEdit, onChanged, onRemov
         <IconButton icon="left" label={t('vault.back')} className="back" onClick={onBack} />
         <div className="detail-title">
           <h1>{record.title}</h1>
-          <p>{[t(`kind.${record.kind}`), ...record.tags].join(' · ')}</p>
+          <p>
+            {[
+              t(`kind.${record.kind}`),
+              ...(collection?.organization ? [collection.name] : []),
+              ...record.tags,
+            ].join(' · ')}
+          </p>
         </div>
-        {deletedAt === null && (
+        {deletedAt === null && canWrite && (
           <>
             <IconButton icon="edit" label={t('vault.edit')} onClick={onEdit} />
             <IconButton
@@ -69,7 +80,7 @@ export function RecordDetail({ vault, record, onBack, onEdit, onChanged, onRemov
                   count: vault.policies.trashDays,
                 })}
           </p>
-          {confirming ? (
+          {!canWrite ? null : confirming ? (
             <>
               <button
                 type="button"
@@ -114,6 +125,7 @@ export function RecordDetail({ vault, record, onBack, onEdit, onChanged, onRemov
       <p className="error" role="alert">
         {error && t(`error.${error}`)}
       </p>
+      {!canWrite && <p className="hint">{t('vault.readOnly')}</p>}
       <RecordFields vault={vault} record={record} />
       <p className="hint">{t('vault.changed', { time: date(record.updatedAt) })}</p>
       {deletedAt === null &&
@@ -137,6 +149,84 @@ export function RecordDetail({ vault, record, onBack, onEdit, onChanged, onRemov
             {t('history.show')}
           </button>
         ))}
+      {deletedAt === null && canWrite && targets.length > 0 && (
+        <Move targets={targets} onMove={(target) => run(() => vault.move(record.id, target))} />
+      )}
     </>
+  );
+}
+
+function Move({
+  targets,
+  onMove,
+}: {
+  targets: CollectionSummary[];
+  onMove: (target: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [target, setTarget] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="link block"
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        {t('vault.move')}
+      </button>
+    );
+  }
+  return (
+    <form
+      className="form"
+      aria-label={t('vault.move')}
+      onSubmit={(event) => {
+        event.preventDefault();
+        setBusy(true);
+        void onMove(target).finally(() => {
+          setBusy(false);
+        });
+      }}
+    >
+      <p className="hint">{t('vault.moveHint')}</p>
+      <div className="form-field">
+        <label htmlFor={id}>{t('vault.move')}</label>
+        <select
+          id={id}
+          required
+          value={target}
+          onChange={(event) => {
+            setTarget(event.target.value);
+          }}
+        >
+          <option value="" />
+          {targets.map((collection) => (
+            <option key={collection.id} value={collection.id}>
+              {collection.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="form-actions">
+        <button type="submit" className="primary" disabled={busy}>
+          {t('vault.moveSubmit')}
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            setOpen(false);
+          }}
+        >
+          {t('common.cancel')}
+        </button>
+      </div>
+    </form>
   );
 }

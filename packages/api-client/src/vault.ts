@@ -1,13 +1,24 @@
 import {
   generatePassphrase,
   generatePassword,
+  Invitation,
   passwordStrength,
   type Vault,
 } from '@cyphrnex/client-core';
 import { administration } from './administration.ts';
+import { organization } from './organization.ts';
 import { accountSecurity } from './security.ts';
 import type { Send } from './send.ts';
-import type { Finding, OpenVault, Policies, RecordHistory, RecordSummary } from './types.ts';
+import type {
+  CollectionSummary,
+  Finding,
+  InvitationDetails,
+  OpenVault,
+  OrganizationSummary,
+  Policies,
+  RecordHistory,
+  RecordSummary,
+} from './types.ts';
 
 /** The part of the session that is of interest outside the client core. */
 export interface Session {
@@ -17,8 +28,18 @@ export interface Session {
   token?: string;
 }
 
+interface Request {
+  method: string;
+  path: string;
+  body: unknown;
+}
+
+/** Confirming a member makes the next round possible, which hands over the keys. */
+const UPKEEP_ROUNDS = 4;
+
 export function openVault(vault: Vault, send: Send, session: Session): OpenVault {
   let rejected = 0;
+  let suspicious: string[] = [];
   let locked = false;
   let enrolmentRequired = session.enrolmentRequired;
 
@@ -34,7 +55,38 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
     return record;
   }
 
+  const load = async () => {
+    rejected = vault.load(await send('GET', '/api/vault'));
+  };
+
+  /** Does for others what only a client with the keys can do. */
+  async function upkeep() {
+    for (let round = 0; round < UPKEEP_ROUNDS; round++) {
+      const todo = JSON.parse(vault.upkeep()) as { requests: Request[]; suspicious: string[] };
+      suspicious = todo.suspicious;
+      let done = 0;
+      for (const { method, path, body } of todo.requests) {
+        try {
+          await send(method, path, JSON.stringify(body));
+          done++;
+        } catch {
+          // Someone else was faster, or the rights changed. The next time tells.
+        }
+        if (locked) return;
+      }
+      if (done === 0) return;
+      await load();
+    }
+  }
+
+  async function reload() {
+    await load();
+    enrolmentRequired = false;
+    await upkeep();
+  }
+
   return {
+    account: vault.account,
     email: vault.email,
     policies: session.policies,
     administration: session.administrator ? administration(send) : null,
@@ -45,6 +97,44 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
     get rejected() {
       return rejected;
     },
+    get suspicious() {
+      return suspicious;
+    },
+    get joining() {
+      return JSON.parse(vault.joining()) as string[];
+    },
+    collections: () => JSON.parse(vault.collections()) as CollectionSummary[],
+    organizations: () => JSON.parse(vault.organizations()) as OrganizationSummary[],
+    organization: (id) => organization(vault, send, reload, id),
+    async createOrganization(name) {
+      await send('POST', '/api/organizations', vault.createOrganization(name));
+      await reload();
+    },
+    async openInvitation(link) {
+      const invitation = Invitation.parse(link);
+      try {
+        const answer = await send('POST', '/api/invitations/open', invitation.message);
+        return JSON.parse(answer) as InvitationDetails;
+      } finally {
+        invitation.free();
+      }
+    },
+    async join(link) {
+      const invitation = Invitation.parse(link);
+      try {
+        const details = await send('POST', '/api/invitations/open', invitation.message);
+        const { method, path, body } = JSON.parse(invitation.accept(vault, details)) as Request;
+        await send(method, path, JSON.stringify(body));
+      } finally {
+        invitation.free();
+      }
+      await reload();
+    },
+    async move(record, collection) {
+      const message = vault.prepareMove(record, collection);
+      await send('POST', `${vault.recordPath(record)}/move`, message);
+      await reload();
+    },
     records: () => JSON.parse(vault.summaries()) as RecordSummary[],
     revealField: (record, index) => vault.revealField(record, index),
     revealNotes: (record) => vault.revealNotes(record),
@@ -52,10 +142,7 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
       code: vault.otpCode(record, index, now),
       remaining: vault.otpSecondsRemaining(record, index, now),
     }),
-    async reload() {
-      rejected = vault.load(await send('GET', '/api/vault'));
-      enrolmentRequired = false;
-    },
+    reload,
     save: (draft) => store(vault.prepare(JSON.stringify(draft))),
     async remove(record) {
       await send('DELETE', vault.deletionPath(record));

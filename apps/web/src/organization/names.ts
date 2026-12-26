@@ -1,0 +1,65 @@
+import type {
+  AccessReason,
+  OpenVault,
+  OrganizationDetails,
+  OrganizationSummary,
+} from '@cyphrnex/api-client';
+import { useTranslation } from '@cyphrnex/i18n';
+
+/** Names for identifiers. The server knows those of collections only in encrypted form. */
+export function useNames(
+  vault: OpenVault,
+  organization: OrganizationSummary,
+  details: OrganizationDetails | null,
+) {
+  const { t } = useTranslation();
+  const collections = new Map(vault.collections().map(({ id, name }) => [id, name]));
+  const people = new Map(organization.people.map(({ account, email }) => [account, email]));
+  const groups = new Map(details?.groups.map(({ id, name }) => [id, name]));
+  const short = (id: string) => id.slice(0, 8);
+  return {
+    collection: (id: string) => collections.get(id) ?? t('organization.unnamed', { id: short(id) }),
+    person: (id: string) =>
+      people.get(id) ?? details?.members.find(({ account }) => account === id)?.email ?? short(id),
+    group: (id: string) => groups.get(id) ?? short(id),
+    rights: ({ reads = true, writes, shares }: Rights) =>
+      reads
+        ? [
+            t('organization.reads'),
+            writes && t('organization.writes'),
+            shares && t('organization.shares'),
+          ]
+            .filter(Boolean)
+            .join(', ')
+        : t('organization.noAccess'),
+  };
+}
+
+export type Names = ReturnType<typeof useNames>;
+
+interface Rights {
+  reads?: boolean;
+  writes: boolean;
+  shares: boolean;
+}
+
+export interface Access {
+  id: string;
+  writes: boolean;
+  shares: boolean;
+  reasons: AccessReason[];
+}
+
+/** Adds up reasons, by person or by collection. */
+export function combine(reasons: AccessReason[], by: 'account' | 'collection'): Access[] {
+  const combined = new Map<string, Access>();
+  for (const reason of reasons) {
+    const id = reason[by];
+    const access = combined.get(id) ?? { id, writes: false, shares: false, reasons: [] };
+    access.writes ||= reason.writes;
+    access.shares ||= reason.shares;
+    access.reasons.push(reason);
+    combined.set(id, access);
+  }
+  return [...combined.values()];
+}

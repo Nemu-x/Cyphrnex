@@ -1,7 +1,9 @@
 import {
   connect,
+  errorCode,
   recordKinds,
   type Accounts,
+  type ErrorCode,
   type OpenVault,
   type RecordKind,
   type RecordSummary,
@@ -13,6 +15,7 @@ import {
   filterRecords,
   setClipboardTimeout,
   templates,
+  treeOf,
   useAutoLock,
   type View,
 } from '@cyphrnex/vault-ui';
@@ -21,6 +24,7 @@ import { Administration } from './Administration.tsx';
 import { Authenticator } from './Authenticator.tsx';
 import { Editor } from './Editor.tsx';
 import { Enrolment } from './Enrolment.tsx';
+import { Organizations } from './organization/Organizations.tsx';
 import {
   loadClipboardSeconds,
   loadLanguage,
@@ -33,6 +37,7 @@ import {
 import { RecordDetail } from './RecordDetail.tsx';
 import { RecordList } from './RecordList.tsx';
 import { Report } from './Report.tsx';
+import { useInvitationLink } from './useInvitationLink.ts';
 import { Settings, type Preferences } from './Settings.tsx';
 import { Welcome } from './Welcome.tsx';
 
@@ -52,6 +57,7 @@ function Main({ accounts }: { accounts: Accounts }) {
   const [theme, setTheme] = useState(loadTheme);
   const [vault, setVault] = useState<OpenVault | null>(null);
   const [enrolling, setEnrolling] = useState(false);
+  const [link, clearLink] = useInvitationLink();
   const [lockMinutes, setLockMinutes] = useState(loadLockMinutes);
   const [clipboardSeconds, setClipboardSeconds] = useState(loadClipboardSeconds);
 
@@ -86,6 +92,7 @@ function Main({ accounts }: { accounts: Accounts }) {
       {!vault ? (
         <Welcome
           accounts={accounts}
+          link={link}
           onOpen={(opened) => {
             setEnrolling(opened.enrolmentRequired);
             setVault(opened);
@@ -105,6 +112,8 @@ function Main({ accounts }: { accounts: Accounts }) {
           ) : (
             <Shell
               vault={vault}
+              link={link}
+              onLinkUsed={clearLink}
               onLock={lock}
               preferences={{
                 theme,
@@ -127,18 +136,29 @@ function AutoLock({ onLock, minutes }: { onLock: () => void; minutes: number }) 
   return null;
 }
 
-type Page = 'vault' | 'authenticator' | 'report' | 'settings' | 'administration';
+type Page = 'vault' | 'authenticator' | 'report' | 'settings' | 'administration' | 'organizations';
 
 interface ShellProps {
   vault: OpenVault;
+  link: string | null;
+  onLinkUsed: () => void;
   onLock: () => void;
   preferences: Preferences;
 }
 
-function Shell({ vault, onLock, preferences }: ShellProps) {
+function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
   const { t } = useTranslation();
   const [records, setRecords] = useState(() => vault.records());
-  const [page, setPage] = useState<Page>('vault');
+  const [page, setPage] = useState<Page>(link === null ? 'vault' : 'organizations');
+  const [shownLink, setShownLink] = useState(link);
+  // Another link was opened in this tab while the vault is unlocked.
+  if (link !== shownLink) {
+    setShownLink(link);
+    if (link !== null) setPage('organizations');
+  }
+  const [error, setError] = useState<ErrorCode | null>(null);
+  /** Counts refreshes, after which open details may show something outdated. */
+  const [refreshed, setRefreshed] = useState(0);
   const [view, setView] = useState<View>({ by: 'all' });
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -169,6 +189,20 @@ function Shell({ vault, onLock, preferences }: ShellProps) {
   const selected = records.find((record) => record.id === selectedId);
   const tags = [...new Set(active.flatMap((record) => record.tags))].sort();
   const kinds = recordKinds.filter((kind) => active.some((record) => record.kind === kind));
+  const collections = vault.collections();
+  const shared = collections.filter((collection) => collection.organization !== null);
+  const viewed = view.by === 'collection' ? view.collection : '';
+
+  async function refresh() {
+    setError(null);
+    try {
+      await vault.reload();
+    } catch (cause) {
+      setError(errorCode(cause));
+    }
+    setRecords(vault.records());
+    setRefreshed(refreshed + 1);
+  }
 
   function show(target: typeof page) {
     setPage(target);
@@ -181,13 +215,14 @@ function Shell({ vault, onLock, preferences }: ShellProps) {
     setEditing(kind);
   }
 
-  function navItem(label: string, icon: IconName, target: View) {
+  function navItem(label: string, icon: IconName, target: View, depth = 0) {
     const active = page === 'vault' && JSON.stringify(view) === JSON.stringify(target);
     return (
       <button
-        key={label}
+        key={JSON.stringify(target)}
         type="button"
         className="nav-item"
+        data-depth={Math.min(depth, 5)}
         aria-current={active ? 'page' : undefined}
         onClick={() => {
           show('vault');
@@ -235,6 +270,16 @@ function Shell({ vault, onLock, preferences }: ShellProps) {
           </button>
         </div>
         <div className="nav-secondary">
+          {shared.length > 0 && <h2>{t('organization.collections')}</h2>}
+          {shared.length > 0 &&
+            treeOf(collections).map(({ item, depth }) =>
+              navItem(
+                item.name,
+                item.organization === null ? 'lock' : 'people',
+                { by: 'collection', collection: item.id },
+                depth,
+              ),
+            )}
           {kinds.length > 0 && <h2>{t('nav.types')}</h2>}
           {kinds.map((kind) =>
             navItem(t(`kind.${kind}`), templates[kind].icon, { by: 'kind', kind }),
@@ -242,6 +287,7 @@ function Shell({ vault, onLock, preferences }: ShellProps) {
           {tags.length > 0 && <h2>{t('nav.tags')}</h2>}
           {tags.map((tag) => navItem(tag, 'folder', { by: 'tag', tag }))}
           <h2>{t('nav.tools')}</h2>
+          {pageItem(t('organization.title'), 'people', 'organizations')}
           {pageItem(t('report.title'), 'shield', 'report')}
           {navItem(t('nav.trash'), 'trash', { by: 'trash' })}
         </div>
@@ -253,9 +299,22 @@ function Shell({ vault, onLock, preferences }: ShellProps) {
           email={vault.email}
         />
       )}
+      {page === 'organizations' && (
+        <Organizations
+          vault={vault}
+          link={link}
+          onLinkUsed={onLinkUsed}
+          onChanged={() => {
+            setRecords(vault.records());
+          }}
+        />
+      )}
       {page === 'settings' && (
         <Settings
           vault={vault}
+          onOpenOrganizations={() => {
+            show('organizations');
+          }}
           preferences={preferences}
           onOpenReport={() => {
             show('report');
@@ -304,8 +363,27 @@ function Shell({ vault, onLock, preferences }: ShellProps) {
             onAdd={() => {
               add('websiteLogin');
             }}
+            onRefresh={() => {
+              // Changes nobody saved yet must not be lost.
+              if (!editing) void refresh();
+            }}
+            collections={shared.length > 0 ? collections : []}
+            collection={viewed}
+            onCollectionChange={(collection) => {
+              setView(collection ? { by: 'collection', collection } : { by: 'all' });
+            }}
           />
           <section className="detail" aria-label={t('vault.details')}>
+            {error && (
+              <p className="error" role="alert">
+                {t(`error.${error}`)}
+              </p>
+            )}
+            {vault.suspicious.length > 0 && (
+              <p className="error" role="alert">
+                {t('organization.suspicious', { email: vault.suspicious.join(', ') })}
+              </p>
+            )}
             {vault.rejected > 0 && (
               <p className="error" role="alert">
                 {t('vault.rejected', { count: vault.rejected })}
@@ -316,6 +394,7 @@ function Shell({ vault, onLock, preferences }: ShellProps) {
                 key={typeof editing === 'string' ? editing : editing.id}
                 vault={vault}
                 source={editing}
+                collection={viewed || undefined}
                 onSaved={(id) => {
                   setRecords(vault.records());
                   setEditing(null);
@@ -328,7 +407,7 @@ function Shell({ vault, onLock, preferences }: ShellProps) {
             ) : selected ? (
               // The key resets revealed fields when another record is opened.
               <RecordDetail
-                key={`${selected.id}-${String(selected.deletedAt)}`}
+                key={`${selected.id}-${String(selected.deletedAt)}-${String(refreshed)}`}
                 vault={vault}
                 record={selected}
                 onBack={() => {
