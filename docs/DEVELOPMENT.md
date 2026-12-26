@@ -20,7 +20,7 @@ pnpm install
 pnpm build:wasm                   # once, and after changes to the client crates
 docker run --rm --detach --name cyphrnex-dev-db --publish 127.0.0.1:55432:5432 --env POSTGRES_PASSWORD=synthetic postgres:18.1-alpine
 export CYPHRNEX_DATABASE_URL=postgres://postgres:synthetic@127.0.0.1:55432/postgres
-export CYPHRNEX_REGISTRATION_CODE=synthetic-registration
+export CYPHRNEX_SETUP_CODE=synthetic-setup-code
 cargo run -p cyphrnex-server      # API on 127.0.0.1:8080
 pnpm dev                          # web vault on http://localhost:5173, in a second terminal
 ```
@@ -37,11 +37,13 @@ node crates/crypto/tests/vectors/generate.mjs --check
 pnpm format:check && pnpm typecheck && pnpm lint && pnpm test && pnpm build
 ```
 
-The Rust tests create and remove their own databases. The browser tests need the running Docker stack and the built extension:
+The Rust tests create and remove their own databases. The browser tests use a Docker stack of their own on port 8089, with synthetic data:
 
 ```sh
 pnpm exec playwright-core install --no-shell chromium
-CYPHRNEX_REGISTRATION_CODE=... pnpm test:browser
+pnpm --filter @cyphrnex/browser-extension build
+docker compose --project-name cyphrnex-test --env-file deploy/docker/test.env --file deploy/docker/compose.yaml up --detach --wait --build
+pnpm test:browser
 ```
 
 CI also runs `cargo deny check`, `pnpm audit`, `pnpm run licenses` and gitleaks.

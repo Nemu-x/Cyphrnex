@@ -9,3 +9,4 @@ An ADR records one decision, the evidence behind it and its consequences. *Propo
 | [0003](0003-client-core-and-encryption-boundary.md) | One Rust client core; the server never handles plaintext | Accepted |
 | [0004](0004-toolchain-and-dependencies.md) | Toolchain, dependency and version policy | Accepted |
 | [0005](0005-cryptographic-design.md) | OPAQUE, per-collection keys, recovery and sharing | Accepted, external review pending |
+| [0006](0006-administrators.md) | First administrator at setup, invitations, identity providers | Accepted |

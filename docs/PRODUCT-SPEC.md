@@ -62,7 +62,7 @@ Roles: owner, administrator, collection manager, member, read-only member. Admin
 
 ## 7. Identity
 
-Local accounts, master password unlocking, MFA, Microsoft Entra ID, OpenID Connect, LDAP and LDAPS, Active Directory, WebAuthn where appropriate, sessions, security policies. SCIM and further providers later. SSO never implies decryption. Recovery, enterprise account management and organization key lifecycle are designed before they are implemented.
+Local accounts, master password unlocking, MFA, Microsoft Entra ID, OpenID Connect, SAML 2.0, LDAP and LDAPS, Active Directory, WebAuthn where appropriate, sessions, security policies. SCIM and further providers later. SSO never implies decryption. Recovery, enterprise account management and organization key lifecycle are designed before they are implemented.
 
 ## 8. Migration
 

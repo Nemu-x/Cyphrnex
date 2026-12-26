@@ -21,7 +21,7 @@ sh setup.sh                                 # Windows: powershell -ExecutionPoli
 docker compose up --detach --wait --build
 ```
 
-Then open <http://localhost:8088> and register with the code that the first command printed. See [Docker](docs/operations/docker.md) for servers, backup and restore, [browser extension](docs/operations/browser-extension.md), and [development](docs/DEVELOPMENT.md).
+Then open <http://localhost:8088> and create the administrator with the setup code that the first command printed. See [Docker](docs/operations/docker.md) for servers, backup and restore, [browser extension](docs/operations/browser-extension.md), and [development](docs/DEVELOPMENT.md).
 
 ## Documentation
 

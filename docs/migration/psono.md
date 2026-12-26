@@ -62,7 +62,7 @@ TOTP secrets shorter than 128 bits are accepted with a warning. Many services is
 | Effective rights calculation | Implemented as a library, no data source yet |
 | Duplicate records other than TOTP | Not started |
 | User, group and collection mapping | Not started |
-| Confirmation, encrypted import, verification, rollback | Planned for milestone 0.4 |
+| Confirmation, encrypted import, verification, rollback | Planned for milestone 0.5 |
 | Attachments | Not started |
 
 ## Acceptance criteria

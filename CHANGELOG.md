@@ -10,6 +10,7 @@ First version that can be tried as a whole. **Do not store real secrets.**
 
 ### Added
 
+- First administrator at the first start, personal invitations, management of accounts
 - Accounts with OPAQUE sign-in, recovery codes and sessions. The server never receives the master password
 - Personal vault: records are encrypted in the browser and stored in PostgreSQL
 - Docker image with Nginx for AMD64 and ARM64, Compose files, backup and restore instructions
