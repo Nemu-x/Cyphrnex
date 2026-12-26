@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.png binary
+*.ico binary
+# The prototype is preserved byte for byte.
+design/prototype/** -text

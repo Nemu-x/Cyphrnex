@@ -1,0 +1,33 @@
+# Build output
+/target/
+node_modules/
+dist/
+!design/prototype/dist/
+coverage/
+*.tsbuildinfo
+.vite/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.kdbx
+*.dump
+secrets/
+
+# Vault exports must never be committed; synthetic fixtures live in tests/fixtures
+/export*.json
+/export*.zip
+/export*.csv
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+proptest-regressions/
