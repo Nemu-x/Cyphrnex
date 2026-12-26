@@ -143,19 +143,25 @@ async fn replace_token(
     Ok(NewToken { token, wants_token })
 }
 
-/// Creates a session and returns its token, which is not stored.
+/// Creates a session and returns its token, which is not stored. A session that began
+/// with another one, at the time `since`, also ends with it.
 pub(crate) async fn create(
     connection: &mut PgConnection,
     account: Uuid,
     headers: &HeaderMap,
+    since: Option<i64>,
 ) -> Result<String, ApiError> {
     let token = random_token()?;
-    sqlx::query("INSERT INTO sessions (token_hash, account_id, client) VALUES ($1, $2, $3)")
-        .bind(hash(&token))
-        .bind(account)
-        .bind(describe(headers))
-        .execute(connection)
-        .await?;
+    sqlx::query(
+        "INSERT INTO sessions (token_hash, account_id, client, created_at)
+         VALUES ($1, $2, $3, coalesce(to_timestamp($4::bigint), now()))",
+    )
+    .bind(hash(&token))
+    .bind(account)
+    .bind(describe(headers))
+    .bind(since)
+    .execute(connection)
+    .await?;
     Ok(token)
 }
 

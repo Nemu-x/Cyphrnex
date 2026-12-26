@@ -10,6 +10,7 @@ mod audit_04;
 mod authorization;
 mod basics;
 mod company;
+mod connection;
 mod directory;
 mod factors;
 mod history;

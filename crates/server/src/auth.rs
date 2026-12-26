@@ -23,7 +23,7 @@ use uuid::Uuid;
 use crate::{
     AppState,
     admin::{self, Admission},
-    company,
+    company, connection,
     error::ApiError,
     events::{Event, Kind},
     factors::{self, PendingFactor},
@@ -375,8 +375,11 @@ pub(crate) async fn login_finish(
     let mut transaction = state.pool.begin().await?;
     // Checked before the second factor, so that nobody is asked for it in vain.
     check_credentials(&mut transaction, credentials).await?;
-    let proven = company::proven(&state, &headers);
     let account = credentials.account;
+    if let Some(code) = &body.connection_code {
+        return connect(&state, transaction, account, code, &headers).await;
+    }
+    let proven = company::proven(&state, &headers);
     if let Err(error) = company::check(&mut transaction, proven.as_ref(), account).await {
         return Err(refused_by_company(&state, transaction, account, error).await);
     }
@@ -392,9 +395,38 @@ pub(crate) async fn login_finish(
         };
         return Ok(Json(result).into_response());
     }
-    let response = open_session(&mut transaction, credentials.account, &headers).await?;
+    let response = open_session(&mut transaction, credentials.account, &headers, None).await?;
     transaction.commit().await?;
     company::used(&state, &headers);
+    Ok(response)
+}
+
+/// Completes a sign-in with a code from the web vault, see [`connection`].
+async fn connect(
+    state: &AppState,
+    mut transaction: sqlx::Transaction<'static, sqlx::Postgres>,
+    account: Uuid,
+    code: &str,
+    headers: &HeaderMap,
+) -> Result<Response, ApiError> {
+    let subject = account.to_string();
+    let limiter = &state.auth.second_factor_limiter;
+    if !limiter.allow(&subject, MAX_SECOND_FACTORS) {
+        tracing::warn!(%account, "too many second factors");
+        return Err(ApiError::TooManyAttempts);
+    }
+    let since = connection::redeem(&mut transaction, account, code).await?;
+    if since.is_none() {
+        tracing::warn!(%account, "wrong connection code");
+        Event::by(account, Kind::WrongSecondFactor)
+            .record(&mut transaction)
+            .await?;
+        transaction.commit().await?;
+        return Err(ApiError::WrongCode);
+    }
+    let response = open_session(&mut transaction, account, headers, since).await?;
+    transaction.commit().await?;
+    limiter.forgive(&subject);
     Ok(response)
 }
 
@@ -434,7 +466,7 @@ pub(crate) async fn second_factor(
     if let Err(error) = company::check(&mut transaction, proven.as_ref(), account).await {
         return Err(refused_by_company(&state, transaction, account, error).await);
     }
-    let response = open_session(&mut transaction, credentials.account, &headers).await?;
+    let response = open_session(&mut transaction, credentials.account, &headers, None).await?;
     transaction.commit().await?;
     company::used(&state, &headers);
     // Not reset: the owner signing in must not give an attacker more attempts.
@@ -485,6 +517,7 @@ async fn open_session(
     connection: &mut PgConnection,
     account: Uuid,
     headers: &HeaderMap,
+    since: Option<i64>,
 ) -> Result<Response, ApiError> {
     let row = sqlx::query(
         "SELECT email, password_wrapped_key, key_version, sealing_public_key, wrapped_sealing_key,
@@ -496,7 +529,7 @@ async fn open_session(
     .fetch_one(&mut *connection)
     .await?;
     let policies = policies::load(&mut *connection).await?;
-    let token = session::create(&mut *connection, account, headers).await?;
+    let token = session::create(&mut *connection, account, headers, since).await?;
     Event::by(account, Kind::SignedIn)
         .detail(&session::describe(headers))
         .record(connection)

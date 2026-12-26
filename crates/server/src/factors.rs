@@ -40,7 +40,7 @@ use crate::{
 const TOTP_SECRET_LEN: usize = 20;
 const BACKUP_CODES: usize = 10;
 /// 80 random bits.
-const BACKUP_CODE_LEN: usize = 10;
+const CODE_LEN: usize = 10;
 /// Wrong answers within one sign-in.
 const MAX_TRIES: u8 = 5;
 const MAX_PASSKEYS: i64 = 20;
@@ -228,8 +228,11 @@ async fn verify_totp(
     Ok(used.rows_affected() == 1)
 }
 
-fn backup_code_hash(code: &str) -> Vec<u8> {
-    Sha256::digest(code.to_ascii_uppercase().as_bytes()).to_vec()
+/// Ignores separators and case, as people type codes in different ways.
+pub(crate) fn code_hash(code: &str) -> Vec<u8> {
+    let mut code: String = code.chars().filter(char::is_ascii_alphanumeric).collect();
+    code.make_ascii_uppercase();
+    Sha256::digest(code.as_bytes()).to_vec()
 }
 
 async fn use_backup_code(
@@ -239,7 +242,7 @@ async fn use_backup_code(
 ) -> Result<bool, ApiError> {
     let used = sqlx::query("DELETE FROM backup_codes WHERE account_id = $1 AND code_hash = $2")
         .bind(account)
-        .bind(backup_code_hash(code))
+        .bind(code_hash(code))
         .execute(&mut *connection)
         .await?;
     let used = used.rows_affected() == 1;
@@ -536,6 +539,14 @@ pub(crate) async fn credentials_changed(
     account.replace_token(connection).await
 }
 
+/// A code of 80 random bits that people can type.
+pub(crate) fn random_code() -> Result<String, ApiError> {
+    let mut bytes = Zeroizing::new([0; CODE_LEN]);
+    getrandom::fill(&mut *bytes).map_err(|_| ApiError::Internal)?;
+    let code = BASE32_NOPAD.encode(&*bytes);
+    Ok([&code[..4], &code[4..8], &code[8..12], &code[12..]].join("-"))
+}
+
 async fn create_backup_codes(
     connection: &mut PgConnection,
     account: Uuid,
@@ -546,15 +557,13 @@ async fn create_backup_codes(
         .await?;
     let mut codes = Vec::with_capacity(BACKUP_CODES);
     for _ in 0..BACKUP_CODES {
-        let mut bytes = Zeroizing::new([0; BACKUP_CODE_LEN]);
-        getrandom::fill(&mut *bytes).map_err(|_| ApiError::Internal)?;
-        let code = BASE32_NOPAD.encode(&*bytes);
+        let code = random_code()?;
         sqlx::query("INSERT INTO backup_codes (account_id, code_hash) VALUES ($1, $2)")
             .bind(account)
-            .bind(backup_code_hash(&code))
+            .bind(code_hash(&code))
             .execute(&mut *connection)
             .await?;
-        codes.push([&code[..4], &code[4..8], &code[8..12], &code[12..]].join("-"));
+        codes.push(code);
     }
     Ok(codes)
 }

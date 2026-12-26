@@ -19,6 +19,7 @@ use crate::{
     backups::{self, Backups},
     certificate, collections,
     company::{self, CompanyState},
+    connection,
     error::ApiError,
     events,
     factors::{self, FactorState},
@@ -178,6 +179,7 @@ pub fn router(state: AppState) -> Router {
             "/api/account/password/finish",
             post(account::password_finish),
         )
+        .route("/api/account/connection-code", post(connection::create))
         .route("/api/account/recovery", put(account::renew_recovery))
         .route("/api/account/sessions", delete(account::end_other_sessions))
         .route("/api/account/sessions/{id}", delete(account::end_session))

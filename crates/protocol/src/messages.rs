@@ -353,6 +353,15 @@ messages! {
         attempt: Uuid,
         /// OPAQUE credential finalization.
         finalization: Bytes,
+        /// A [`ConnectionCode`] instead of the second factor and the company account.
+        connection_code: Option<String>,
+    }
+
+    /// Connects another client, together with the master password. Works once, for five
+    /// minutes.
+    ConnectionCode {
+        /// To be entered in the other client.
+        code: String,
     }
 
     /// Answers [`LoginFinish`] with exactly one of the two.

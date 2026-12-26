@@ -59,6 +59,9 @@ pub(crate) async fn confirm_finish(
     account: CurrentAccount,
     Json(body): Json<LoginFinish>,
 ) -> Result<(NewToken, StatusCode), ApiError> {
+    if body.connection_code.is_some() {
+        return Err(ApiError::BadRequest);
+    }
     let login = state
         .auth
         .logins

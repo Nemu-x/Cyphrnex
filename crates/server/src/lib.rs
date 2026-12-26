@@ -13,6 +13,7 @@ pub mod certificate;
 mod collections;
 mod company;
 mod config;
+mod connection;
 mod directory;
 mod error;
 mod events;

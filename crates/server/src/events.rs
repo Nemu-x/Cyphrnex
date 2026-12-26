@@ -41,6 +41,7 @@ kinds! {
     SignedIn = "signedIn",
     WrongSecondFactor = "wrongSecondFactor",
     BackupCodeUsed = "backupCodeUsed",
+    ConnectionCodeCreated = "connectionCodeCreated",
     CompanySignInMissing = "companySignInMissing",
     PasswordChanged = "passwordChanged",
     RecoveryCodeRenewed = "recoveryCodeRenewed",
