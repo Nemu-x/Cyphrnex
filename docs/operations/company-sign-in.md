@@ -7,7 +7,7 @@ People prove who they are at an OpenID Connect provider of the company, or with 
 
 ## Connect a provider
 
-1. In Cyphrnex, open **Admin**, **Company accounts**, **Add provider**. It shows the redirect address, `https://<your address>/api/auth/company/callback`.
+1. In Cyphrnex, open **Admin**, **Company accounts**, **Add provider**. It shows the redirect address, `https://<your address>/api/auth/company/<number>/callback`. Every provider has its own, so none can pass on the answer of another one.
 2. Register an application at the provider with this redirect address, see below for Entra ID.
 3. Enter issuer, client ID, client secret and the email domains of your company. Saving checks that the provider answers.
 4. Sign out, choose **Continue with …** and then enter your master password. This links both accounts.

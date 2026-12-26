@@ -52,15 +52,15 @@ fn signing_key(seed: u8) -> CoreEdDsaPrivateSigningKey {
 type Waiting = (Value, u8, String);
 
 #[derive(Clone)]
-struct Company {
-    issuer: String,
+pub(crate) struct Company {
+    pub(crate) issuer: String,
     codes: Arc<Mutex<HashMap<String, Waiting>>>,
     /// Wants the client secret in the header instead of the body.
     basic: Arc<AtomicBool>,
 }
 
 impl Company {
-    async fn open() -> Self {
+    pub(crate) async fn open() -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let company = Self {
             issuer: format!("http://{}", listener.local_addr().unwrap()),
@@ -77,7 +77,7 @@ impl Company {
     }
 
     /// Signs a person in who was sent here, and returns the way back.
-    fn approve(&self, address: &str, changes: &Value, seed: u8) -> String {
+    pub(crate) fn approve(&self, address: &str, changes: &Value, seed: u8) -> String {
         let query: HashMap<_, _> = Url::parse(address)
             .unwrap()
             .query_pairs()
@@ -97,10 +97,8 @@ impl Company {
         let code = Uuid::new_v4().to_string();
         let entry = (claims, seed, query["code_challenge"].clone());
         self.codes.lock().unwrap().insert(code.clone(), entry);
-        format!(
-            "/api/auth/company/callback?code={code}&state={}",
-            query["state"]
-        )
+        let back = Url::parse(&query["redirect_uri"]).unwrap();
+        format!("{}?code={code}&state={}", back.path(), query["state"])
     }
 }
 
@@ -167,15 +165,15 @@ async fn token(
     })))
 }
 
-struct Setting {
-    app: Router,
-    admin: Browser,
-    company: Company,
-    provider: Uuid,
+pub(crate) struct Setting {
+    pub(crate) app: Router,
+    pub(crate) admin: Browser,
+    pub(crate) company: Company,
+    pub(crate) provider: Uuid,
 }
 
 impl Setting {
-    async fn new(pool: PgPool) -> Self {
+    pub(crate) async fn new(pool: PgPool) -> Self {
         let app = server(pool).await;
         let company = Company::open().await;
         let admin = administrator(&app).await;
@@ -190,7 +188,7 @@ impl Setting {
         setting
     }
 
-    async fn configure(&self, changes: &Value) -> Reply {
+    pub(crate) async fn configure(&self, changes: &Value) -> Reply {
         let mut body = json!({
             "name": "Example Ltd", "issuer": self.company.issuer, "clientId": CLIENT,
             "clientSecret": SECRET, "domains": ["Example.com"], "trustsEmail": false,
@@ -203,7 +201,7 @@ impl Setting {
         self.admin.call(Method::PUT, &path, &body).await
     }
 
-    async fn require(&self) {
+    pub(crate) async fn require(&self) {
         let mut policies: Value = self
             .admin
             .call(Method::GET, "/api/admin/policies", &())
@@ -217,13 +215,13 @@ impl Setting {
         assert_eq!(reply.status, StatusCode::NO_CONTENT);
     }
 
-    async fn start(&self, browser: &Browser) -> String {
+    pub(crate) async fn start(&self, browser: &Browser) -> String {
         let path = format!("/api/auth/company/{}/start", self.provider);
         browser.post(&path, &()).await.json::<CompanyRedirect>().url
     }
 
     /// Goes to the company and back. Returns whether that proved an identity.
-    async fn visit(&self, browser: &Browser, claims: &Value) -> bool {
+    pub(crate) async fn visit(&self, browser: &Browser, claims: &Value) -> bool {
         let address = self.start(browser).await;
         let back = self.company.approve(&address, claims, 1);
         returns(browser, &back).await
@@ -231,7 +229,7 @@ impl Setting {
 }
 
 /// A navigation from another website, so without the origin.
-async fn returns(browser: &Browser, path: &str) -> bool {
+pub(crate) async fn returns(browser: &Browser, path: &str) -> bool {
     let reply = browser.send(Method::GET, path, &(), &[]).await;
     assert_eq!(reply.status, StatusCode::SEE_OTHER);
     let location = reply.location.unwrap();
@@ -369,10 +367,21 @@ async fn false_answers_prove_nothing(pool: PgPool) {
     let state = Url::parse(&address).unwrap();
     let state = state.query_pairs().find(|(name, _)| name == "state");
     let back = format!(
-        "/api/auth/company/callback?error=access_denied&state={}",
+        "/api/auth/company/{}/callback?error=access_denied&state={}",
+        setting.provider,
         state.unwrap().1
     );
     assert!(!returns(&browser, &back).await);
+    // The provider names itself, or somebody else.
+    for (issuer, expected) in [
+        ("https://other.example.com", false),
+        (setting.company.issuer.as_str(), true),
+    ] {
+        let address = setting.start(&browser).await;
+        let back = setting.company.approve(&address, &json!({}), 1);
+        let back = format!("{back}&iss={issuer}");
+        assert_eq!(returns(&browser, &back).await, expected);
+    }
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -477,6 +486,9 @@ async fn providers_are_configured_by_administrators_only(pool: PgPool) {
     assert!(setting.visit(&browser, &json!({})).await);
 
     setting.company.basic.store(true, Ordering::Relaxed);
+    // Saving asks the provider again. Otherwise that takes up to a minute.
+    let kept = setting.configure(&json!({"clientSecret": null})).await;
+    assert_eq!(kept.status, StatusCode::NO_CONTENT);
     assert!(setting.visit(&browser, &json!({})).await);
 
     // Entra ID does not say whether addresses are verified. Believing it is a choice.

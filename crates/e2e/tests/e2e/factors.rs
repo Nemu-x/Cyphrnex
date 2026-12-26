@@ -92,6 +92,11 @@ async fn an_authenticator_app_is_needed_once_it_is_set_up(pool: PgPool) {
     let reply = elsewhere.answer(&attempt, &code).await;
     elsewhere.accept(&reply);
     assert_eq!(security(&elsewhere).await.backup_codes, 9);
+    let used: i64 = sqlx::query_scalar("SELECT count(*) FROM events WHERE kind = 'backupCodeUsed'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(used, 1);
     let attempt = challenge(&elsewhere).await;
     refused(elsewhere.answer(&attempt, &code).await);
 

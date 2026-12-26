@@ -18,8 +18,9 @@ const IDENTIFIERS: [&str; 2] = ["objectGUID", "entryUUID"];
 const NAMES: [&str; 4] = ["mail", "userPrincipalName", "sAMAccountName", "uid"];
 /// Bit of `userAccountControl` in Active Directory.
 const DISABLED: i64 = 2;
-/// Result code for a wrong password.
-const INVALID_CREDENTIALS: u32 = 49;
+/// Result codes for trouble of the directory: operations error, busy, unavailable, other.
+/// Everything else is a refusal.
+const TROUBLES: [u32; 4] = [1, 51, 52, 80];
 
 /// Everything about it stays out of the log, because messages of a directory can contain
 /// names of people.
@@ -46,6 +47,15 @@ pub(crate) struct Person {
     pub(crate) email: Option<String>,
     disabled: bool,
     name: String,
+}
+
+/// What a directory says about a name and a password.
+pub(crate) enum Answer {
+    Proven(Person),
+    /// Unknown, ambiguous, disabled or wrong password.
+    Refused,
+    /// The directory was not asked about the password.
+    TooManyAttempts,
 }
 
 /// Only addresses without a path or credentials. `ldap` means StartTLS here.
@@ -173,15 +183,16 @@ impl Connection {
         .await
     }
 
-    /// Returns the person if name and password are right.
+    /// Checks name and password. Asks `may_try` with the identifier of the person first.
     pub(crate) async fn verify(
         &self,
         name: &str,
         password: &str,
-    ) -> Result<Option<Person>, Unavailable> {
+        may_try: impl Fn(&str) -> bool,
+    ) -> Result<Answer, Unavailable> {
         // Directories accept an empty password as an anonymous connection.
         if name.is_empty() || password.is_empty() {
-            return Ok(None);
+            return Ok(Answer::Refused);
         }
         limited(async {
             let mut ldap = self.open().await?;
@@ -189,15 +200,23 @@ impl Connection {
             // Several people with the same name: nobody can say who is meant.
             let person = if found.len() == 1 { found.pop() } else { None };
             let Some(person) = person.filter(|person| !person.disabled) else {
+                // The time must not tell who exists, so somebody who does not is tried.
+                let nobody = format!("cn=nobody,{}", self.directory.base);
+                ldap.simple_bind(&nobody, password).await?;
                 let _ = ldap.unbind().await;
-                return Ok(None);
+                return Ok(Answer::Refused);
             };
+            if !may_try(&person.identifier) {
+                let _ = ldap.unbind().await;
+                return Ok(Answer::TooManyAttempts);
+            }
             let answer = ldap.simple_bind(&person.name, password).await?;
             let _ = ldap.unbind().await;
             match answer.rc {
-                0 => Ok(Some(person)),
-                INVALID_CREDENTIALS => Ok(None),
-                _ => Err(Unavailable),
+                0 => Ok(Answer::Proven(person)),
+                rc if TROUBLES.contains(&rc) => Err(Unavailable),
+                // Wrong, expired, locked and so on: only the log of the directory tells.
+                _ => Ok(Answer::Refused),
             }
         })
         .await

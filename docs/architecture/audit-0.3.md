@@ -29,7 +29,7 @@ The reviewer reproduced the findings about the server and the client core with t
 | --- | --- | --- |
 | Medium | Whoever manages access to a collection can still make it unusable, by replacing the key with garbage or deleting everything | Inherent to the right. Grant it to few people and keep [backups](../operations/backup.md) |
 | Medium | Roles are only claimed by the server, not signed | The interface asks before the decisive key is handed over. Signed roles would extend the cryptographic design, which needs a decision of the owner |
-| Low | The confirmation of a change is not tied to the preview. If someone else changes a group in between, more people may gain access than shown | The result is logged. Review with 0.4, when directories change groups |
+| Low | The confirmation of a change is not tied to the preview. If someone else changes a group in between, more people may gain access than shown | Fixed in 0.4: only what the preview has shown is carried out, otherwise there is a new preview |
 | Low | A malicious server can ignore that an invitation was withdrawn or is too old | Documented. The person still needs the link |
 | Low | Administrators of an organization learn from an invitation link whether an address has an account | Accepted: they invite these people, and it decides whether an account has to be created |
 | Info | The events of a deleted organization can no longer be read in the interface. The log of the server shows who deleted it | They stay in the database until they expire |

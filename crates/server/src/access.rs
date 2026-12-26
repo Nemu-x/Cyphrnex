@@ -342,6 +342,14 @@ pub(crate) enum Approval {
     ManagingPeople(Uuid),
 }
 
+/// What the person who makes a change knows about its effect.
+pub(crate) enum Seen {
+    /// Removing a group or a member. Whoever gains something by that is only reported.
+    NotNeeded,
+    /// Everything somebody gains, as shown before. Anything else has to be shown first.
+    Entries(Vec<AccessEntry>),
+}
+
 /// A change of access under way. Compares the effective rights of the whole
 /// organization before and after, so that indirect effects cannot be missed.
 pub(crate) struct Change {
@@ -372,7 +380,7 @@ impl Change {
         self,
         connection: &mut PgConnection,
         approval: Approval,
-        confirmed: bool,
+        seen: Seen,
     ) -> Result<AccessChange, ApiError> {
         let after = snapshot(connection, self.organization).await?;
         let rights = |snapshot: &Snapshot, place| snapshot.get(&place).copied().unwrap_or_default();
@@ -405,7 +413,10 @@ impl Change {
             }
         }
         self.keep_managers(connection).await?;
-        let applied = confirmed || gained.is_empty();
+        let applied = match seen {
+            Seen::NotNeeded => true,
+            Seen::Entries(seen) => gained.iter().all(|entry| seen.contains(entry)),
+        };
         if applied {
             let actor = match approval {
                 Approval::Sharing(actor) | Approval::ManagingPeople(actor) => actor,

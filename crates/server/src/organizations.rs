@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::{
     AppState,
     access::{
-        Administrator, Approval, Change, Member, Membership, lock_organization, role_from,
+        Administrator, Approval, Change, Member, Membership, Seen, lock_organization, role_from,
         role_name,
     },
     error::ApiError,
@@ -537,7 +537,7 @@ pub(crate) async fn change_member(
         .finish(
             &mut transaction,
             Approval::ManagingPeople(member.id),
-            body.confirmed,
+            Seen::Entries(body.confirmed),
         )
         .await?;
     if !result.applied {
@@ -578,7 +578,11 @@ pub(crate) async fn remove_member(
         .await?;
     keep_owner(&mut transaction, organization).await?;
     let result = change
-        .finish(&mut transaction, Approval::ManagingPeople(member.id), true)
+        .finish(
+            &mut transaction,
+            Approval::ManagingPeople(member.id),
+            Seen::NotNeeded,
+        )
         .await?;
     Event::by(member.id, Kind::MemberRemoved)
         .organization(organization)

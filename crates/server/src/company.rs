@@ -3,7 +3,12 @@
 //! It only proves who somebody is. The vault still opens with the master password alone,
 //! because no provider may hold a key. See ADR 0010 and ADR 0011.
 
-use std::time::Duration;
+use std::{
+    collections::HashMap,
+    pin::Pin,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::{Duration, Instant},
+};
 
 use axum::{
     Json,
@@ -16,8 +21,9 @@ use cyphrnex_protocol::{
     SaveIdentityProvider, normalize_email,
 };
 use openidconnect::{
-    AuthType, AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, Nonce,
-    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope,
+    AsyncHttpClient, AuthType, AuthorizationCode, ClientId, ClientSecret, CsrfToken,
+    HttpClientError, HttpRequest, HttpResponse, IssuerUrl, Nonce, PkceCodeChallenge,
+    PkceCodeVerifier, RedirectUrl, Scope,
     core::{
         CoreAuthenticationFlow, CoreClient, CoreClientAuthMethod,
         CoreJwsSigningAlgorithm as Algorithm, CoreProviderMetadata,
@@ -33,7 +39,7 @@ use crate::{
     AppState, SetupError,
     access::{Administrator, ConfirmedAdministrator},
     auth::client_address,
-    directory::{self, Connection},
+    directory::{self, Answer as DirectoryAnswer, Connection},
     error::ApiError,
     events::{Event, Kind},
     limits::{Attempts, Limiter},
@@ -44,11 +50,17 @@ use crate::{
 /// Identifies the attempt in the browser that started it. `Lax`, because the provider
 /// sends people back from another website.
 const COOKIE: &str = "__Host-cyphrnex-company";
-const CALLBACK: &str = "/api/auth/company/callback";
-/// Starting makes the server send requests, so it is limited for each address.
-const MAX_STARTS: u32 = 30;
-/// Wrong passwords for one name in a directory. Few, because directories lock people out.
+/// Visits of a provider that led to nothing, for each address. Many people can share one.
+const MAX_STARTS: u32 = 300;
+/// Wrong passwords for a directory, for each address.
+const MAX_ADDRESS_GUESSES: u32 = 30;
+/// Wrong passwords for one person in a directory. Few, because directories lock people out.
 const MAX_GUESSES: u32 = 5;
+/// How long the description of a provider is used again, so that visitors cannot make the
+/// server send many requests. Short, because it contains the keys.
+const DESCRIPTION_LIFETIME: Duration = Duration::from_secs(60);
+/// Far more than any provider needs to say.
+const MAX_ANSWER_LEN: usize = 1024 * 1024;
 /// Tokens signed with a shared secret are never accepted.
 const ALGORITHMS: [Algorithm; 9] = [
     Algorithm::RsaSsaPkcs1V15Sha256,
@@ -63,16 +75,49 @@ const ALGORITHMS: [Algorithm; 9] = [
 ];
 
 pub(crate) struct CompanyState {
-    http: reqwest::Client,
+    http: Http,
+    descriptions: Mutex<HashMap<String, (Instant, Arc<CoreProviderMetadata>)>>,
     started: Attempts<Started>,
     proven: Attempts<Proven>,
-    limiter: Limiter,
+    visits: Limiter,
+    guesses: Limiter,
+}
+
+/// Asks providers. Checks every address before anything is sent, because providers choose
+/// some of them, and limits how much they may answer.
+struct Http(reqwest::Client);
+
+impl<'c> AsyncHttpClient<'c> for Http {
+    type Error = HttpClientError<reqwest::Error>;
+    type Future = Pin<Box<dyn Future<Output = Result<HttpResponse, Self::Error>> + Send + 'c>>;
+
+    fn call(&'c self, request: HttpRequest) -> Self::Future {
+        Box::pin(async move {
+            if !is_secure(&request.uri().to_string()) {
+                return Err(HttpClientError::Other("not encrypted".to_owned()));
+            }
+            let request = request.try_into().map_err(Box::new)?;
+            let mut response = self.0.execute(request).await.map_err(Box::new)?;
+            let mut answer = axum::http::Response::builder().status(response.status());
+            for (name, value) in response.headers() {
+                answer = answer.header(name, value);
+            }
+            let mut body = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(Box::new)? {
+                if body.len() + chunk.len() > MAX_ANSWER_LEN {
+                    return Err(HttpClientError::Other("too long".to_owned()));
+                }
+                body.extend_from_slice(&chunk);
+            }
+            answer.body(body).map_err(HttpClientError::Http)
+        })
+    }
 }
 
 /// Someone was sent to the provider.
 struct Started {
     provider: Uuid,
-    metadata: CoreProviderMetadata,
+    metadata: Arc<CoreProviderMetadata>,
     state: CsrfToken,
     nonce: Nonce,
     verifier: PkceCodeVerifier,
@@ -82,6 +127,9 @@ struct Started {
 #[derive(Clone)]
 pub(crate) struct Proven {
     provider: Uuid,
+    /// The provider may be replaced later. Then this proves nothing any more.
+    issuer: String,
+    client_id: String,
     subject: String,
     pub(crate) email: String,
 }
@@ -95,10 +143,12 @@ impl CompanyState {
             .build()
             .map_err(|_| SetupError::Http)?;
         Ok(Self {
-            http,
+            http: Http(http),
+            descriptions: Mutex::default(),
             started: Attempts::new(Duration::from_secs(10 * 60)),
             proven: Attempts::new(Duration::from_secs(10 * 60)),
-            limiter: Limiter::new(Duration::from_secs(15 * 60)),
+            visits: Limiter::new(Duration::from_secs(15 * 60)),
+            guesses: Limiter::new(Duration::from_secs(15 * 60)),
         })
     }
 }
@@ -146,6 +196,8 @@ impl Provider {
         }
         Ok(Proven {
             provider,
+            issuer: self.issuer.clone(),
+            client_id: self.client_id.clone(),
             subject: subject.to_owned(),
             email,
         })
@@ -191,7 +243,26 @@ async fn load(state: &AppState, provider: Uuid) -> Result<Provider, ApiError> {
     })
 }
 
-async fn discover(state: &AppState, issuer: &str) -> Result<CoreProviderMetadata, ApiError> {
+fn descriptions(
+    state: &AppState,
+) -> MutexGuard<'_, HashMap<String, (Instant, Arc<CoreProviderMetadata>)>> {
+    let map = &state.company.descriptions;
+    map.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What a provider says about itself, asked again after a short time.
+async fn describe(state: &AppState, issuer: &str) -> Result<Arc<CoreProviderMetadata>, ApiError> {
+    if let Some((asked, metadata)) = descriptions(state).get(issuer)
+        && asked.elapsed() < DESCRIPTION_LIFETIME
+    {
+        return Ok(Arc::clone(metadata));
+    }
+    discover(state, issuer).await
+}
+
+/// Asks the provider in any case.
+async fn discover(state: &AppState, issuer: &str) -> Result<Arc<CoreProviderMetadata>, ApiError> {
+    let name = issuer;
     let issuer = IssuerUrl::new(issuer.to_owned()).map_err(|_| ApiError::BadRequest)?;
     // Also checks that the document names exactly this issuer, and loads its keys.
     let metadata = CoreProviderMetadata::discover_async(issuer, &state.company.http)
@@ -204,9 +275,15 @@ async fn discover(state: &AppState, issuer: &str) -> Result<CoreProviderMetadata
         .token_endpoint()
         .is_some_and(|url| is_secure(url.as_str()))
         && is_secure(metadata.authorization_endpoint().as_str());
-    secure
-        .then_some(metadata)
-        .ok_or(ApiError::ProviderUnavailable)
+    if !secure {
+        return Err(ApiError::ProviderUnavailable);
+    }
+    let metadata = Arc::new(metadata);
+    let mut descriptions = descriptions(state);
+    // Only administrators choose issuers, but they change.
+    descriptions.retain(|_, (asked, _)| asked.elapsed() < DESCRIPTION_LIFETIME);
+    descriptions.insert(name.to_owned(), (Instant::now(), Arc::clone(&metadata)));
+    Ok(metadata)
 }
 
 /// Requires encryption, except towards the same machine.
@@ -233,18 +310,24 @@ fn auth_type(metadata: &CoreProviderMetadata) -> AuthType {
     }
 }
 
+/// Every provider has its own, so that none can pass on an answer of another one.
+fn callback_address(state: &AppState, provider: Uuid) -> Result<RedirectUrl, ApiError> {
+    RedirectUrl::new(format!(
+        "{}/api/auth/company/{provider}/callback",
+        state.origin
+    ))
+    .map_err(|_| ApiError::Internal)
+}
+
 macro_rules! client {
-    ($state:expr, $metadata:expr, $id:expr, $secret:expr) => {
+    ($state:expr, $provider:expr, $metadata:expr, $id:expr, $secret:expr) => {
         CoreClient::from_provider_metadata(
-            $metadata.clone(),
+            CoreProviderMetadata::clone(&$metadata),
             ClientId::new($id),
             Some(ClientSecret::new($secret.to_string())),
         )
         .set_auth_type(auth_type(&$metadata))
-        .set_redirect_uri(
-            RedirectUrl::new(format!("{}{CALLBACK}", $state.origin))
-                .map_err(|_| ApiError::Internal)?,
-        )
+        .set_redirect_uri(callback_address(&$state, $provider)?)
     };
 }
 
@@ -296,19 +379,22 @@ pub(crate) async fn start(
     headers: HeaderMap,
     Path(provider): Path<Uuid>,
 ) -> Result<Response, ApiError> {
-    if !state
-        .company
-        .limiter
-        .allow(client_address(&headers), MAX_STARTS)
-    {
+    let address = client_address(&headers);
+    if !state.company.visits.allow(address, MAX_STARTS) {
         return Err(ApiError::TooManyAttempts);
     }
     let known = load(&state, provider).await?;
     if known.directory.is_some() {
         return Err(ApiError::NotFound);
     }
-    let metadata = discover(&state, &known.issuer).await?;
-    let client = client!(state, metadata, known.client_id, known.client_secret);
+    let metadata = describe(&state, &known.issuer).await?;
+    let client = client!(
+        state,
+        provider,
+        metadata,
+        known.client_id,
+        known.client_secret
+    );
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
     let (url, csrf, nonce) = client
         .authorize_url(
@@ -344,22 +430,35 @@ pub(crate) async fn sign_in_to_directory(
     }
     let known = load(&state, provider).await?;
     let connection = known.connection().ok_or(ApiError::NotFound)?;
-    let limiter = &state.company.limiter;
-    let guesses = format!("{provider} {}", name.to_lowercase());
-    if !limiter.allow(client_address(&headers), MAX_STARTS) || !limiter.allow(&guesses, MAX_GUESSES)
-    {
+    let limiter = &state.company.guesses;
+    let address = client_address(&headers);
+    let by_name = format!("{provider} name {}", name.to_lowercase());
+    if !limiter.allow(address, MAX_ADDRESS_GUESSES) || !limiter.allow(&by_name, MAX_GUESSES) {
         return Err(ApiError::TooManyAttempts);
     }
-    let person = connection
-        .verify(name, &body.password)
+    // The same person has several names, and directories accept many spellings of each.
+    let by_person = |identifier: &str| format!("{provider} person {identifier}");
+    let answer = connection
+        .verify(name, &body.password, |identifier| {
+            limiter.allow(&by_person(identifier), MAX_GUESSES)
+        })
         .await
         .map_err(|error| {
             tracing::warn!(%provider, %error, "a directory could not be asked");
             ApiError::ProviderUnavailable
-        })?
-        .ok_or_else(|| refuse(provider, "unknown, disabled or wrong password"))?;
+        })?;
+    let person = match answer {
+        DirectoryAnswer::Proven(person) => person,
+        DirectoryAnswer::Refused => {
+            return Err(refuse(provider, "unknown, disabled or wrong password"));
+        }
+        DirectoryAnswer::TooManyAttempts => return Err(ApiError::TooManyAttempts),
+    };
+    // Not reset: the owner signing in must not give an attacker more attempts.
+    for key in [address, &by_name, &by_person(&person.identifier)] {
+        limiter.forgive(key);
+    }
     let proven = known.accept(provider, &person.identifier, person.email.as_deref(), None)?;
-    limiter.reset(&guesses);
     let cookie = set_cookie(state.company.proven.insert(proven))?;
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
 }
@@ -432,6 +531,8 @@ async fn disable(state: &AppState, provider: Uuid, subject: &str) -> Result<(), 
 pub(crate) struct Answer {
     code: Option<String>,
     state: Option<String>,
+    /// Some providers name themselves here (RFC 9207).
+    iss: Option<String>,
 }
 
 /// Where the provider sends people back to. Leads to the web vault in any case, which
@@ -439,14 +540,17 @@ pub(crate) struct Answer {
 pub(crate) async fn callback(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Path(provider): Path<Uuid>,
     Query(answer): Query<Answer>,
 ) -> Result<Response, ApiError> {
-    let result = finish(&state, &headers, answer).await;
+    let result = finish(&state, &headers, provider, answer).await;
     let outcome = if result.is_ok() { "done" } else { "failed" };
     let target = format!("{}/#company={outcome}", state.origin);
     let target = HeaderValue::from_str(&target).map_err(|_| ApiError::Internal)?;
     let mut response = (StatusCode::SEE_OTHER, [(header::LOCATION, target)]).into_response();
     if let Ok(proven) = result {
+        // Colleagues behind the same address do not use up each other's attempts.
+        state.company.visits.forgive(client_address(&headers));
         // Another identifier than before: nobody else can know it.
         let cookie = set_cookie(state.company.proven.insert(proven))?;
         response.headers_mut().insert(header::SET_COOKIE, cookie);
@@ -454,13 +558,23 @@ pub(crate) async fn callback(
     Ok(response)
 }
 
-async fn finish(state: &AppState, headers: &HeaderMap, answer: Answer) -> Result<Proven, ApiError> {
+async fn finish(
+    state: &AppState,
+    headers: &HeaderMap,
+    provider: Uuid,
+    answer: Answer,
+) -> Result<Proven, ApiError> {
     let started = attempt(headers)
         .and_then(|attempt| state.company.started.take(attempt))
         .ok_or(ApiError::AttemptExpired)?;
     let returned = answer.state.unwrap_or_default();
     let expected = started.state.secret();
-    if !bool::from(returned.as_bytes().ct_eq(expected.as_bytes())) {
+    // Another provider than the one that was asked may pass on somebody else's answer.
+    let is_expected = started.provider == provider
+        && answer
+            .iss
+            .is_none_or(|issuer| issuer == started.metadata.issuer().as_str());
+    if !is_expected || !bool::from(returned.as_bytes().ct_eq(expected.as_bytes())) {
         tracing::warn!("an answer of an identity provider belongs to another attempt");
         return Err(ApiError::AttemptExpired);
     }
@@ -473,6 +587,7 @@ async fn finish(state: &AppState, headers: &HeaderMap, answer: Answer) -> Result
     let refused = |reason| refuse(started.provider, reason);
     let client = client!(
         state,
+        provider,
         started.metadata,
         known.client_id.clone(),
         known.client_secret
@@ -509,11 +624,13 @@ pub(crate) async fn result(
          FROM identity_providers p
          LEFT JOIN identities i ON i.provider_id = p.id AND i.subject = $2
          LEFT JOIN accounts a ON a.id = i.account_id
-         WHERE p.id = $1 AND p.enabled",
+         WHERE p.id = $1 AND p.enabled AND p.issuer = $4 AND p.client_id = $5",
     )
     .bind(proven.provider)
     .bind(&proven.subject)
     .bind(&proven.email)
+    .bind(&proven.issuer)
+    .bind(&proven.client_id)
     .fetch_optional(&state.pool)
     .await?
     .ok_or(ApiError::AttemptExpired)?;
@@ -537,10 +654,12 @@ async fn belongs(
 ) -> Result<bool, ApiError> {
     let linked: Option<Uuid> = sqlx::query_scalar(
         "SELECT account_id FROM identities i JOIN identity_providers p ON p.id = i.provider_id
-         WHERE provider_id = $1 AND subject = $2 AND enabled",
+         WHERE provider_id = $1 AND subject = $2 AND enabled AND issuer = $3 AND client_id = $4",
     )
     .bind(proven.provider)
     .bind(&proven.subject)
+    .bind(&proven.issuer)
+    .bind(&proven.client_id)
     .fetch_optional(&mut *connection)
     .await?;
     if let Some(linked) = linked {
@@ -550,12 +669,16 @@ async fn belongs(
         "INSERT INTO identities (provider_id, subject, account_id)
          SELECT p.id, $2, a.id FROM accounts a, identity_providers p
          WHERE a.id = $3 AND a.email = $4 AND p.id = $1 AND p.enabled
+           AND p.issuer = $5 AND p.client_id = $6
+         FOR SHARE OF p
          ON CONFLICT DO NOTHING",
     )
     .bind(proven.provider)
     .bind(&proven.subject)
     .bind(account)
     .bind(&proven.email)
+    .bind(&proven.issuer)
+    .bind(&proven.client_id)
     .execute(&mut *connection)
     .await?;
     if created.rows_affected() == 0 {
@@ -593,20 +716,48 @@ pub(crate) async fn check(
     }
 }
 
-/// Whether someone without an invitation may create an account for this address.
+/// Records that somebody knew the master password, but had no company account. The owner
+/// has to hear about it. Once an hour, because nothing limits how often this happens.
+pub(crate) async fn record_missing(
+    connection: &mut PgConnection,
+    account: Uuid,
+) -> Result<(), ApiError> {
+    tracing::warn!(%account, "the master password was right, but the company account is missing");
+    let is_known: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM events WHERE actor_id = $1
+            AND kind = 'companySignInMissing' AND at > now() - interval '1 hour')",
+    )
+    .bind(account)
+    .fetch_one(&mut *connection)
+    .await?;
+    if !is_known {
+        Event::by(account, Kind::CompanySignInMissing)
+            .record(connection)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Whether someone without an invitation may create an account for this address. Holds
+/// changes to the provider back until the transaction ends.
 pub(crate) async fn may_register(
     connection: &mut PgConnection,
     proven: &Proven,
     email: &str,
 ) -> Result<bool, ApiError> {
-    let registers: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM identity_providers
-         WHERE id = $1 AND enabled AND registers)",
+    let registers = sqlx::query(
+        "SELECT 1 FROM identity_providers
+         WHERE id = $1 AND enabled AND registers AND issuer = $2 AND client_id = $3
+           AND split_part($4, '@', 2) = ANY(domains)
+         FOR SHARE",
     )
     .bind(proven.provider)
-    .fetch_one(connection)
+    .bind(&proven.issuer)
+    .bind(&proven.client_id)
+    .bind(&proven.email)
+    .fetch_optional(connection)
     .await?;
-    Ok(registers && proven.email == email)
+    Ok(registers.is_some() && proven.email == email)
 }
 
 /// Links a new account. Fails if the person has one already.
@@ -668,6 +819,67 @@ fn check_domain(domain: &str) -> Result<String, ApiError> {
     valid.then_some(domain).ok_or(ApiError::BadRequest)
 }
 
+/// What decides about identities and the secret.
+#[derive(PartialEq)]
+struct Stored {
+    issuer: String,
+    client_id: String,
+    client_secret: Vec<u8>,
+}
+
+impl Stored {
+    /// Within a transaction, nobody else can change it afterwards.
+    async fn load(
+        connection: &mut PgConnection,
+        provider: Uuid,
+    ) -> Result<Option<Self>, sqlx::Error> {
+        sqlx::query(
+            "SELECT issuer, client_id, client_secret FROM identity_providers
+             WHERE id = $1 FOR UPDATE",
+        )
+        .bind(provider)
+        .fetch_optional(connection)
+        .await?
+        .map(|row| {
+            Ok(Self {
+                issuer: row.try_get("issuer")?,
+                client_id: row.try_get("client_id")?,
+                client_secret: row.try_get("client_secret")?,
+            })
+        })
+        .transpose()
+    }
+}
+
+/// Fails unless the provider answers as expected.
+async fn ask(
+    state: &AppState,
+    provider: Uuid,
+    client_id: &str,
+    sealed: &[u8],
+    settings: &SaveIdentityProvider,
+) -> Result<(), ApiError> {
+    let Some(directory) = settings.directory.clone() else {
+        return discover(state, &settings.issuer).await.map(|_| ());
+    };
+    let password = state
+        .secret
+        .open(Purpose::IdentityProvider, sealed, provider)?;
+    let connection = Connection {
+        address: settings.issuer.clone(),
+        account: client_id.to_owned(),
+        password: std::str::from_utf8(&password)
+            .map_err(|_| ApiError::Internal)?
+            .to_owned()
+            .into(),
+        directory,
+    };
+    connection
+        .check()
+        .await
+        .map_err(|_| ApiError::ProviderUnavailable)
+}
+
 /// Creates or changes a provider, after checking that it answers.
 pub(crate) async fn save(
     State(state): State<AppState>,
@@ -706,30 +918,29 @@ pub(crate) async fn save(
         })
         .transpose()?;
 
-    let mut transaction = state.pool.begin().await?;
-    let stored = sqlx::query(
-        "SELECT issuer, client_id, client_secret FROM identity_providers
-         WHERE id = $1 FOR UPDATE",
-    )
-    .bind(provider)
-    .fetch_optional(&mut *transaction)
-    .await?;
-    let mut kept = None;
-    if let Some(stored) = &stored {
-        let same_issuer = stored.try_get::<String, _>("issuer")? == body.issuer;
-        if same_issuer {
-            kept = Some(stored.try_get::<Vec<u8>, _>("client_secret")?);
-        }
-        // The same subject may be somebody else there.
-        if !same_issuer || stored.try_get::<String, _>("client_id")? != client_id {
-            sqlx::query("DELETE FROM identities WHERE provider_id = $1")
-                .bind(provider)
-                .execute(&mut *transaction)
-                .await?;
-        }
-    }
+    let stored = Stored::load(&mut *state.pool.acquire().await?, provider).await?;
+    let same_issuer = stored.as_ref().is_some_and(|s| s.issuer == body.issuer);
     // A stored secret is never sent to another provider than the one it was meant for.
-    let secret = sealed.or(kept).ok_or(ApiError::BadRequest)?;
+    let kept = stored.as_ref().filter(|_| same_issuer);
+    let secret = sealed
+        .or_else(|| kept.map(|stored| stored.client_secret.clone()))
+        .ok_or(ApiError::BadRequest)?;
+    if body.enabled {
+        // Before the transaction, which would make sign-ins wait for a slow provider.
+        ask(&state, provider, client_id, &secret, &body).await?;
+    }
+
+    let mut transaction = state.pool.begin().await?;
+    if Stored::load(&mut transaction, provider).await? != stored {
+        return Err(ApiError::Conflict);
+    }
+    // The same subject may be somebody else there.
+    if stored.is_some_and(|stored| !same_issuer || stored.client_id != client_id) {
+        sqlx::query("DELETE FROM identities WHERE provider_id = $1")
+            .bind(provider)
+            .execute(&mut *transaction)
+            .await?;
+    }
     let taken: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM identity_providers WHERE name = $1 AND id <> $2)",
     )
@@ -739,31 +950,6 @@ pub(crate) async fn save(
     .await?;
     if taken {
         return Err(ApiError::Conflict);
-    }
-    if body.enabled {
-        match body.directory.clone() {
-            None => {
-                discover(&state, &body.issuer).await?;
-            }
-            Some(directory) => {
-                let password = state
-                    .secret
-                    .open(Purpose::IdentityProvider, &secret, provider)?;
-                let connection = Connection {
-                    address: body.issuer.clone(),
-                    account: client_id.to_owned(),
-                    password: std::str::from_utf8(&password)
-                        .map_err(|_| ApiError::Internal)?
-                        .to_owned()
-                        .into(),
-                    directory,
-                };
-                connection
-                    .check()
-                    .await
-                    .map_err(|_| ApiError::ProviderUnavailable)?;
-            }
-        }
     }
     sqlx::query(
         "INSERT INTO identity_providers

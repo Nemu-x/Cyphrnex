@@ -69,7 +69,7 @@ docker compose -f compose.yaml -f compose.server.yaml exec cyphrnex certificates
 
 ### Behind your own reverse proxy
 
-Keep `CYPHRNEX_TLS=off` and use `compose.yaml` only. The proxy must pass on the `Host` header and append to `X-Forwarded-For`. Tell Cyphrnex which proxy to believe, otherwise all people share the limits for one address:
+Keep `CYPHRNEX_TLS=off` and use `compose.yaml` only. The proxy must pass on the `Host` header and append to `X-Forwarded-For`. Tell Cyphrnex which proxy to believe, otherwise all people share the limits for one address, and **a stranger can keep everybody from signing in**:
 
 ```sh
 CYPHRNEX_TRUSTED_PROXIES=172.18.0.1

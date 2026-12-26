@@ -6,6 +6,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod attempts;
+mod audit_04;
 mod authorization;
 mod basics;
 mod company;
@@ -185,7 +186,23 @@ impl Browser {
     }
 
     pub(crate) async fn call(&self, method: Method, path: &str, body: &impl Serialize) -> Reply {
-        self.send(method, path, body, &[("origin", ORIGIN)]).await
+        let mut body = serde_json::to_value(body).unwrap();
+        let headers = [("origin", ORIGIN)];
+        // Tests say `true` for a person who looks at the preview and agrees.
+        let Some(agrees) = body.get("confirmed").and_then(Value::as_bool) else {
+            return self.send(method, path, &body, &headers).await;
+        };
+        body["confirmed"] = json!([]);
+        let reply = self.send(method.clone(), path, &body, &headers).await;
+        if !agrees || !reply.status.is_success() {
+            return reply;
+        }
+        let change: protocol::AccessChange = reply.json();
+        if change.applied {
+            return reply;
+        }
+        body["confirmed"] = json!(change.gained);
+        self.send(method, path, &body, &headers).await
     }
 
     pub(crate) async fn post(&self, path: &str, body: &impl Serialize) -> Reply {

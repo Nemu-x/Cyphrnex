@@ -1,8 +1,9 @@
 //! Regressions found by the independent review of milestone 0.2.
 
 use axum::http::{Method, StatusCode, header};
-use cyphrnex_client::protocol::{
-    BackupCodes, History, LoginResult, PasswordChangeStart, SecondFactorFinish,
+use cyphrnex_client::{
+    Registration,
+    protocol::{BackupCodes, History, LoginResult, PasswordChangeStart, SecondFactorFinish},
 };
 use cyphrnex_server::MIGRATOR;
 use serde_json::json;
@@ -250,4 +251,49 @@ async fn administrative_changes_need_a_recent_password(pool: PgPool) {
     }
     // Looking is still possible.
     admin.people().await;
+}
+
+/// Strangers with wrong codes must not keep invited people out, but the setup code,
+/// which a person chose, stays limited for everyone together.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn wrong_registrations_block_only_their_own_address(pool: PgPool) {
+    let app = server(pool).await;
+    let stranger = Browser::new(&app);
+    let guess = async |number: u32, email: &str| {
+        let (_, start) = Registration::start(email, "wrong", PASSWORD).unwrap();
+        let address = format!("192.0.2.{number}");
+        let headers = [("origin", ORIGIN), ("x-real-ip", address.as_str())];
+        let path = "/api/auth/register/start";
+        stranger.send(Method::POST, path, &start, &headers).await
+    };
+    administrator(&app).await;
+    for number in 0..60 {
+        guess(number, &format!("stranger{number}@example.com")).await;
+    }
+    Browser::new(&app)
+        .register("alice@example.com", PASSWORD)
+        .await;
+    for number in 0..60 {
+        guess(number, "bob@example.com").await;
+    }
+    guess(200, "bob@example.com")
+        .await
+        .fails(StatusCode::TOO_MANY_REQUESTS, "tooManyAttempts");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_setup_code_cannot_be_guessed_with_many_addresses(pool: PgPool) {
+    let app = server(pool).await;
+    let stranger = Browser::new(&app);
+    for number in 0..60 {
+        let email = format!("stranger{number}@example.com");
+        let (_, start) = Registration::start(&email, "wrong", PASSWORD).unwrap();
+        let address = format!("192.0.2.{number}");
+        let headers = [("origin", ORIGIN), ("x-real-ip", address.as_str())];
+        let path = "/api/auth/register/start";
+        let reply = stranger.send(Method::POST, path, &start, &headers).await;
+        if number >= 50 {
+            reply.fails(StatusCode::TOO_MANY_REQUESTS, "tooManyAttempts");
+        }
+    }
 }

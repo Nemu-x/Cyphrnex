@@ -67,8 +67,8 @@ impl std::ops::Deref for Secret {
 }
 
 macro_rules! messages {
-    ($($(#[$doc:meta])* $name:ident { $($(#[$field_doc:meta])* $field:ident: $type:ty,)* })*) => {$(
-        $(#[$doc])*
+    ($($(#[$meta:meta])* $name:ident { $($(#[$field_doc:meta])* $field:ident: $type:ty,)* })*) => {$(
+        $(#[$meta])*
         #[derive(Clone, Debug, Serialize, Deserialize)]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         pub struct $name { $($(#[$field_doc])* pub $field: $type,)* }
@@ -869,8 +869,8 @@ messages! {
         role: Role,
         /// Whether all access is paused.
         suspended: bool,
-        /// Whether the person has seen who gains access.
-        confirmed: bool,
+        /// What the person saw that others gain. Empty to ask for that.
+        confirmed: Vec<AccessEntry>,
     }
 
     /// Creates a collection.
@@ -946,8 +946,8 @@ messages! {
         inherits: bool,
         /// The complete list, empty if it is inherited.
         grants: Vec<Grant>,
-        /// Whether the person has seen who gains access.
-        confirmed: bool,
+        /// What the person saw that others gain. Empty to ask for that.
+        confirmed: Vec<AccessEntry>,
     }
 
     /// Creates or replaces a group.
@@ -956,8 +956,8 @@ messages! {
         name: String,
         /// All of its members.
         members: Vec<Uuid>,
-        /// Whether the person has seen who gains access.
-        confirmed: bool,
+        /// What the person saw that others gain. Empty to ask for that.
+        confirmed: Vec<AccessEntry>,
     }
 
     /// What a change of access means.
@@ -971,6 +971,7 @@ messages! {
     }
 
     /// The rights of one account in one collection.
+    #[derive(Eq, PartialEq)]
     AccessEntry {
         /// The collection.
         collection: Uuid,

@@ -14,30 +14,34 @@ configure() {
   # Without a certificate, Nginx only answers the authority.
   mode=acme-setup
   if [ -e "$storage/current/tls.crt" ]; then mode=acme; fi
-  cp "/etc/cyphrnex/$mode.conf" "$config.new"
-  mv "$config.new" "$config"
+  cp "/etc/cyphrnex/$mode.conf" "$config.new" && mv "$config.new" "$config"
 }
 
 # The link changes in one step, so there is never half a certificate.
 use() {
-  ln -sfn "$1" "$storage/next"
-  mv -T "$storage/next" "$storage/current"
+  ln -sfn "$1" "$storage/next" && mv -T "$storage/next" "$storage/current"
 }
 
 works() {
-  configure
+  configure || return 1
   nginx -t -q -c "$config" && nginx -s reload -c "$config" || return 1
   # Nginx needs a moment for replacing its processes.
   for _ in 1 2 3 4 5; do
     sleep 1
-    if entrypoint health; then return 0; fi
+    # Only Nginx: trouble of the database says nothing about a certificate.
+    if entrypoint health-proxy; then return 0; fi
   done
   return 1
 }
 
+# `set -e` has no effect in here, because of how it is called.
 activate() {
   previous=$(readlink "$storage/current" || true)
-  use "$1"
+  # Otherwise the old certificate would be tested, and pass for the new one.
+  if ! use "$1" || [ "$(readlink "$storage/current")" != "$1" ]; then
+    echo "error: the new certificate could not be stored" >&2
+    return 1
+  fi
   if works; then
     # Keeps the one before, everything older goes.
     find "$storage" -mindepth 1 -maxdepth 1 -type d \

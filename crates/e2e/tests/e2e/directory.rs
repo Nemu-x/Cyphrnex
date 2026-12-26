@@ -18,7 +18,7 @@ use crate::{ADMIN, Browser, PASSWORD, Reply, administrator, config, secret_file}
 
 const PLAIN: &str = "ldap://127.0.0.1:55389";
 const ENCRYPTED: &str = "ldaps://127.0.0.1:55636";
-const DIRECTORY_PASSWORD: &str = "synthetic directory password";
+pub(crate) const DIRECTORY_PASSWORD: &str = "synthetic directory password";
 const SEARCH_PASSWORD: &str = "synthetic search password";
 
 /// A part of the directory that belongs to one test.
@@ -116,8 +116,8 @@ impl Office {
     }
 }
 
-struct Setting {
-    app: Router,
+pub(crate) struct Setting {
+    pub(crate) app: Router,
     state: AppState,
     admin: Browser,
     office: Office,
@@ -125,7 +125,7 @@ struct Setting {
 }
 
 impl Setting {
-    async fn new(pool: PgPool) -> Self {
+    pub(crate) async fn new(pool: PgPool) -> Self {
         let state = AppState::new(&config(secret_file()), pool).await.unwrap();
         let app = router(state.clone());
         let setting = Self {
@@ -159,7 +159,7 @@ impl Setting {
         self.admin.call(Method::PUT, &path, &body).await
     }
 
-    async fn ask(&self, browser: &Browser, name: &str, password: &str) -> Reply {
+    pub(crate) async fn ask(&self, browser: &Browser, name: &str, password: &str) -> Reply {
         let path = format!("/api/auth/company/{}/directory", self.provider);
         let body = json!({"name": name, "password": password});
         browser.post(&path, &body).await

@@ -56,8 +56,8 @@ export function organization(
     async withdraw(invitation) {
       await send('DELETE', `${base}/invitations/${invitation}`);
     },
-    changeMember: (account, state, confirmed) =>
-      changeAccess('PUT', `${base}/members/${account}`, { ...state, confirmed }),
+    changeMember: (account, state, seen) =>
+      changeAccess('PUT', `${base}/members/${account}`, { ...state, confirmed: seen }),
     async handOver(account) {
       const { method, path, body } = JSON.parse(vault.handOver(id, account)) as Request;
       await change(method, path, JSON.stringify(body));
@@ -65,11 +65,11 @@ export function organization(
     async removeMember(account) {
       await change('DELETE', `${base}/members/${account}`);
     },
-    saveGroup: ({ id: group, name, members }, confirmed) =>
+    saveGroup: ({ id: group, name, members }, seen) =>
       changeAccess('PUT', `${base}/groups/${group ?? crypto.randomUUID()}`, {
         name,
         members,
-        confirmed,
+        confirmed: seen,
       }),
     async removeGroup(group) {
       await change('DELETE', `${base}/groups/${group}`);
@@ -82,8 +82,8 @@ export function organization(
       const message = vault.renameCollection(collection, name);
       await change('PUT', `/api/collections/${collection}/name`, message);
     },
-    changeAccess: (collection, access, confirmed) =>
-      changeAccess('PUT', `/api/collections/${collection}/access`, { ...access, confirmed }),
+    changeAccess: (collection, access, seen) =>
+      changeAccess('PUT', `/api/collections/${collection}/access`, { ...access, confirmed: seen }),
     async removeCollection(collection, withRecords) {
       await change(
         'DELETE',

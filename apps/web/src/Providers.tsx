@@ -204,7 +204,9 @@ function ProviderForm({
       )}
       {!directory && (
         <p>
-          {t('providers.callback', { address: `${location.origin}/api/auth/company/callback` })}
+          {t('providers.callback', {
+            address: `${location.origin}/api/auth/company/${provider.id}/callback`,
+          })}
         </p>
       )}
       {texts.map((name) => (

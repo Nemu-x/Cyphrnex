@@ -1,6 +1,6 @@
 # Threat model
 
-Status: 2026-12-26, for the planned system. Controls for SAML, imports and signed releases are requirements, not existing features. What was found: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md). Review it whenever a trust boundary changes.
+Status: 2026-12-26, for the planned system. Controls for SAML, imports and signed releases are requirements, not existing features. What was found: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md), [review of 0.4](architecture/audit-0.4.md). Review it whenever a trust boundary changes.
 
 ## What we protect
 

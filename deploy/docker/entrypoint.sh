@@ -15,9 +15,15 @@ case "$CYPHRNEX_TLS" in
   *) echo "error: CYPHRNEX_TLS must be manual, acme or off" >&2; exit 1 ;;
 esac
 
-if [ "${1:-}" = health ]; then
+case "${1:-}" in
+  health) question=/api/health/ready ;;
+  # Without the server and its database.
+  health-proxy) question=/index.html ;;
+  *) question= ;;
+esac
+if [ -n "$question" ]; then
   # The certificate is issued for the public name, not for localhost.
-  exec wget -q -O /dev/null --no-check-certificate "$scheme://127.0.0.1:$port/api/health/ready"
+  exec wget -q -O /dev/null --no-check-certificate "$scheme://127.0.0.1:$port$question"
 fi
 
 if [ "$CYPHRNEX_TLS" = manual ]; then

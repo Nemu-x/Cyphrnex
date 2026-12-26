@@ -307,7 +307,8 @@ export type LoadEvents = (filter: EventFilter) => Promise<{ events: EventEntry[]
 
 /**
  * One organization. Changes of access are first returned as a preview if someone gains
- * rights, and carried out when called again with `confirmed`. The vault is up to date
+ * rights, and carried out when called again with what was `seen` to be gained, as long as
+ * nobody gains anything else by now. The vault is up to date
  * after every change.
  */
 export interface Organization {
@@ -322,7 +323,7 @@ export interface Organization {
   changeMember(
     account: string,
     state: { role: Role; suspended: boolean },
-    confirmed: boolean,
+    seen: AccessEntry[],
   ): Promise<AccessChange>;
   /** Gives an administrator the key that decides whose keys are trusted. */
   handOver(account: string): Promise<void>;
@@ -330,7 +331,7 @@ export interface Organization {
   removeMember(account: string): Promise<void>;
   saveGroup(
     group: { id: string | null; name: string; members: string[] },
-    confirmed: boolean,
+    seen: AccessEntry[],
   ): Promise<AccessChange>;
   removeGroup(group: string): Promise<void>;
   createCollection(input: {
@@ -342,7 +343,7 @@ export interface Organization {
   changeAccess(
     collection: string,
     access: { parent: string | null; inherits: boolean; grants: Grant[] },
-    confirmed: boolean,
+    seen: AccessEntry[],
   ): Promise<AccessChange>;
   /** Deleting records as well is up to owners and needs the master password again. */
   removeCollection(collection: string, withRecords: boolean): Promise<void>;

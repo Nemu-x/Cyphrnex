@@ -115,9 +115,7 @@ function GroupEditor({
         aria-label={initial.id ? initial.name : t('organization.newGroup')}
         onSubmit={(event) => {
           event.preventDefault();
-          void change.run((confirmed) =>
-            server.saveGroup({ id: initial.id, name, members }, confirmed),
-          );
+          void change.run((seen) => server.saveGroup({ id: initial.id, name, members }, seen));
         }}
       >
         <div className="form-field">

@@ -240,10 +240,13 @@ async fn use_backup_code(
     let used = sqlx::query("DELETE FROM backup_codes WHERE account_id = $1 AND code_hash = $2")
         .bind(account)
         .bind(backup_code_hash(code))
-        .execute(connection)
+        .execute(&mut *connection)
         .await?;
     let used = used.rows_affected() == 1;
     if used {
+        Event::by(account, Kind::BackupCodeUsed)
+            .record(connection)
+            .await?;
         tracing::warn!(%account, "used a backup code");
     }
     Ok(used)
@@ -465,6 +468,9 @@ pub(crate) async fn renew_backup_codes(
         return Err(ApiError::SecondFactorRequired);
     }
     let codes = create_backup_codes(&mut transaction, account.id).await?;
+    Event::by(account.id, Kind::FactorsChanged)
+        .record(&mut transaction)
+        .await?;
     transaction.commit().await?;
     tracing::warn!(account = %account.id, "renewed the backup codes");
     Ok(Json(BackupCodes { codes }))

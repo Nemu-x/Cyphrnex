@@ -178,7 +178,11 @@ pub(crate) async fn register_start(
     Json(body): Json<RegisterStart>,
 ) -> Result<Json<RegistrationChallenge>, ApiError> {
     let email = normalize_email(&body.email).ok_or(ApiError::BadRequest)?;
-    let keys = state.auth.limit("register", "", &headers)?;
+    // A person chose the setup code, so all guesses count together. Invitations have long
+    // random codes. There, strangers must not use up the attempts of others.
+    let needs_setup = admin::needs_setup(&state).await?;
+    let subject = if needs_setup { "" } else { email.as_str() };
+    let keys = state.auth.limit("register", subject, &headers)?;
     let proven = company::proven(&state, &headers);
     let admission = admin::check_code(&state, &email, &body.registration_code, proven).await?;
     state.auth.succeeded(&keys);
@@ -372,7 +376,10 @@ pub(crate) async fn login_finish(
     // Checked before the second factor, so that nobody is asked for it in vain.
     check_credentials(&mut transaction, credentials).await?;
     let proven = company::proven(&state, &headers);
-    company::check(&mut transaction, proven.as_ref(), credentials.account).await?;
+    let account = credentials.account;
+    if let Err(error) = company::check(&mut transaction, proven.as_ref(), account).await {
+        return Err(refused_by_company(&state, transaction, account, error).await);
+    }
     if let Some((pending, mut challenge)) =
         PendingFactor::required(&state, &mut transaction, credentials).await?
     {
@@ -423,13 +430,34 @@ pub(crate) async fn second_factor(
         return Err(ApiError::WrongCode);
     }
     let proven = company::proven(&state, &headers);
-    company::check(&mut transaction, proven.as_ref(), credentials.account).await?;
+    let account = credentials.account;
+    if let Err(error) = company::check(&mut transaction, proven.as_ref(), account).await {
+        return Err(refused_by_company(&state, transaction, account, error).await);
+    }
     let response = open_session(&mut transaction, credentials.account, &headers).await?;
     transaction.commit().await?;
     company::used(&state, &headers);
     // Not reset: the owner signing in must not give an attacker more attempts.
     limiter.forgive(&subject);
     Ok(response)
+}
+
+/// Takes back what the sign-in changed, such as a used backup code. That somebody knew the
+/// master password stays in the log.
+async fn refused_by_company(
+    state: &AppState,
+    transaction: sqlx::Transaction<'static, sqlx::Postgres>,
+    account: Uuid,
+    error: ApiError,
+) -> ApiError {
+    if !matches!(error, ApiError::CompanySignInRequired) {
+        return error;
+    }
+    let recorded = async {
+        transaction.rollback().await?;
+        company::record_missing(&mut *state.pool.acquire().await?, account).await
+    };
+    recorded.await.err().unwrap_or(error)
 }
 
 /// Fails if the credentials changed since the attempt started. Holds changes back

@@ -133,7 +133,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/auth/recover/start", post(auth::recover_start))
         .route("/api/auth/recover/finish", post(auth::recover_finish))
         .route("/api/auth/company", get(company::result))
-        .route("/api/auth/company/callback", get(company::callback))
+        .route(
+            "/api/auth/company/{provider}/callback",
+            get(company::callback),
+        )
         .route("/api/auth/company/{provider}/start", post(company::start))
         .route(
             "/api/auth/company/{provider}/directory",
