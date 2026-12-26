@@ -10,7 +10,7 @@ mod vault;
 
 pub use account::{Recovery, Registration, SignIn, Unlock};
 pub use cyphrnex_protocol as protocol;
-pub use cyphrnex_vault::{ExposeSecret, SecretString};
+pub use cyphrnex_vault::{ExposeSecret, OtpError, SecretString};
 pub use error::ClientError;
 pub use vault::{
     Draft, DraftField, DraftOtp, FieldSummary, LoadReport, OtpSummary, PreparedSave, Summary, Vault,

@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@cyphrnex/client-core": "workspace:*",
+    "@cyphrnex/api-client": "workspace:*",
     "@cyphrnex/i18n": "workspace:*",
     "@cyphrnex/themes": "workspace:*",
     "@cyphrnex/ui": "workspace:*",

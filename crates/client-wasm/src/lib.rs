@@ -1,75 +1,255 @@
 //! WebAssembly interface of the client core.
 //!
-//! JavaScript receives opaque handles. Secrets go in, but only derived codes come
-//! out: revealing an enrolment will be a separate, explicitly authorized call.
+//! JavaScript transports messages, as JSON text, and receives opaque handles.
+//! Keys stay in WebAssembly memory. Secrets come out one at a time, when a person
+//! reveals or copies them.
+//!
+//! Every function throws an `Error` whose message is a stable code.
 
-use cyphrnex_vault::{ExposeSecret, OtpAlgorithm, OtpError, TotpConfig};
+use cyphrnex_client::{
+    ClientError, ExposeSecret, OtpError, Recovery as CoreRecovery,
+    Registration as CoreRegistration, SecretString, SignIn as CoreSignIn, Unlock,
+    Vault as CoreVault,
+};
+
+use serde::{Serialize, de::DeserializeOwned};
+use uuid::Uuid;
 use wasm_bindgen::prelude::*;
 
-/// Handle to a TOTP configuration kept in WebAssembly memory.
+type Result<T> = std::result::Result<T, JsError>;
+
+fn read<T: DeserializeOwned>(json: &str) -> Result<T> {
+    // Never forward the parser's message: it can quote secrets.
+    serde_json::from_str(json).map_err(|_| JsError::new("untrustedServer"))
+}
+
+fn write(value: &impl Serialize) -> Result<String> {
+    serde_json::to_string(value).map_err(|_| JsError::new("internal"))
+}
+
+fn record_id(text: &str) -> Result<Uuid> {
+    text.parse().map_err(|_| to_js(ClientError::UnknownRecord))
+}
+
+/// Handles are used once per step; a second call is a mistake of the caller.
+fn take<T>(state: &mut Option<T>) -> Result<T> {
+    state.take().ok_or_else(|| JsError::new("internal"))
+}
+
+/// Creating an account.
 #[wasm_bindgen]
-pub struct Totp(TotpConfig);
+pub struct Registration {
+    state: Option<CoreRegistration>,
+    message: String,
+    code: Option<SecretString>,
+}
 
 #[wasm_bindgen]
-impl Totp {
-    /// Parses an `otpauth://totp/` URI. Throws an `Error` whose message is an error code.
-    #[wasm_bindgen(js_name = fromUri)]
-    pub fn from_uri(uri: &str) -> Result<Self, JsError> {
-        TotpConfig::from_uri(uri).map(Self).map_err(to_js)
+impl Registration {
+    /// Checks the input and prepares the first message.
+    pub fn start(email: &str, registration_code: &str, password: &str) -> Result<Self> {
+        let (state, message) =
+            CoreRegistration::start(email, registration_code, password).map_err(to_js)?;
+        Ok(Self {
+            state: Some(state),
+            message: write(&message)?,
+            code: None,
+        })
     }
 
-    /// Creates a configuration from a Base32 secret with the usual defaults.
-    /// Throws an `Error` whose message is an error code.
-    #[wasm_bindgen(js_name = fromSecret)]
-    pub fn from_secret(secret: &str, issuer: &str, account: &str) -> Result<Self, JsError> {
-        let mut config = TotpConfig::with_defaults(secret).map_err(to_js)?;
-        let issuer = issuer.trim();
-        config.issuer = (!issuer.is_empty()).then(|| issuer.to_owned());
-        account.trim().clone_into(&mut config.account);
-        Ok(Self(config))
-    }
-
-    /// Issuer, or an empty string.
+    /// The first message.
     #[wasm_bindgen(getter)]
-    pub fn issuer(&self) -> String {
-        self.0.issuer.clone().unwrap_or_default()
+    pub fn message(&self) -> String {
+        self.message.clone()
     }
 
-    /// Account label.
+    /// Takes the server's answer and returns the last message.
+    pub fn finish(&mut self, challenge: &str, vault_name: &str) -> Result<String> {
+        let (message, code) = take(&mut self.state)?
+            .finish(&read(challenge)?, vault_name)
+            .map_err(to_js)?;
+        self.code = Some(code);
+        write(&message)
+    }
+
+    /// The recovery code to show, available after `finish`.
+    #[wasm_bindgen(getter, js_name = recoveryCode)]
+    pub fn recovery_code(&self) -> Option<String> {
+        self.code.as_ref().map(|code| code.expose_secret().into())
+    }
+}
+
+/// Signing in and unlocking.
+#[wasm_bindgen]
+pub struct SignIn {
+    state: Option<CoreSignIn>,
+    message: String,
+    unlock: Option<Unlock>,
+}
+
+#[wasm_bindgen]
+impl SignIn {
+    /// Checks the input and prepares the first message.
+    pub fn start(email: &str, password: &str) -> Result<Self> {
+        let (state, message) = CoreSignIn::start(email, password).map_err(to_js)?;
+        Ok(Self {
+            state: Some(state),
+            message: write(&message)?,
+            unlock: None,
+        })
+    }
+
+    /// The first message.
     #[wasm_bindgen(getter)]
-    pub fn account(&self) -> String {
-        self.0.account.clone()
+    pub fn message(&self) -> String {
+        self.message.clone()
     }
 
-    /// Hash function: `SHA1`, `SHA256` or `SHA512`.
+    /// Takes the server's answer and returns the proof. Fails for a wrong password.
+    pub fn finish(&mut self, challenge: &str) -> Result<String> {
+        let (unlock, message) = take(&mut self.state)?
+            .finish(&read(challenge)?)
+            .map_err(to_js)?;
+        self.unlock = Some(unlock);
+        write(&message)
+    }
+
+    /// Opens the vault with the session the server returned.
+    pub fn open(&mut self, session: &str) -> Result<Vault> {
+        let vault = take(&mut self.unlock)?
+            .open(&read(session)?)
+            .map_err(to_js)?;
+        Ok(Vault(vault))
+    }
+}
+
+/// Setting a new master password with a recovery code.
+#[wasm_bindgen]
+pub struct Recovery {
+    state: Option<CoreRecovery>,
+    message: String,
+    code: Option<SecretString>,
+}
+
+#[wasm_bindgen]
+impl Recovery {
+    /// Checks the input and prepares the first message.
+    pub fn start(email: &str, code: &str, new_password: &str) -> Result<Self> {
+        let (state, message) = CoreRecovery::start(email, code, new_password).map_err(to_js)?;
+        Ok(Self {
+            state: Some(state),
+            message: write(&message)?,
+            code: None,
+        })
+    }
+
+    /// The first message.
     #[wasm_bindgen(getter)]
-    pub fn algorithm(&self) -> String {
-        OtpAlgorithm::as_str(self.0.algorithm()).to_owned()
+    pub fn message(&self) -> String {
+        self.message.clone()
     }
 
-    /// Code lifetime in seconds.
+    /// Proves knowledge of the code.
+    pub fn prove(&self, account: &str) -> Result<String> {
+        let state = self
+            .state
+            .as_ref()
+            .ok_or_else(|| JsError::new("internal"))?;
+        write(&state.prove(&read(account)?))
+    }
+
+    /// Takes the server's answer and returns the last message.
+    pub fn finish(&mut self, challenge: &str) -> Result<String> {
+        let (message, code) = take(&mut self.state)?
+            .finish(&read(challenge)?)
+            .map_err(to_js)?;
+        self.code = Some(code);
+        write(&message)
+    }
+
+    /// The new recovery code to show, available after `finish`.
+    #[wasm_bindgen(getter, js_name = recoveryCode)]
+    pub fn recovery_code(&self) -> Option<String> {
+        self.code.as_ref().map(|code| code.expose_secret().into())
+    }
+}
+
+/// An unlocked vault. Calling `free()` locks it.
+#[wasm_bindgen]
+pub struct Vault(CoreVault);
+
+#[wasm_bindgen]
+impl Vault {
+    /// Email address of the account.
     #[wasm_bindgen(getter)]
-    pub fn period(&self) -> u32 {
-        // The vault crate limits the period to one day.
-        u32::try_from(self.0.period()).unwrap_or(u32::MAX)
+    pub fn email(&self) -> String {
+        self.0.email().to_owned()
     }
 
-    /// The code for a time in milliseconds, as returned by `Date.now()`.
-    #[wasm_bindgen(js_name = codeAt)]
-    pub fn code_at(&self, now_ms: f64) -> String {
-        self.0.code_at(seconds(now_ms)).expose_secret().to_owned()
+    /// Replaces the content. Returns how many items failed verification.
+    pub fn load(&mut self, vault: &str) -> Result<usize> {
+        Ok(self.0.load(&read(vault)?).rejected)
     }
 
-    /// Seconds until the code for the given time expires.
-    #[wasm_bindgen(js_name = secondsRemaining)]
-    pub fn seconds_remaining(&self, now_ms: f64) -> u32 {
-        u32::try_from(self.0.seconds_remaining(seconds(now_ms))).unwrap_or(u32::MAX)
+    /// All records without concealed values, as JSON.
+    pub fn summaries(&self) -> Result<String> {
+        write(&self.0.summaries())
     }
 
-    /// Whether both handles always produce the same codes.
-    #[wasm_bindgen(js_name = isSameEnrolment)]
-    pub fn is_same_enrolment(&self, other: &Self) -> bool {
-        self.0.is_same_enrolment(&other.0)
+    /// One field value.
+    #[wasm_bindgen(js_name = revealField)]
+    pub fn reveal_field(&self, record: &str, index: usize) -> Result<String> {
+        let value = self.0.reveal_field(record_id(record)?, index);
+        value.map(str::to_owned).map_err(to_js)
+    }
+
+    /// The notes of a record.
+    #[wasm_bindgen(js_name = revealNotes)]
+    pub fn reveal_notes(&self, record: &str) -> Result<String> {
+        let notes = self.0.reveal_notes(record_id(record)?);
+        notes.map(str::to_owned).map_err(to_js)
+    }
+
+    /// The authenticator code for a time in milliseconds, as returned by `Date.now()`.
+    #[wasm_bindgen(js_name = otpCode)]
+    pub fn otp_code(&self, record: &str, index: usize, now_ms: f64) -> Result<String> {
+        let otp = self.0.otp(record_id(record)?, index).map_err(to_js)?;
+        Ok(otp.code_at(seconds(now_ms)).expose_secret().to_owned())
+    }
+
+    /// Seconds until the authenticator code for the given time expires.
+    #[wasm_bindgen(js_name = otpSecondsRemaining)]
+    pub fn otp_seconds_remaining(&self, record: &str, index: usize, now_ms: f64) -> Result<u32> {
+        let otp = self.0.otp(record_id(record)?, index).map_err(to_js)?;
+        let remaining = otp.seconds_remaining(seconds(now_ms));
+        Ok(u32::try_from(remaining).unwrap_or(u32::MAX))
+    }
+
+    /// Encrypts a new or changed record. Returns `{ collection, record, body }`.
+    pub fn prepare(&mut self, draft: &str) -> Result<String> {
+        let draft = serde_json::from_str(draft).map_err(|_| JsError::new("internal"))?;
+        write(&self.0.prepare(draft).map_err(to_js)?)
+    }
+
+    /// Applies a prepared change after the server stored it.
+    pub fn commit(&mut self, record: &str) -> Result<()> {
+        self.0.commit(record_id(record)?).map_err(to_js)
+    }
+
+    /// The request path that deletes a record.
+    #[wasm_bindgen(js_name = deletionPath)]
+    pub fn deletion_path(&self, record: &str) -> Result<String> {
+        let record = record_id(record)?;
+        let (collection, revision) = self.0.location(record).map_err(to_js)?;
+        Ok(format!(
+            "/api/collections/{collection}/records/{record}?revision={revision}"
+        ))
+    }
+
+    /// Forgets a record after the server deleted it.
+    pub fn remove(&mut self, record: &str) -> Result<()> {
+        self.0.remove(record_id(record)?);
+        Ok(())
     }
 }
 
@@ -79,21 +259,33 @@ fn seconds(now_ms: f64) -> u64 {
     (now_ms / 1000.0) as u64
 }
 
-fn to_js(error: OtpError) -> JsError {
+fn to_js(error: ClientError) -> JsError {
     JsError::new(error_code(error))
 }
 
-/// Stable codes the interface translates. Keep in sync with `packages/client-core`.
-const fn error_code(error: OtpError) -> &'static str {
+/// Stable codes the interface translates. Keep in sync with `packages/api-client`.
+const fn error_code(error: ClientError) -> &'static str {
     match error {
-        OtpError::InvalidUri => "invalidUri",
-        OtpError::UnsupportedType => "unsupportedType",
-        OtpError::RepeatedParameter => "repeatedParameter",
-        OtpError::MissingSecret => "missingSecret",
-        OtpError::InvalidSecret => "invalidSecret",
-        OtpError::UnsupportedAlgorithm => "unsupportedAlgorithm",
-        OtpError::InvalidDigits => "invalidDigits",
-        OtpError::InvalidPeriod => "invalidPeriod",
+        ClientError::InvalidEmail => "invalidEmail",
+        ClientError::PasswordTooShort => "passwordTooShort",
+        ClientError::PasswordTooLong => "passwordTooLong",
+        ClientError::WrongPassword => "wrongPassword",
+        ClientError::InvalidRecoveryCode => "invalidRecoveryCode",
+        ClientError::UntrustedServer => "untrustedServer",
+        ClientError::UnknownRecord => "unknownRecord",
+        ClientError::MissingTitle => "missingTitle",
+        ClientError::TooLarge => "tooLarge",
+        ClientError::DuplicateOtp => "duplicateOtp",
+        ClientError::Otp(error) => match error {
+            OtpError::InvalidUri => "invalidUri",
+            OtpError::UnsupportedType => "unsupportedType",
+            OtpError::RepeatedParameter => "repeatedParameter",
+            OtpError::MissingSecret => "missingSecret",
+            OtpError::InvalidSecret => "invalidSecret",
+            OtpError::UnsupportedAlgorithm => "unsupportedAlgorithm",
+            OtpError::InvalidDigits => "invalidDigits",
+            OtpError::InvalidPeriod => "invalidPeriod",
+        },
     }
 }
 

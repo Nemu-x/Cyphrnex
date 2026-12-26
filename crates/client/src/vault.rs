@@ -108,6 +108,12 @@ pub struct DraftOtp {
     pub keep: Option<usize>,
     /// A new `otpauth://` URI or Base32 secret.
     pub secret: Option<SecretString>,
+    /// Service name for a Base32 secret. The record title is used without it.
+    #[serde(default)]
+    pub issuer: String,
+    /// Account label for a Base32 secret.
+    #[serde(default)]
+    pub account: String,
 }
 
 /// A record that is encrypted but not stored yet.
@@ -329,6 +335,9 @@ impl Vault {
                 .ok_or(ClientError::UntrustedServer)?,
         };
         let item = apply(draft, stored.map(|entry| &entry.item))?;
+        if self.has_duplicate_otp(record, &item) {
+            return Err(ClientError::DuplicateOtp);
+        }
         let collection = self
             .collections
             .get(&collection_id)
@@ -362,6 +371,21 @@ impl Vault {
             collection: collection_id,
             record,
             body,
+        })
+    }
+
+    /// Whether an authenticator entry occurs twice, here or in another record.
+    fn has_duplicate_otp(&self, record: Uuid, item: &Item) -> bool {
+        let others = self
+            .entries
+            .iter()
+            .filter(|(id, _)| **id != record)
+            .flat_map(|(_, entry)| &entry.item.otps);
+        item.otps.iter().enumerate().any(|(index, otp)| {
+            item.otps[..index]
+                .iter()
+                .chain(others.clone())
+                .any(|other| other.is_same_enrolment(otp))
         })
     }
 
@@ -463,8 +487,8 @@ fn apply(draft: Draft, stored: Option<&Item>) -> Result<Item, ClientError> {
     let otps = draft
         .otps
         .into_iter()
-        .map(|otp| match (otp.secret, otp.keep) {
-            (Some(secret), _) => parse_otp(secret.expose_secret(), &title),
+        .map(|otp| match (&otp.secret, otp.keep) {
+            (Some(secret), _) => parse_otp(secret.expose_secret(), &otp, &title),
             (None, Some(index)) => stored
                 .and_then(|item| item.otps.get(index))
                 .cloned()
@@ -488,7 +512,7 @@ fn apply(draft: Draft, stored: Option<&Item>) -> Result<Item, ClientError> {
     })
 }
 
-fn parse_otp(text: &str, title: &str) -> Result<TotpConfig, ClientError> {
+fn parse_otp(text: &str, draft: &DraftOtp, title: &str) -> Result<TotpConfig, ClientError> {
     let text = text.trim();
     let is_uri = text
         .get(..8)
@@ -497,6 +521,8 @@ fn parse_otp(text: &str, title: &str) -> Result<TotpConfig, ClientError> {
         return Ok(TotpConfig::from_uri(text)?);
     }
     let mut otp = TotpConfig::with_defaults(text)?;
-    otp.issuer = Some(title.to_owned());
+    let issuer = draft.issuer.trim();
+    otp.issuer = Some(if issuer.is_empty() { title } else { issuer }.to_owned());
+    draft.account.trim().clone_into(&mut otp.account);
     Ok(otp)
 }

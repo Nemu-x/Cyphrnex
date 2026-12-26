@@ -12,8 +12,16 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-cyphrnex-vault.workspace = true
+cyphrnex-client.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
 wasm-bindgen.workspace = true
+
+# Random numbers come from the browser.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
+uuid = { workspace = true, features = ["js"] }
 
 # Not inherited: wasm-bindgen generates unsafe glue code, which `forbid` rejects.
 [lints.rust]

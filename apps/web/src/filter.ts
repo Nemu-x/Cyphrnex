@@ -1,34 +1,65 @@
-import type { DemoRecord, RecordType } from './demo.ts';
+import type { RecordKind, RecordSummary } from '@cyphrnex/api-client';
 
 export type View =
-  | { kind: 'all' }
-  | { kind: 'favorites' }
-  | { kind: 'type'; type: RecordType }
-  | { kind: 'collection'; name: string };
+  | { by: 'all' }
+  | { by: 'favorites' }
+  | { by: 'kind'; kind: RecordKind }
+  | { by: 'tag'; tag: string };
 
-/** Searches visible metadata only, so a query never matches concealed values. */
-export function filterRecords(records: DemoRecord[], view: View, query: string): DemoRecord[] {
+export function subtitleOf(record: RecordSummary): string {
+  const visible = record.fields.find((field) => field.value);
+  return visible?.value ?? record.urls[0] ?? record.otps[0]?.account ?? '';
+}
+
+/** Summaries contain no concealed values, so a query never matches them. */
+export function filterRecords(records: RecordSummary[], view: View, query: string) {
   const needle = query.trim().toLocaleLowerCase();
   return records
     .filter((record) => {
-      switch (view.kind) {
+      switch (view.by) {
         case 'all':
           return true;
         case 'favorites':
           return record.favorite;
-        case 'type':
-          return record.type === view.type;
-        case 'collection':
-          return record.collection === view.name;
+        case 'kind':
+          return record.kind === view.kind;
+        case 'tag':
+          return record.tags.includes(view.tag);
       }
     })
     .filter((record) =>
       [
         record.title,
-        record.subtitle,
-        record.collection,
-        ...record.fields.filter((field) => !field.concealed).map((field) => field.value),
+        ...record.urls,
+        ...record.tags,
+        ...record.fields.map((field) => field.value ?? ''),
       ].some((text) => text.toLocaleLowerCase().includes(needle)),
     )
     .sort((a, b) => a.title.localeCompare(b.title));
+}
+
+export interface OtpEntry {
+  record: string;
+  index: number;
+  name: string;
+  account: string;
+  period: number;
+}
+
+/** All authenticator entries, including those attached to logins. */
+export function otpEntries(records: RecordSummary[], query: string): OtpEntry[] {
+  const needle = query.trim().toLocaleLowerCase();
+  return records
+    .flatMap((record) =>
+      record.otps.map((otp, index) => ({
+        record: record.id,
+        index,
+        name: otp.issuer || record.title,
+        account: otp.account || subtitleOf(record),
+        period: otp.period,
+        text: `${otp.issuer} ${otp.account} ${record.title}`.toLocaleLowerCase(),
+      })),
+    )
+    .filter((entry) => entry.text.includes(needle))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }

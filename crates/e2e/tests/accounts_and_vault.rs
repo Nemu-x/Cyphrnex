@@ -217,6 +217,10 @@ async fn records_survive_signing_in_again(pool: PgPool) {
     assert_eq!(vault.collection_names().collect::<Vec<_>>(), ["Personal"]);
     let id = browser.save(&mut vault, draft(&json!({}))).await;
 
+    // Authenticator entries are unique, whatever they are called.
+    let duplicate = vault.prepare(draft(&json!({"title": "Other"})));
+    assert_eq!(duplicate.err(), Some(ClientError::DuplicateOtp));
+
     // Another device changes the title and keeps the concealed values unseen.
     let mut second = Browser::new(&app);
     let mut other = second.sign_in("alice@example.com", PASSWORD).await.unwrap();

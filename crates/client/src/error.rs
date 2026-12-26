@@ -32,6 +32,9 @@ pub enum ClientError {
     /// The record is larger than allowed.
     #[error("the record is too large")]
     TooLarge,
+    /// The vault already contains this authenticator entry.
+    #[error("the authenticator entry already exists")]
+    DuplicateOtp,
     /// An authenticator entry is invalid.
     #[error(transparent)]
     Otp(#[from] OtpError),

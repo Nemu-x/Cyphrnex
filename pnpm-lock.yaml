@@ -44,9 +44,9 @@ importers:
 
   apps/web:
     dependencies:
-      '@cyphrnex/client-core':
+      '@cyphrnex/api-client':
         specifier: workspace:*
-        version: link:../../packages/client-core
+        version: link:../../packages/api-client
       '@cyphrnex/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -87,6 +87,12 @@ importers:
       vite:
         specifier: 8.4.6
         version: 8.4.6(@types/node@24.10.4)
+
+  packages/api-client:
+    dependencies:
+      '@cyphrnex/client-core':
+        specifier: workspace:*
+        version: link:../client-core
 
   packages/client-core: {}
 
