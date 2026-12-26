@@ -1,9 +1,11 @@
 use secrecy::SecretString;
+use serde::{Deserialize, Serialize};
 
 use crate::TotpConfig;
 
 /// The record types a vault can hold.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ItemKind {
     /// Credentials for a website.
     WebsiteLogin,
@@ -66,6 +68,8 @@ pub struct Item {
     pub otps: Vec<TotpConfig>,
     /// User-defined tags.
     pub tags: Vec<String>,
+    /// Whether the record is marked as a favorite.
+    pub favorite: bool,
     /// Free-form notes.
     pub notes: Option<SecretString>,
 }

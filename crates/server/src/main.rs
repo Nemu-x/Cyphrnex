@@ -1,8 +1,9 @@
 //! Server entry point.
 
-use std::{error::Error, process::ExitCode};
+use std::{error::Error, process::ExitCode, time::Duration};
 
-use cyphrnex_server::{Config, router};
+use cyphrnex_server::{AppState, Config, router};
+use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -27,13 +28,21 @@ async fn run() -> Result<(), Box<dyn Error>> {
         .with_env_filter(EnvFilter::try_new(&config.log)?)
         .init();
 
+    let pool = PgPoolOptions::new()
+        .max_connections(10)
+        .acquire_timeout(Duration::from_secs(30))
+        .connect_with(config.database.clone())
+        .await?;
+    let state = AppState::new(&config, pool.clone()).await?;
+
     let listener = TcpListener::bind(config.bind).await?;
     tracing::info!(address = %listener.local_addr()?, "listening");
     tracing::warn!("experimental build: do not store real secrets");
 
-    axum::serve(listener, router())
+    axum::serve(listener, router(state))
         .with_graceful_shutdown(shutdown())
         .await?;
+    pool.close().await;
     tracing::info!("stopped");
     Ok(())
 }

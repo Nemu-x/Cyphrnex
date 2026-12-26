@@ -1,13 +1,23 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
-    extract::DefaultBodyLimit,
+    extract::{DefaultBodyLimit, State},
     http::{HeaderName, HeaderValue, StatusCode, header},
-    routing::get,
+    middleware,
+    routing::{get, post, put},
 };
 use serde::Serialize;
+use sqlx::PgPool;
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
+
+use crate::{
+    Config, MIGRATOR,
+    auth::{self, AuthState},
+    error::ApiError,
+    secret::InstallationSecret,
+    session, vault,
+};
 
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -29,16 +39,87 @@ struct Health {
     status: &'static str,
 }
 
-#[derive(Serialize)]
-struct ErrorBody {
-    error: &'static str,
+/// Why the server cannot start.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum SetupError {
+    /// The database is unavailable.
+    #[error("the database is not usable: {0}")]
+    Database(#[from] sqlx::Error),
+    /// The schema could not be updated.
+    #[error("the database could not be migrated: {0}")]
+    Migration(#[from] sqlx::migrate::MigrateError),
+    /// The secret file cannot be read or written.
+    #[error("the server secret file is not accessible: {0}")]
+    SecretFile(std::io::Error),
+    /// The secret file is damaged.
+    #[error("the server secret file is damaged; restore it from a backup")]
+    SecretMalformed,
+    /// The database already belongs to a secret that is gone.
+    #[error(
+        "the server secret file is missing, but the database already has accounts that need it; \
+         restore the file from a backup"
+    )]
+    SecretMissing,
+    /// The database belongs to another secret.
+    #[error(
+        "the server secret does not belong to this database; restore both from the same backup"
+    )]
+    SecretMismatch,
+    /// No randomness.
+    #[error("secure random data is unavailable")]
+    Random,
+}
+
+/// Shared by all requests.
+#[derive(Clone)]
+pub struct AppState {
+    pub(crate) pool: PgPool,
+    pub(crate) secret: Arc<InstallationSecret>,
+    pub(crate) origin: Arc<str>,
+    pub(crate) registration_code: Option<Arc<str>>,
+    pub(crate) auth: Arc<AuthState>,
+}
+
+impl AppState {
+    /// Updates the database schema and loads the server secret.
+    pub async fn new(config: &Config, pool: PgPool) -> Result<Self, SetupError> {
+        MIGRATOR.run(&pool).await?;
+        let secret = InstallationSecret::load(&config.secret_file, &pool).await?;
+        Ok(Self {
+            pool,
+            secret: Arc::new(secret),
+            origin: config.origin.as_str().into(),
+            registration_code: config.registration_code.as_deref().map(Into::into),
+            auth: Arc::default(),
+        })
+    }
 }
 
 /// Builds the API router with its security defaults applied to every response.
-pub fn router() -> Router {
+pub fn router(state: AppState) -> Router {
     let router = Router::new()
+        .route("/api/auth/register/start", post(auth::register_start))
+        .route("/api/auth/register/finish", post(auth::register_finish))
+        .route("/api/auth/login/start", post(auth::login_start))
+        .route("/api/auth/login/finish", post(auth::login_finish))
+        .route("/api/auth/logout", post(auth::logout))
+        .route("/api/auth/recover/lookup", post(auth::recover_lookup))
+        .route("/api/auth/recover/start", post(auth::recover_start))
+        .route("/api/auth/recover/finish", post(auth::recover_finish))
+        .route("/api/vault", get(vault::read))
+        .route(
+            "/api/collections/{collection}/records/{record}",
+            put(vault::save).delete(vault::delete),
+        )
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            session::check_origin,
+        ))
         .route("/api/health/live", get(live))
-        .fallback(not_found)
+        .route("/api/health/ready", get(ready))
+        .fallback(|| async { ApiError::NotFound })
+        .with_state(state)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
@@ -54,55 +135,13 @@ pub fn router() -> Router {
         })
 }
 
-/// Liveness only. A readiness probe follows once there is a database to check.
+/// Whether the process responds at all.
 async fn live() -> Json<Health> {
     Json(Health { status: "ok" })
 }
 
-async fn not_found() -> (StatusCode, Json<ErrorBody>) {
-    (
-        StatusCode::NOT_FOUND,
-        Json(ErrorBody { error: "not_found" }),
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::{body::Body, http::Request, response::Response};
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
-
-    async fn send(path: &str) -> Response {
-        router()
-            .oneshot(Request::get(path).body(Body::empty()).unwrap())
-            .await
-            .unwrap()
-    }
-
-    #[tokio::test]
-    async fn reports_liveness() {
-        let response = send("/api/health/live").await;
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = response.into_body().collect().await.unwrap().to_bytes();
-        assert_eq!(&body[..], br#"{"status":"ok"}"#);
-    }
-
-    #[tokio::test]
-    async fn every_response_carries_security_headers() {
-        for path in ["/api/health/live", "/missing"] {
-            let response = send(path).await;
-            for (name, value) in SECURITY_HEADERS {
-                assert_eq!(response.headers()[&name], value, "{name} on {path}");
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn unknown_routes_do_not_echo_the_request() {
-        let response = send("/api/token-in-path").await;
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
-        let body = response.into_body().collect().await.unwrap().to_bytes();
-        assert_eq!(&body[..], br#"{"error":"not_found"}"#);
-    }
+/// Whether requests can be served, including the database.
+async fn ready(State(state): State<AppState>) -> Result<Json<Health>, ApiError> {
+    sqlx::query("SELECT 1").execute(&state.pool).await?;
+    Ok(Json(Health { status: "ok" }))
 }

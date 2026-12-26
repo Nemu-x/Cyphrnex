@@ -14,24 +14,21 @@ Updated 2026-12-26. Everything is experimental. **Do not store real secrets.**
 | Web interface | Vault layout, search, themes, English and Russian, phone layout. **Synthetic data only** |
 | Accounts, storage, sharing, Docker, TLS, extensions, desktop | Not started |
 
-## Stages
+## Plan
 
-- [x] **0. Discovery**: prototype preserved, Vaultwarden and Psono reviewed, ADRs, threat model, repository
-- [ ] **1. Foundation**
-  - [x] Rust and TypeScript workspaces, pinned dependencies, CI
-  - [x] Theme tokens, first shared components, responsive vault shell, i18n
-  - [x] Owner decisions on ADR 0001 to 0003
-  - [ ] Remaining components: dialog, menu, form controls, toast, item editor
-  - [x] WebAssembly build of the client core; authenticator view using it
-- [ ] **2. Secure vault**
-  - [x] Approved cryptographic design, `crates/crypto`
-  - [ ] PostgreSQL schema, registration, OPAQUE sign-in, sessions, MFA
-  - [ ] Central authorization, personal vault end to end, integration tests
-- [ ] **3. Vault and organizations**: record editing, TOTP and QR import, sharing, groups, policies, audit events, tenant isolation tests
-- [ ] **4. Deployment and administration**: container, Nginx, three TLS modes, console, backup and restore
-- [ ] **5. Migration and identity**: complete Psono migration, OIDC and Entra ID, LDAP
-- [ ] **6. Clients**: PWA hardening, extensions, desktop applications
-- [ ] **7. Release readiness**: security review, reproducible signed releases, SBOM, independent audit
+Each milestone ends with something that can be started and tried locally in Docker. Discovery and the interface foundation are done.
+
+| Milestone | Result | Contents |
+| --- | --- | --- |
+| **0.1 Personal vault** | `docker compose up`, register, store records, sign in again | PostgreSQL, registration, OPAQUE sign-in, sessions, recovery code, record editing, TOTP in records, container with Nginx, installable PWA, first browser extension, release pipeline |
+| **0.2 Account security** | Safe daily use by one person | MFA, password change, session list, automatic checks of backup and restore, QR import, password generator, record history |
+| **0.3 Organizations** | A team shares records | Organizations, invitations, membership certificates, collections, groups, rights, key rotation, audit log, isolation tests |
+| **0.4 Migration** | Psono data moved with equal or narrower rights | Import wizard, dry run, comparison of rights, verification |
+| **0.5 Administration and identity** | Operated by an IT team | Console, certificates in three modes including ACME, OIDC and Entra ID, LDAP, organization recovery |
+| **0.6 Clients** | Daily use everywhere | Extension autofill and saving, Safari, desktop applications |
+| **1.0** | Ready for real secrets | External cryptographic review, security audit, reproducible signed releases |
+
+Real secrets stay out until the external review, whatever the milestone.
 
 ## Decisions needed
 

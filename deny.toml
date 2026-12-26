@@ -25,10 +25,12 @@ deny = [
   # rustls is the only TLS stack in this project.
   { crate = "openssl-sys" },
   # Plaintext crates are for clients only: the server must never depend on them (ADR 0003).
-  { crate = "cyphrnex-vault", wrappers = ["cyphrnex-client-wasm", "cyphrnex-migration"] },
+  # The end-to-end tests run both sides in one process and are never shipped.
+  { crate = "cyphrnex-vault", wrappers = ["cyphrnex-client", "cyphrnex-client-wasm", "cyphrnex-migration"] },
   { crate = "cyphrnex-migration", wrappers = ["cyphrnex-client-wasm"] },
+  { crate = "cyphrnex-crypto", wrappers = ["cyphrnex-client"] },
+  { crate = "cyphrnex-client", wrappers = ["cyphrnex-client-wasm", "cyphrnex-e2e"] },
   { crate = "cyphrnex-client-wasm", wrappers = ["none"] },
-  { crate = "cyphrnex-crypto", wrappers = ["cyphrnex-client-wasm"] },
 ]
 
 [sources]

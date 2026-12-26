@@ -413,6 +413,7 @@ fn convert(record: &Map<String, Value>, issues: &mut Vec<IssueKind>) -> Option<I
         urls: Vec::new(),
         fields: Vec::new(),
         otps: Vec::new(),
+        favorite: false,
         tags: Vec::new(),
         notes: None,
     };
