@@ -3,7 +3,13 @@ services:
   cyphrnex:
     environment:
       CYPHRNEX_ORIGIN: ${CYPHRNEX_ORIGIN:?set it to the public address, for example https://vault.example.com}
-      CYPHRNEX_TLS: manual
+      # Or acme, for certificates from Let's Encrypt. Everything below is only for that.
+      CYPHRNEX_TLS: ${CYPHRNEX_TLS:-manual}
+      CYPHRNEX_ACME_TERMS: ${CYPHRNEX_ACME_TERMS:-}
+      CYPHRNEX_ACME_EMAIL: ${CYPHRNEX_ACME_EMAIL:-}
+      CYPHRNEX_ACME_AUTHORITY: ${CYPHRNEX_ACME_AUTHORITY:-letsencrypt}
+      CYPHRNEX_ACME_CHALLENGE: ${CYPHRNEX_ACME_CHALLENGE:-http}
+      CYPHRNEX_CLOUDFLARE_TOKEN: ${CYPHRNEX_CLOUDFLARE_TOKEN:-}
     ports: !override
       - 80:8080
       - 443:8443

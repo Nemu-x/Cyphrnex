@@ -3,7 +3,8 @@
 use std::{error::Error, process::ExitCode, time::Duration};
 
 use cyphrnex_server::{
-    AppState, Config, MIGRATOR, grant_administrator, maintenance, reset_second_factor_of, router,
+    AppState, Config, MIGRATOR, certificate, grant_administrator, maintenance,
+    reset_second_factor_of, router,
 };
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
@@ -28,7 +29,16 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let config = Config::from_env()?;
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_new(&config.log)?)
+        // The standard output of commands is for their result.
+        .with_writer(std::io::stderr)
         .init();
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if arguments
+        .first()
+        .is_some_and(|command| command == "certificate")
+    {
+        return renew_certificate(arguments.get(1).map(String::as_str)).await;
+    }
 
     let pool = PgPoolOptions::new()
         .max_connections(10)
@@ -36,7 +46,6 @@ async fn run() -> Result<(), Box<dyn Error>> {
         .connect_with(config.database.clone())
         .await?;
 
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.as_slice() {
         [] => {}
         [command, email] if command == "grant-admin" => {
@@ -59,7 +68,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(
-                "usage: cyphrnex-server [grant-admin <email> | reset-second-factor <email>]".into(),
+                "usage: cyphrnex-server [grant-admin <email> | reset-second-factor <email> | certificate [--force]]".into(),
             );
         }
     }
@@ -77,6 +86,23 @@ async fn run() -> Result<(), Box<dyn Error>> {
         .await?;
     pool.close().await;
     tracing::info!("stopped");
+    Ok(())
+}
+
+/// Prints the directory of a new certificate, or nothing if none was due.
+async fn renew_certificate(option: Option<&str>) -> Result<(), Box<dyn Error>> {
+    let force = match option {
+        None => false,
+        Some("--force") => true,
+        Some(_) => return Err("usage: cyphrnex-server certificate [--force]".into()),
+    };
+    let settings = certificate::Settings::from_env()?;
+    if let Some(candidate) = certificate::renew(&settings, force).await? {
+        #[allow(clippy::print_stdout)]
+        {
+            println!("{}", candidate.display());
+        }
+    }
     Ok(())
 }
 

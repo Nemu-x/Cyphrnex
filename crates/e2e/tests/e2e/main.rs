@@ -58,6 +58,7 @@ pub(crate) fn config(secret_file: PathBuf) -> Config {
         origin: ORIGIN.into(),
         setup_code: Some(CODE.into()),
         secret_file,
+        tls: None,
         backups: None,
         backup_hours: Some(24),
     }

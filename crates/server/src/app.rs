@@ -17,7 +17,7 @@ use crate::{
     admin,
     auth::{self, AuthState},
     backups::{self, Backups},
-    collections,
+    certificate, collections,
     company::{self, CompanyState},
     error::ApiError,
     events,
@@ -94,6 +94,7 @@ pub struct AppState {
     pub(crate) factors: Arc<FactorState>,
     pub(crate) company: Arc<CompanyState>,
     pub(crate) backups: Option<Arc<Backups>>,
+    pub(crate) certificate: certificate::Source,
 }
 
 impl AppState {
@@ -110,6 +111,7 @@ impl AppState {
             account: Arc::default(),
             company: Arc::new(CompanyState::new()?),
             factors: Arc::new(FactorState::new(&config.origin)),
+            certificate: certificate::Source::from_mode(config.tls.as_deref()),
             backups: config
                 .backups
                 .clone()
@@ -147,6 +149,7 @@ pub fn router(state: AppState) -> Router {
             delete(company::unlink),
         )
         .route("/api/setup", get(admin::setup_state))
+        .route("/api/admin/system", get(certificate::system))
         .route("/api/admin/people", get(admin::people))
         .route("/api/admin/invitations", post(admin::invite))
         .route("/api/admin/invitations/{id}", delete(admin::withdraw))

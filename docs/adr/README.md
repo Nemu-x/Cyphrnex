@@ -15,3 +15,4 @@ An ADR records one decision, the evidence behind it and its consequences. *Propo
 | [0009](0009-teams.md) | Organizations, invitations and access | Accepted within the roadmap, external review pending |
 | [0010](0010-company-sign-in.md) | OpenID Connect proves an identity, the master password stays | Accepted within the roadmap, external review pending |
 | [0011](0011-directories.md) | LDAP and Active Directory as identity providers | Accepted within the roadmap, external review pending |
+| [0012](0012-certificates.md) | Manual and automatic certificates, trusted proxies | Accepted within the roadmap |

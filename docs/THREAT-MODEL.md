@@ -42,6 +42,8 @@ Within the device, the extension crosses a further boundary: web pages and conte
 | Malicious website | Trigger autofill, forge requests | Exact origin matching, user action before filling, SameSite cookies and CSRF checks, no framing | User deceived into copying manually |
 | Malicious import file | Crash or exploit the parser | Size and depth limits, memory-safe parser, fuzzing, dry run before import | Plausible but false records |
 | Malicious configured endpoint | Reach internal services (SSRF) | Administrator-only settings, HTTPS, no redirects, no contents in errors, no server-side favicon or URL fetching | Administrators reaching hosts they configure |
+| Thief of the DNS token | Get certificates for the name | Token for one zone only, never logged, optional | Certificates for every name in the zone, until the token is revoked |
+| Someone behind or beside a reverse proxy | Avoid limits by inventing addresses | Forwarded addresses count only from named proxies, nobody by default | A trusted proxy can claim any address |
 | Supply chain | Ship malicious code | Lockfiles, install scripts disabled, release delay, audits, pinned actions, later signing and SBOM | A trusted maintainer turning malicious |
 | Device thief or local malware | Read an unlocked vault | Automatic locking, no plaintext at rest, clipboard clearing where supported | Malware on an unlocked device wins |
 

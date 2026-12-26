@@ -328,6 +328,16 @@ export const en = {
     resetSecondFactor: 'Reset second factor',
     linked: 'Company account linked',
     unlink: 'Unlink company account',
+    server: 'Server',
+    version: 'Version {{version}}',
+    certificateAutomatic:
+      'Certificate from {{issuer}}, valid until {{time}}, renewed automatically',
+    certificateManual: 'Certificate from {{issuer}}, valid until {{time}}',
+    certificateElsewhere: 'Another program encrypts the connections, not Cyphrnex.',
+    certificateFailed:
+      'The last renewal of the certificate failed. The log of the container shows why.',
+    certificateUnreadable: 'The certificate cannot be read.',
+    certificateEnds: 'The certificate is valid only until {{time}}. Replace it before that.',
     backups: 'Backups',
     backupsOff:
       'No backups are scheduled. If the server is lost, all vaults are lost. The documentation explains how to set them up.',

@@ -12,6 +12,7 @@ import { Backups } from './Backups.tsx';
 import { EventLog } from './EventLog.tsx';
 import { Providers } from './Providers.tsx';
 import { Rules } from './Rules.tsx';
+import { Server as ServerState } from './Server.tsx';
 import { useConfirmed } from './useConfirmed.tsx';
 
 interface Props {
@@ -142,6 +143,7 @@ export function Administration({ server, security, email }: Props) {
           </ul>
         </>
       )}
+      <ServerState server={server} />
       <Backups server={server} />
       <Providers server={server} security={security} />
       <Rules server={server} security={security} />

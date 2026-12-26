@@ -5,9 +5,14 @@ set -eu
 
 case "$CYPHRNEX_TLS" in
   manual) scheme=https port=8443 ;;
+  acme)
+    scheme=https port=8443
+    # Without a certificate yet, only the API can be asked.
+    if [ ! -e /data/tls/current/tls.crt ]; then scheme=http port=8081; fi
+    ;;
   # For localhost, or behind a reverse proxy that terminates TLS.
   off) scheme=http port=8080 ;;
-  *) echo "error: CYPHRNEX_TLS must be manual or off" >&2; exit 1 ;;
+  *) echo "error: CYPHRNEX_TLS must be manual, acme or off" >&2; exit 1 ;;
 esac
 
 if [ "${1:-}" = health ]; then
@@ -30,15 +35,39 @@ if [ -e /certs/ca.crt ]; then
   export SSL_CERT_FILE=/tmp/authorities.crt
 fi
 
-nginx -t -q -c "/etc/cyphrnex/$CYPHRNEX_TLS.conf"
+# Only these proxies may say where a request came from. Limits for each address need that.
+: > /tmp/proxies.conf
+if [ -n "${CYPHRNEX_TRUSTED_PROXIES:-}" ]; then
+  case "$CYPHRNEX_TRUSTED_PROXIES" in
+    *[!0-9A-Fa-f.:/,\ ]*)
+      echo "error: CYPHRNEX_TRUSTED_PROXIES must be addresses or networks, separated by commas" >&2
+      exit 1
+      ;;
+  esac
+  for proxy in $(echo "$CYPHRNEX_TRUSTED_PROXIES" | tr ',' ' '); do
+    echo "set_real_ip_from $proxy;" >> /tmp/proxies.conf
+  done
+  echo "real_ip_header X-Forwarded-For; real_ip_recursive on;" >> /tmp/proxies.conf
+fi
+
+config=/etc/cyphrnex/$CYPHRNEX_TLS.conf
+if [ "$CYPHRNEX_TLS" = acme ]; then
+  config=/tmp/nginx.conf
+  mkdir -p /tmp/acme
+  certificates configure
+fi
+nginx -t -q -c "$config"
 
 cyphrnex-server &
 server=$!
-nginx -c "/etc/cyphrnex/$CYPHRNEX_TLS.conf" -g 'daemon off;' &
+nginx -c "$config" -g 'daemon off;' &
 proxy=$!
 # A failing backup is reported, but must not take the vault offline.
 if [ -n "${CYPHRNEX_BACKUP_RECIPIENT:-}" ]; then
   backup schedule &
+fi
+if [ "$CYPHRNEX_TLS" = acme ]; then
+  certificates schedule &
 fi
 
 stopping=

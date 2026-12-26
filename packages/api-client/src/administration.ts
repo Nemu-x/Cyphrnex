@@ -1,6 +1,12 @@
 import { eventLog } from './organization.ts';
 import type { Send } from './send.ts';
-import type { Administration, BackupState, IdentityProvider, Policies } from './types.ts';
+import type {
+  Administration,
+  BackupState,
+  IdentityProvider,
+  Policies,
+  SystemState,
+} from './types.ts';
 
 export function administration(send: Send): Administration {
   return {
@@ -26,6 +32,9 @@ export function administration(send: Send): Administration {
     },
     async policies() {
       return JSON.parse(await send('GET', '/api/admin/policies')) as Policies;
+    },
+    async system() {
+      return JSON.parse(await send('GET', '/api/admin/system')) as SystemState;
     },
     async backups() {
       return JSON.parse(await send('GET', '/api/admin/backups')) as BackupState;
