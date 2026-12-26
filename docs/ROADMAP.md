@@ -31,7 +31,7 @@ Each milestone ends with something that can be started and tried locally in Dock
 | **0.1 Personal vault** | Sign-in, records, recovery code, container, installable web app, first extension | Done |
 | **0.2 Account security** | Second factors, password change, sessions, rules, generator, history, trash, report, backups | Done |
 | **0.3 Teams** | Organizations, collections, groups, rights and their inspection, key rotation, event log, isolation tests | Done |
-| **0.4 Company sign-in** | OpenID Connect, Entra ID, LDAP and Active Directory, then SAML 2.0. Identity providers and email in the administration. Certificates through ACME | **In progress**: OpenID Connect, directories, certificates and trusted proxies are done |
+| **0.4 Company sign-in** | OpenID Connect, Entra ID, LDAP and Active Directory, then SAML 2.0. Identity providers and email in the administration. Certificates through ACME | **In progress**: OpenID Connect, directories, certificates, trusted proxies and email are done |
 | **0.5 Migration** | Psono with dry run and comparison of rights, Bitwarden, CSV, KeePass, encrypted export. Camera and several QR codes at once, showing a QR code again | |
 | **0.6 Clients** | Extension saves and updates logins, generates passwords, is ready for the stores. Stricter web app | |
 | **0.7 Desktop** | Windows, macOS, Linux with Tauri | |
@@ -47,7 +47,8 @@ Safari and native mobile applications follow later. Phones use the installable w
 - OpenID Connect: [ADR 0010](adr/0010-company-sign-in.md), [setup](operations/company-sign-in.md). A test with a real Entra ID needs an app registration of the owner.
 - LDAP and Active Directory: [ADR 0011](adr/0011-directories.md). Groups of the directory do not become groups of organizations: that would hand over keys and needs a design of its own.
 - Certificates and proxies: [ADR 0012](adr/0012-certificates.md). Tested with the test server of Let's Encrypt, not with the real one.
-- Remaining: email delivery, SAML, more of the administration, review of the milestone.
+- Email: [ADR 0013](adr/0013-email.md). Tested with a synthetic mail server, not with Microsoft 365.
+- Remaining: SAML, more of the administration, review of the milestone.
 
 ## Notes on 0.3
 

@@ -42,6 +42,7 @@ Within the device, the extension crosses a further boundary: web pages and conte
 | Malicious website | Trigger autofill, forge requests | Exact origin matching, user action before filling, SameSite cookies and CSRF checks, no framing | User deceived into copying manually |
 | Malicious import file | Crash or exploit the parser | Size and depth limits, memory-safe parser, fuzzing, dry run before import | Plausible but false records |
 | Malicious configured endpoint | Reach internal services (SSRF) | Administrator-only settings, HTTPS, no redirects, no contents in errors, no server-side favicon or URL fetching | Administrators reaching hosts they configure |
+| Reader of a mailbox | Use an invitation, learn about accounts | Codes work once, for seven days and one address, no recovery by email, notices without links | Creating the invited account first, which is empty |
 | Thief of the DNS token | Get certificates for the name | Token for one zone only, never logged, optional | Certificates for every name in the zone, until the token is revoked |
 | Someone behind or beside a reverse proxy | Avoid limits by inventing addresses | Forwarded addresses count only from named proxies, nobody by default | A trusted proxy can claim any address |
 | Supply chain | Ship malicious code | Lockfiles, install scripts disabled, release delay, audits, pinned actions, later signing and SBOM | A trusted maintainer turning malicious |

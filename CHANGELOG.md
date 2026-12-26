@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- Email through your own mail server: invitations, and notices when the password, recovery code or second factors of an account change
 - Certificates from Let's Encrypt and other authorities, renewed automatically, with a proof on port 80 or through Cloudflare. The previous certificate returns if a new one does not work
 - `CYPHRNEX_TRUSTED_PROXIES`, so that limits work for each person behind a reverse proxy
 - Version and certificate of the server in the administration
