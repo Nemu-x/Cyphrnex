@@ -126,12 +126,22 @@ export interface Policies {
   companySignInRequired: boolean;
 }
 
-/** An OpenID Connect provider. */
+/** How to find people in a directory (LDAP, Active Directory). */
+export interface Directory {
+  base: string;
+  filter: string;
+  /** Disable accounts of people who are missing or disabled there. */
+  disables: boolean;
+}
+
+/** An OpenID Connect provider or a directory. */
 export interface IdentityProvider {
   id: string;
   name: string;
   issuer: string;
   clientId: string;
+  /** For directories. The other fields are address and account for searching then. */
+  directory: Directory | null;
   /** Accepted domains of email addresses. */
   domains: string[];
   /** Believe addresses that the provider does not mark as verified. */
@@ -465,7 +475,7 @@ export interface SetupState {
   minPasswordLength: number;
   companySignInRequired: boolean;
   /** Companies to sign in with, in addition to the master password. */
-  providers: { id: string; name: string }[];
+  providers: { id: string; name: string; directory: boolean }[];
 }
 
 /** Who the identity provider says is using this browser. */
@@ -483,6 +493,11 @@ export interface Accounts {
   setup(): Promise<SetupState>;
   /** Returns the address at the provider that has to be opened in this tab. */
   startCompany(provider: string): Promise<string>;
+  /** Proves the identity with the password of a directory. It is not the master password. */
+  signInToDirectory(
+    provider: string,
+    credentials: { name: string; password: string },
+  ): Promise<ProvenIdentity>;
   /** The result, after the provider sent the person back. */
   provenIdentity(): Promise<ProvenIdentity>;
   /** Looks up an invitation link of an organization. */

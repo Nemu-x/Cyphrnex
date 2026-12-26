@@ -159,6 +159,9 @@
   gap: 8px 18px;
   margin-top: 18px;
 }
+.wide + .wide {
+  margin-top: 8px;
+}
 .recovery-code {
   display: block;
   margin: 14px 0;

@@ -139,6 +139,23 @@ describe('company account', () => {
     expect(await screen.findByText(/Ask an administrator for an invitation/)).toBeTruthy();
   });
 
+  it('asks for the password of a directory on a page of its own', async () => {
+    const user = userEvent.setup();
+    const accounts = createFakeAccounts(sampleVault(), PASSWORD, { company, directory: true });
+    render(<App accounts={accounts} />);
+    await user.click(await screen.findByRole('button', { name: 'Continue with Example Ltd' }));
+    expect(screen.queryByLabelText('Master password')).toBeNull();
+    await user.type(screen.getByLabelText(/user name/), 'alice');
+    await user.type(screen.getByLabelText('Password of the company account'), 'wrong');
+    await user.click(button('Continue'));
+    expect((await screen.findByRole('alert')).textContent).toContain('may not be used here');
+    await user.clear(screen.getByLabelText('Password of the company account'));
+    await user.type(screen.getByLabelText('Password of the company account'), fakeCode);
+    await user.click(button('Continue'));
+    expect(await screen.findByText(/confirmed you as alice@example.com/)).toBeTruthy();
+    expect(screen.getByLabelText('Master password')).toHaveProperty('value', '');
+  });
+
   it('explains a failure', async () => {
     open('#company=failed', null);
     expect((await screen.findByRole('alert')).textContent).toContain('did not work');
@@ -269,6 +286,7 @@ it('lets administrators set rules and reset second factors', async () => {
         name: 'Example Ltd',
         issuer: 'https://login.example.com',
         clientId: 'client',
+        directory: null,
         domains: ['example.com'],
         trustsEmail: false,
         registers: false,
@@ -306,7 +324,30 @@ it('lets administrators set rules and reset second factors', async () => {
   expect(administration.saveProvider).toHaveBeenCalledWith(
     expect.objectContaining({ domains: ['example.com', 'example.org'], clientSecret: null }),
   );
-  await user.click(button('Remove: Example Ltd'));
+  await user.click(button('Add provider'));
+  await user.selectOptions(screen.getByLabelText('Kind'), 'directory');
+  const added = within(screen.getByRole('form', { name: 'Company accounts' }));
+  expect(added.queryByText(/callback$/)).toBeNull();
+  await user.type(added.getByLabelText(/Name for/), 'Office');
+  await user.type(added.getByLabelText(/Address of the directory/), 'ldaps://dc.example.com');
+  await user.type(added.getByLabelText(/Account for searching/), 'cn=vault');
+  await user.type(added.getByLabelText('Password of this account'), 'synthetic');
+  await user.type(added.getByLabelText(/Where to search/), 'dc=example');
+  await user.type(added.getByLabelText(/Email domains/), 'example.com');
+  await user.click(added.getByRole('button', { name: 'Save' }));
+  expect(administration.saveProvider).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      issuer: 'ldaps://dc.example.com',
+      clientSecret: 'synthetic',
+      trustsEmail: true,
+      directory: {
+        base: 'dc=example',
+        filter: '(&(objectCategory=person)(objectClass=user))',
+        disables: true,
+      },
+    }),
+  );
+  await user.click(await screen.findByRole('button', { name: 'Remove: Example Ltd' }));
   expect(administration.removeProvider).toHaveBeenCalledWith('entra');
   expect(await screen.findByText(/failed or is overdue/)).toBeTruthy();
   expect(screen.getByText(/3 backups/)).toBeTruthy();
