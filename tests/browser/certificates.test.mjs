@@ -230,6 +230,30 @@ test('certificates through ACME', { timeout: 300_000 }, async (t) => {
     assert.equal((await eventually(presented)).serialNumber, first.serialNumber);
   });
 
+  // Offers a copy of the present certificate as a new one.
+  const offer = (name, before) => {
+    const folder = `/data/tls/${name}`;
+    const command = `cp -rL /data/tls/current ${folder} && ${before}
+      printf '#!/bin/sh\\necho ${folder}\\n' > /data/cyphrnex-server && chmod +x /data/cyphrnex-server
+      PATH=/data:$PATH certificates renew`;
+    return inServer('sh', '-c', command);
+  };
+
+  await t.test('a certificate that cannot be stored is not taken for a new one', async () => {
+    // A folder in the way of the link.
+    assert.throws(() => offer('homeless', 'mkdir /data/tls/next'), /could not be stored/);
+    assert.match(inServer('ls', '/data/tls'), /failed/);
+    assert.doesNotMatch(inServer('readlink', '/data/tls/current'), /homeless/);
+    inServer('rm', '-r', '/data/tls/next', '/data/tls/homeless');
+  });
+
+  await t.test('a missing database does not cost a good certificate', async () => {
+    docker('network', 'disconnect', 'cyphrnex-test_database', server);
+    offer('good', 'true');
+    assert.match(inServer('readlink', '/data/tls/current'), /good/);
+    assert.doesNotMatch(inServer('ls', '/data/tls'), /failed/);
+  });
+
   await t.test('a record at Cloudflare works without port 80', async () => {
     const certificate = await obtain(
       {
