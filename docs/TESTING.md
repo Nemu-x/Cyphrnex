@@ -17,10 +17,11 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | TOTP, imports, generator | Official vectors, property tests with arbitrary input | `crates/vault`, `crates/migration` |
 | Accounts, factors, sessions, history, trash | Real client core against the server and PostgreSQL, including denied and interrupted cases | `crates/e2e` |
 | Teams | Roles and rights against every request, isolation of organizations, a server that lies about keys, access against an independent model | `authorization.rs`, `teams.rs`, `hostile_members.rs` in `crates/e2e/tests/e2e` |
+| Company accounts | An OpenID Connect provider that also lies: wrong signature, issuer, audience, nonce, address, reused and foreign answers, stolen password | `crates/e2e/tests/e2e/company.rs` |
 | Upgrade | An older database with data is migrated | `crates/e2e/tests/e2e/upgrade.rs` |
 | Interface | Components with a stand-in for the server, accessibility with axe | `apps/web/src/**/*.test.tsx` |
 | Contrast, translations | Every theme and every key | `packages/themes`, `packages/i18n` |
-| Whole system | Chromium against the Docker stack: web vault, passkeys, teams with two people, extension, offline start | `tests/browser` |
+| Whole system | Chromium against the Docker stack: web vault, passkeys, teams with two people, company account, extension, offline start | `tests/browser` |
 | Backup and restore | Damaged files, wrong keys, restore into a second installation, sign-in there | `tests/browser/backup.test.mjs` |
 | Dependencies | Advisories, licences, sources, secrets in the history | `deny.toml`, `scripts` |
 
@@ -34,7 +35,13 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Extension in Edge | Built, **not tested** |
 | Web vault in Firefox | Opened by hand in 0.1, no automatic tests |
 | Safari, iOS, Android | **Not tested** |
+| Identity providers | Synthetic one only. Entra ID, Keycloak, Google: **not tested** |
 | Passkeys | Virtual authenticator only. Real security keys and phones: **not tested** |
+
+## Done once by hand
+
+- 2026-12-26, before 0.4: packaging steps of the release workflow on the development computer, without publishing. Archives for Chrome, Edge, Firefox and Docker were created, images built for AMD64 and ARM64. The workflow itself never ran.
+- 2026-12-26: a copy of a 0.1 installation with 9 accounts and 9 records was migrated to 0.3. All records stayed identical and the server started. Such an installation has no administrator afterwards: use `grant-admin`. Signing in was not part of this.
 
 ## Not tested yet
 
