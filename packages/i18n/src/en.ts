@@ -123,7 +123,10 @@ export const en = {
     addText: 'Add text field',
     addConcealed: 'Add concealed field',
     removeOtp: 'Remove authenticator {{name}}',
-    otpHint: 'Optional. Adds one-time codes to this record.',
+    otpHint:
+      'Optional. Adds one-time codes to this record. You can also paste a screenshot of the QR code with Ctrl+V, or drop a picture here.',
+    chooseQr: 'Choose QR code picture',
+    qrDone: 'QR code read. The picture was not uploaded or stored.',
   },
   authenticator: {
     search: 'Search issuer or account',
@@ -187,6 +190,9 @@ export const en = {
     missingSecret: 'Enter a secret key.',
     missingTitle: 'Enter a title.',
     network: 'The server cannot be reached.',
+    noOtpInQrCode:
+      'This QR code contains no authenticator key. Exports of several accounts from Google Authenticator are not supported yet.',
+    noQrCode: 'No QR code was found in the picture. Try a larger or sharper one.',
     notFound: 'The item does not exist or you have no access.',
     passwordTooLong: 'The master password is too long.',
     passwordTooShort: 'The master password needs at least 12 characters.',

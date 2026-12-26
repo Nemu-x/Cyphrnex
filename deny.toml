@@ -21,7 +21,7 @@ ignore = [
 
 [licenses]
 # Compatible with this project's licence, see ADR 0002.
-allow = ["AGPL-3.0-only", "Apache-2.0", "BSD-3-Clause", "MIT", "Unicode-3.0", "Zlib"]
+allow = ["AGPL-3.0-only", "Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0", "Zlib"]
 
 [bans]
 multiple-versions = "warn"

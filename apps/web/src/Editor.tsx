@@ -10,6 +10,7 @@ import { useTranslation } from '@cyphrnex/i18n';
 import { IconButton } from '@cyphrnex/ui';
 import { isMultiline, SecretInput, templates, useFieldLabel } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
+import { OtpInput } from './OtpInput.tsx';
 
 interface EditedField {
   key: number;
@@ -51,6 +52,18 @@ function storedFields(record: RecordSummary): EditedField[] {
     keep: index,
     custom: !known.includes(name),
   }));
+}
+
+/** Suggests a title from a link such as `otpauth://totp/Issuer:account?issuer=Issuer`. */
+function otpName(link: string): string {
+  if (!/^\s*otpauth:/i.test(link)) return '';
+  try {
+    const { pathname, searchParams } = new URL(link.trim());
+    const label = decodeURIComponent(pathname.split('/').at(-1) ?? '');
+    return (searchParams.get('issuer') ?? label.split(':')[0] ?? '').trim();
+  } catch {
+    return '';
+  }
 }
 
 function lines(text: string): string[] {
@@ -262,11 +275,12 @@ export function Editor({ vault, source, onSaved, onCancel }: Props) {
           </div>
         );
       })}
-      <SecretInput
-        label={t('authenticator.secret')}
+      <OtpInput
         value={otp}
-        onChange={setOtp}
-        hint={t('editor.otpHint')}
+        onChange={(next) => {
+          setOtp(next);
+          if (!title.trim()) setTitle(otpName(next));
+        }}
       />
       {otp.trim() !== '' && !isUri && (
         <div className="form-field">

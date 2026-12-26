@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
+import qrcode from 'qrcode-generator';
 import { collectProblems, newEmail, password, register, signIn, url } from './helpers.mjs';
 
 test('the web vault works against the real stack', { timeout: 60_000 }, async (t) => {
@@ -55,6 +56,37 @@ test('the web vault works against the real stack', { timeout: 60_000 }, async (t
     await page.getByText(secret).waitFor();
   });
 
+  await t.test('read QR codes from pasted and chosen pictures', async () => {
+    const uri = 'otpauth://totp/Synthetic:alice?secret=JBSWY3DPEHPK3PXP&issuer=Synthetic';
+    await page.getByRole('button', { name: 'Add record' }).click();
+    const input = page.getByLabel('Secret key or otpauth:// link', { exact: true });
+
+    await page.evaluate(paste, await page.evaluate(toPng, drawCode('https://example.test')));
+    await page.getByText('This QR code contains no authenticator key.').waitFor();
+    assert.equal(await input.inputValue(), '');
+
+    await page.evaluate(paste, await page.evaluate(toPng, drawCode(uri)));
+    await page.getByText('QR code read.').waitFor();
+    assert.equal(await input.inputValue(), uri);
+    assert.equal(await page.getByLabel('Title').inputValue(), 'Synthetic');
+    await screenshot('qr');
+
+    await input.fill('');
+    const picture = { name: 'code.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('broken') };
+    await page.locator('input[type=file]').setInputFiles(picture);
+    await page.getByText('No QR code was found').waitFor();
+    const png = await page.evaluate(toPng, drawCode(uri));
+    await page
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'code.png', mimeType: 'image/png', buffer: Buffer.from(png) });
+    await page.getByText('QR code read.').waitFor();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('heading', { name: 'Synthetic' }).waitFor();
+    assert.match(await page.locator('.otp-code').textContent(), /^\d{3} \d{3}$/);
+    // The next step expects the first record.
+    await page.getByRole('button', { name: /Example portal/ }).click();
+  });
+
   await t.test('fit a phone', async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await screenshot('phone');
@@ -104,7 +136,14 @@ test('the web vault works against the real stack', { timeout: 60_000 }, async (t
     assert.deepEqual(stored.databases, []);
     assert.doesNotMatch(stored.storage, /synthetic|example/i);
     const requests = sent.join('\n');
-    for (const value of [password, secret, code, 'Example portal', 'synthetic-user']) {
+    for (const value of [
+      password,
+      secret,
+      code,
+      'Example portal',
+      'synthetic-user',
+      'JBSWY3DPEHPK3PXP',
+    ]) {
       assert.ok(!requests.includes(value), 'a secret was sent in plain text');
     }
   });
@@ -124,3 +163,33 @@ test('the web vault works against the real stack', { timeout: 60_000 }, async (t
     await page.getByText('The server cannot be reached.').waitFor();
   });
 });
+
+function drawCode(text) {
+  const code = qrcode(0, 'M');
+  code.addData(text);
+  code.make();
+  const count = code.getModuleCount();
+  return Array.from({ length: count }, (_row, y) =>
+    Array.from({ length: count }, (_column, x) => code.isDark(y, x)),
+  );
+}
+
+/** Runs in the page: a picture of a window with a QR code in it, as PNG bytes. */
+async function toPng(modules) {
+  const canvas = new OffscreenCanvas(900, 600);
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#f4f4f8';
+  context.fillRect(0, 0, 900, 600);
+  context.fillStyle = '#111';
+  modules.forEach((row, y) =>
+    row.forEach((dark, x) => dark && context.fillRect(320 + x * 5, 150 + y * 5, 5, 5)),
+  );
+  return [...new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())];
+}
+
+/** Runs in the page: like Ctrl+V after taking a screenshot. */
+function paste(bytes) {
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([new Uint8Array(bytes)], 'image.png', { type: 'image/png' }));
+  document.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }));
+}
