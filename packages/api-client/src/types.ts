@@ -19,6 +19,8 @@ export type RecordKind = (typeof recordKinds)[number];
 /** Everything a list may show. Concealed values are absent. */
 export interface RecordSummary {
   id: string;
+  /** Which state of the record this is. */
+  revision: number;
   collection: string;
   kind: RecordKind;
   title: string;
@@ -79,6 +81,8 @@ export interface PassphraseRules {
 /** `keep` refers to a position in the stored record whose value stays unchanged. */
 export interface RecordDraft {
   id: string | null;
+  /** The state that a changed record is based on. Any other one is a `conflict`. */
+  revision?: number;
   /** Where a new record goes. Without it, into the personal vault. */
   collection?: string;
   kind: RecordKind;

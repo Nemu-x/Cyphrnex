@@ -347,7 +347,7 @@ impl Browser {
     }
 
     pub(crate) async fn save(&self, vault: &mut Vault, draft: Draft) -> Uuid {
-        let save = vault.prepare(draft).unwrap();
+        let save = vault.prepare(based_on(vault, draft)).unwrap();
         let path = record_path(save.collection, save.record);
         let reply = self.call(Method::PUT, &path, &save.body).await;
         assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.error());
@@ -397,6 +397,15 @@ pub(crate) async fn setup_needed(browser: &Browser) -> bool {
 
 pub(crate) fn record_path(collection: Uuid, record: Uuid) -> String {
     format!("/api/collections/{collection}/records/{record}")
+}
+
+/// The draft as an editor makes it that opened the record just now.
+pub(crate) fn based_on(vault: &Vault, mut draft: Draft) -> Draft {
+    draft.revision = draft
+        .id
+        .and_then(|id| vault.location(id).ok())
+        .map(|(_, revision)| revision);
+    draft
 }
 
 pub(crate) fn draft(change: &Value) -> Draft {

@@ -9,7 +9,9 @@ use cyphrnex_server::MIGRATOR;
 use serde_json::json;
 use sqlx::PgPool;
 
-use crate::{ADMIN, Browser, ORIGIN, PASSWORD, administrator, draft, record_path, server};
+use crate::{
+    ADMIN, Browser, ORIGIN, PASSWORD, administrator, based_on, draft, record_path, server,
+};
 
 const ALICE: &str = "alice@example.com";
 
@@ -185,7 +187,7 @@ async fn two_versions_of_one_revision_are_not_shown(pool: PgPool) {
     let id = browser.save(&mut vault, draft(&json!({}))).await;
     // Both genuine: the client signed them, but the server claimed that the first failed.
     let change = |title: &str| draft(&json!({"id": id, "title": title, "otps": []}));
-    let lost = vault.prepare(change("Lost")).unwrap();
+    let lost = vault.prepare(based_on(&vault, change("Lost"))).unwrap();
     browser.save(&mut vault, change("Stored")).await;
     browser.save(&mut vault, change("Newest")).await;
 

@@ -4,6 +4,7 @@ import type { RecordDraft, RecordSummary } from '@cyphrnex/api-client';
 export function draftOf(record: RecordSummary): RecordDraft {
   return {
     id: record.id,
+    revision: record.revision,
     kind: record.kind,
     title: record.title,
     urls: record.urls,

@@ -677,6 +677,8 @@ const fn error_code(error: ClientError) -> &'static str {
         ClientError::InvalidRecoveryCode => "invalidRecoveryCode",
         ClientError::UntrustedServer => "untrustedServer",
         ClientError::UnknownRecord => "unknownRecord",
+        // The same as when only the server notices.
+        ClientError::Outdated => "conflict",
         ClientError::NotAllowed => "forbidden",
         ClientError::InvalidInvitation => "invalidInvitation",
         ClientError::MissingTitle => "missingTitle",

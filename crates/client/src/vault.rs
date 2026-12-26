@@ -27,6 +27,8 @@ use crate::{
 pub struct Summary {
     /// The record.
     pub id: Uuid,
+    /// Which state of the record this is. A [`Draft`] repeats it.
+    pub revision: u64,
     /// Its collection.
     pub collection: Uuid,
     /// Record type.
@@ -102,6 +104,10 @@ pub struct OtpSummary {
 pub struct Draft {
     /// The record to change, or none for a new one.
     pub id: Option<Uuid>,
+    /// The state the draft is based on. Needed to change a record: `keep` would otherwise
+    /// pick values from a state that the person never saw.
+    #[serde(default)]
+    pub revision: Option<u64>,
     /// Where a new record is created. The personal vault without it.
     #[serde(default)]
     pub collection: Option<Uuid>,
@@ -558,6 +564,9 @@ impl Vault {
             ),
             None => None,
         };
+        if stored.is_some_and(|entry| draft.revision != Some(entry.revision)) {
+            return Err(ClientError::Outdated);
+        }
         let record = draft.id.unwrap_or_else(Uuid::new_v4);
         let revision = stored.map_or(1, |entry| entry.revision + 1);
         let collection_id = match stored {
@@ -574,12 +583,12 @@ impl Vault {
         self.seal(record, collection_id, revision, item)
     }
 
-    /// Encrypts an item as the next revision of a record.
     /// Erases a prepared record that will not be sent, or was refused.
     pub fn forget(&mut self, record: Uuid) {
         self.pending.remove(&record);
     }
 
+    /// Encrypts an item as the next revision of a record.
     pub(crate) fn seal(
         &mut self,
         record: Uuid,
@@ -813,6 +822,7 @@ fn summarize(id: Uuid, entry: &Entry) -> Summary {
     let item = &entry.item;
     Summary {
         id,
+        revision: entry.revision,
         collection: entry.collection,
         kind: item.kind,
         title: item.title.clone(),
