@@ -27,7 +27,7 @@ See [development](docs/DEVELOPMENT.md) for requirements, the API server and all 
 - [Roadmap and current state](docs/ROADMAP.md)
 - [Product specification](docs/PRODUCT-SPEC.md)
 - [Architecture decisions](docs/adr/README.md)
-- [Threat model](docs/architecture/threat-model.md), [security architecture](docs/architecture/security-architecture.md), [authorization model](docs/architecture/authorization-model.md)
+- [Threat model](docs/architecture/threat-model.md), [security architecture](docs/architecture/security-architecture.md), [cryptographic design](docs/architecture/cryptography.md), [authorization model](docs/architecture/authorization-model.md)
 - [Psono migration](docs/migration/psono.md)
 - [Contributing](CONTRIBUTING.md), [security policy](SECURITY.md)
 

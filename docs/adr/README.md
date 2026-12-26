@@ -8,3 +8,4 @@ An ADR records one decision, the evidence behind it and its consequences. *Propo
 | [0002](0002-license.md) | License Cyphrnex under AGPL-3.0-only | Accepted |
 | [0003](0003-client-core-and-encryption-boundary.md) | One Rust client core; the server never handles plaintext | Accepted |
 | [0004](0004-toolchain-and-dependencies.md) | Toolchain, dependency and version policy | Accepted |
+| [0005](0005-cryptographic-design.md) | OPAQUE, per-collection keys, recovery and sharing | Proposed |

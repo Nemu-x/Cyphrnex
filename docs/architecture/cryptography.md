@@ -1,0 +1,124 @@
+# Cryptographic design, version 1
+
+Status: **proposed**, 2026-12-26. Not implemented. Decisions and alternatives: [ADR 0005](../adr/0005-cryptographic-design.md). An external cryptographic review is required before real secrets are stored.
+
+## Building blocks
+
+| Purpose | Choice | Standard | Library and review status |
+| --- | --- | --- | --- |
+| Password verification | OPAQUE, ristretto255 | RFC 9807 | opaque-ke 4.0.1; NCC Group audited an early version in 2021, not the current one |
+| Password hardening | Argon2id, 64 MiB, 3 passes, 1 lane | RFC 9106 | argon2; no audit known to us |
+| Encryption | XChaCha20-Poly1305, random 192-bit nonce | RFC 8439, with the widely used extended nonce, which is not an RFC | chacha20poly1305; NCC Group audit in 2020 |
+| Sealing to a public key | HPKE base mode: X25519, HKDF-SHA256, ChaCha20-Poly1305 | RFC 9180 | hpke; its authors know of no paid audit, Cloudflare reviewed version 0.8 |
+| Signatures | Ed25519 | RFC 8032 | ed25519-dalek |
+| Key separation | HKDF-SHA256 with a distinct label per purpose | RFC 5869 | hkdf |
+
+Random values come from the operating system or the browser's `crypto.getRandomValues`.
+
+**Argon2id cost.** Measured in WebAssembly on a desktop (Core i7-14700K, V8, median of three runs): 19 MiB and 2 passes 19 ms, 64 MiB and 3 passes 114 ms, 128 MiB and 3 passes 234 ms. Phones have not been measured and must be before the parameters are final. Parameters are stored per account and can be raised at the next unlock. Clients refuse values below the built-in minimum, so a server cannot weaken them.
+
+## Keys
+
+```
+master password --OPAQUE + Argon2id--> export key --HKDF--> unlock key --.
+recovery code (160 random bits) --HKDF--> recovery key ------------------+--> each wraps the account key
+organization recovery public key (only if enrolled) ---------------------'
+                                                                          |
+account key (random) --wraps--> X25519 and Ed25519 private keys <---------+
+                     '--wraps--> personal vault key
+
+collection key (random, versioned) --HPKE--> X25519 public key of each member
+collection key --wraps--> record key (random) --encrypts--> record content
+```
+
+A personal vault is a collection with a single member.
+
+## Accounts
+
+**Registration.** The client creates the account key, both key pairs and the personal vault key. It registers the master password through OPAQUE, so the server never receives the password or anything it could log in with. The client shows the recovery code once and asks for part of it, to confirm that it was saved.
+
+**Sign-in and unlock** are separate steps in every configuration:
+
+| | Local account | OIDC or LDAP account |
+| --- | --- | --- |
+| Identity | OPAQUE with the master password, then MFA | Identity provider, then MFA if configured |
+| Unlock | Same OPAQUE exchange provides the unlock key | Separate OPAQUE exchange with the master password |
+
+The server releases ciphertext only after OPAQUE has succeeded. A stolen corporate account alone therefore yields neither keys nor ciphertext to attack offline.
+
+**Changing the master password** registers a new OPAQUE record and rewraps the account key. Other sessions end. Data is not re-encrypted. If the old password was known to an attacker, the user also rotates the account key and the personal vault key.
+
+### The server's OPAQUE secret
+
+Each installation holds one OPAQUE server setup.
+
+- A stolen database **without** this secret does not allow password guessing. It is therefore stored outside the database.
+- **If it is lost, no master password can unlock anything.** Only recovery codes and enrolled organization recovery still work.
+
+Backups must include it, encrypted, and a restore test must unlock a test account. This is the main operational cost of OPAQUE.
+
+## Recovery
+
+**Personal recovery code** (default). 160 random bits in Base32 with a checksum. It opens the account key and forces a new master password and a new code. The server stores a verifier, so it can require a valid code and limit attempts. Without the password and the code, a personal vault is lost.
+
+**Organization recovery** (off by default).
+
+1. An owner enables it. The client creates a recovery key pair and seals the private key to named recovery officers.
+2. Every affected member sees who the officers are and enrols explicitly. Only then is their account key sealed to the recovery public key.
+3. Recovery needs a request and approval by a second officer, notifies the member and is audited.
+4. Afterwards the account key is rotated and the member sets a new master password.
+
+An officer who completes a recovery **can read the member's personal vault**, and the interface says so before enrolment. The two-person rule is enforced by the server, not by cryptography: an officer who also controls the server can bypass it. An organization may require enrolment, but must disclose it before the member joins.
+
+## Records
+
+- A record has a random 256-bit key, wrapped by the current collection key.
+- Encrypted together: type, title, URLs, fields, TOTP, notes and tags. Collection names are encrypted with the collection key.
+- Content is padded to multiples of 256 bytes, to hide exact lengths.
+- Associated data binds each ciphertext to its purpose, format version, organization, collection, record, revision and key version. It has one fixed binary encoding with test vectors.
+- The author signs a hash of ciphertext and associated data with Ed25519. Readers verify that a current or former member wrote it.
+
+The signature stops the server from inventing or altering records. Whether that member *was allowed to write* at the time still depends on the server.
+
+**What the server can read**: account names and email addresses, organization and group names, roles and grants, identifiers, timestamps, revisions, approximate sizes and who changed what. Client-side search needs all accessible records on the device, which is acceptable for the intended sizes.
+
+## Sharing
+
+**Trusting public keys.** Otherwise a malicious server could hand out its own key and read everything shared afterwards.
+
+1. The inviting administrator's client creates an invitation link. Its fragment, which browsers do not send to servers, contains a one-time secret and the fingerprint of the organization's signing key.
+2. The administrator sends the link through a channel the server does not control, such as a corporate messenger.
+3. The new member's client authenticates its public keys with the one-time secret and pins the organization key.
+4. The administrator's client verifies this and signs a membership certificate. All other members accept only certified keys.
+
+If the server itself sends the link by email, this protection is lost. The two people must then compare a fingerprint, and until they do the member is shown as unverified. A web client delivered by a malicious server can defeat all of this; see the [threat model](threat-model.md).
+
+**Groups** have no keys of their own in version 1. The collection key is sealed to each member. When a group gains a member, for example through LDAP, the server lists a *pending* grant, which the client of any member allowed to share completes when online. Access through directory synchronization is therefore not instant. For organizations of the intended size this is simpler than keys for nested groups.
+
+**Removing someone** takes effect on the server immediately. The next client of a member allowed to share then creates a new collection key version for the remaining members. New and changed records use it. Old content must be treated as known to the removed member, so the interface offers a list of credentials to change.
+
+## On the device
+
+- Keys exist only in the memory of the client core. Locking erases them. JavaScript receives single values on reveal or copy.
+- Version 1 keeps no vault data on the device after locking and needs a connection to unlock. Offline access gets its own design.
+- Unlocking by device key or biometrics is not included and gets its own ADR.
+
+## Known limits
+
+- A server or administrator that delivers modified web code can capture the master password.
+- The server can withhold updates or serve an old revision. A client notices only if it has already seen a newer one in the current session.
+- Someone holding both the database and the OPAQUE secret can guess passwords offline, slowed by Argon2id. Weak master passwords remain weak.
+- X25519 does not resist future quantum computers. HPKE libraries offer hybrid methods whose specifications are still drafts. Every ciphertext carries a suite identifier so they can be added later.
+- XChaCha20-Poly1305 does not commit to its key: a crafted ciphertext can decrypt under two keys. Record signatures reduce the impact; the reviewer is asked to confirm that this is sufficient.
+
+## Questions for the external reviewer
+
+1. Is OPAQUE's export key a sound basis for the unlock key, including for accounts that sign in through an identity provider?
+2. Is authenticating keys by a one-time secret in the invitation link sound, and is there an established protocol we should adopt instead?
+3. Is non-committing encryption acceptable here?
+4. Are the signature scope and the associated data complete?
+5. Are the current opaque-ke and hpke releases acceptable without a recent audit?
+
+## Verification during implementation
+
+Official vectors for every primitive; fixed vectors for our formats; tampering with every field of associated data; the denied cases of recovery, invitation and rotation; property tests for all decoders; and a restore test covering the OPAQUE secret.

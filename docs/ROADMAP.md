@@ -33,5 +33,6 @@ Updated 2026-12-26. Everything is experimental. **Do not store real secrets.**
 
 | Decision | Blocks |
 | --- | --- |
-| Open questions in the [security architecture](architecture/security-architecture.md) | Encryption and sharing |
+| [ADR 0005](adr/0005-cryptographic-design.md): cryptographic design | Stage 2 |
+| Who performs the external cryptographic review | Storing real secrets |
 | Psono version, edition and size, see [migration](migration/psono.md) | Stage 5 planning |

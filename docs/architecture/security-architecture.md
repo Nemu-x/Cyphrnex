@@ -13,40 +13,11 @@ SSO therefore never unlocks a vault by itself. Unlocking without a master passwo
 
 LDAP has a particular weakness: the server sees the directory password. The master password must be different from it, and the interface has to say so.
 
-## Key hierarchy (proposal)
+## Keys, recovery and sharing
 
-```
-master password --Argon2id--> unlock key --wraps--> account key (random)
-                                                      |-- wraps --> personal vault key
-                                                      '-- wraps --> private key (X25519)
-collection key (random, versioned) --HPKE--> each authorized member's public key
-collection key --wraps--> record key --encrypts--> record fields, title and URLs
-```
+Specified in the [cryptographic design](cryptography.md), with the decisions in [ADR 0005](../adr/0005-cryptographic-design.md).
 
-| Purpose | Candidate | Standard |
-| --- | --- | --- |
-| Password-based derivation | Argon2id, parameters stored per account and enforced as a minimum by the client | RFC 9106 |
-| Encryption | XChaCha20-Poly1305, with record id, type and key version as associated data | RFC 8439 construction, extended nonce |
-| Key sharing | HPKE with X25519 | RFC 9180 |
-| Password sign-in | OPAQUE, or a key derived separately from the unlock key | RFC 9807 |
-
-Properties this gives us: changing the master password rewraps one key; a collection can be shared without exposing others; associated data stops the server from swapping ciphertexts between records.
-
-## Key lifecycle
-
-- **Invitation**: an authorized member wraps the collection key for the new member's public key. The server cannot do this.
-- **Removal**: revoke access at once, then rotate the collection key. New data is protected; old data must be considered known.
-- **Recovery**: off by default. If an organization enables it, members see it and enrol explicitly.
-- **Backup**: contains ciphertext and server secrets, so backups are encrypted with a separate key that is not stored beside them.
-
-## Open questions
-
-1. **Public key authenticity.** A malicious server could substitute its own public key during sharing. Options: fingerprint comparison, keys signed by the organization, or a transparency log. This must be solved before sharing is implemented.
-2. **Write authenticity.** Possessing a key allows encryption, so read-only access is enforced by the server only. Should clients sign changes?
-3. **OPAQUE or a derived sign-in key?** OPAQUE is stronger; mature, audited Rust and WebAssembly support must be confirmed.
-4. **Metadata.** Titles and URLs should be encrypted. Which metadata does the server need for audit logs and permissions?
-5. **Offline access** and **WebAuthn unlock** need separate designs.
-6. **Groups.** Should a group have its own key pair, as in Psono, or should keys be wrapped for each member?
+Backups contain ciphertext and server secrets, including the OPAQUE secret without which no master password works. They are encrypted with a separate key that is not stored beside them.
 
 ## Web security baseline
 
