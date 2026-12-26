@@ -1,15 +1,14 @@
 import { useEffect } from 'react';
 
-const IDLE_LIMIT_MS = 10 * 60 * 1000;
 const events = ['pointerdown', 'keydown', 'wheel', 'touchmove'] as const;
 
-/** Calls `lock` after ten minutes without input, also if the device slept meanwhile. */
-export function useAutoLock(lock: () => void) {
+/** Calls `lock` after a time without input, also if the device slept meanwhile. */
+export function useAutoLock(lock: () => void, minutes: number) {
   useEffect(() => {
     let lastInput = Date.now();
     // Timers stop while a device sleeps, so the clock decides.
     function check() {
-      if (Date.now() - lastInput < IDLE_LIMIT_MS) return;
+      if (Date.now() - lastInput < minutes * 60_000) return;
       stop();
       lock();
     }
@@ -27,5 +26,5 @@ export function useAutoLock(lock: () => void) {
       for (const event of events) window.removeEventListener(event, onInput);
     }
     return stop;
-  }, [lock]);
+  }, [lock, minutes]);
 }

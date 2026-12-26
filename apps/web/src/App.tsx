@@ -7,17 +7,33 @@ import {
   type RecordSummary,
 } from '@cyphrnex/api-client';
 import { createI18n, I18nextProvider, useTranslation } from '@cyphrnex/i18n';
-import type { ThemeId } from '@cyphrnex/themes';
 import { Icon, type IconName } from '@cyphrnex/ui';
-import { filterRecords, templates, useAutoLock, type View } from '@cyphrnex/vault-ui';
+import {
+  activeRecords,
+  filterRecords,
+  setClipboardTimeout,
+  templates,
+  useAutoLock,
+  type View,
+} from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Administration } from './Administration.tsx';
 import { Authenticator } from './Authenticator.tsx';
 import { Editor } from './Editor.tsx';
-import { loadLanguage, loadTheme, saveTheme } from './preferences.ts';
+import { Enrolment } from './Enrolment.tsx';
+import {
+  loadClipboardSeconds,
+  loadLanguage,
+  loadLockMinutes,
+  loadTheme,
+  saveClipboardSeconds,
+  saveLockMinutes,
+  saveTheme,
+} from './preferences.ts';
 import { RecordDetail } from './RecordDetail.tsx';
 import { RecordList } from './RecordList.tsx';
-import { Settings } from './Settings.tsx';
+import { Report } from './Report.tsx';
+import { Settings, type Preferences } from './Settings.tsx';
 import { Welcome } from './Welcome.tsx';
 
 const server = connect();
@@ -35,6 +51,9 @@ function Main({ accounts }: { accounts: Accounts }) {
   const { t, i18n } = useTranslation();
   const [theme, setTheme] = useState(loadTheme);
   const [vault, setVault] = useState<OpenVault | null>(null);
+  const [enrolling, setEnrolling] = useState(false);
+  const [lockMinutes, setLockMinutes] = useState(loadLockMinutes);
+  const [clipboardSeconds, setClipboardSeconds] = useState(loadClipboardSeconds);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -44,6 +63,15 @@ function Main({ accounts }: { accounts: Accounts }) {
   useEffect(() => {
     document.documentElement.lang = i18n.language;
   }, [i18n.language]);
+
+  useEffect(() => {
+    saveLockMinutes(lockMinutes);
+  }, [lockMinutes]);
+
+  useEffect(() => {
+    setClipboardTimeout(clipboardSeconds);
+    saveClipboardSeconds(clipboardSeconds);
+  }, [clipboardSeconds]);
 
   const lock = useCallback(() => {
     if (!vault) return;
@@ -55,25 +83,59 @@ function Main({ accounts }: { accounts: Accounts }) {
   return (
     <div className="shell">
       <header className="preview-banner">{t('preview.banner')}</header>
-      {vault ? (
-        <Shell vault={vault} onLock={lock} theme={theme} onThemeChange={setTheme} />
+      {!vault ? (
+        <Welcome
+          accounts={accounts}
+          onOpen={(opened) => {
+            setEnrolling(opened.enrolmentRequired);
+            setVault(opened);
+          }}
+        />
       ) : (
-        <Welcome accounts={accounts} onOpen={setVault} />
+        <>
+          <AutoLock onLock={lock} minutes={Math.min(lockMinutes, vault.policies.maxLockMinutes)} />
+          {enrolling ? (
+            <Enrolment
+              vault={vault}
+              onDone={() => {
+                setEnrolling(false);
+              }}
+              onLock={lock}
+            />
+          ) : (
+            <Shell
+              vault={vault}
+              onLock={lock}
+              preferences={{
+                theme,
+                setTheme,
+                lockMinutes,
+                setLockMinutes,
+                clipboardSeconds,
+                setClipboardSeconds,
+              }}
+            />
+          )}
+        </>
       )}
     </div>
   );
 }
 
-type Page = 'vault' | 'authenticator' | 'settings' | 'administration';
+function AutoLock({ onLock, minutes }: { onLock: () => void; minutes: number }) {
+  useAutoLock(onLock, minutes);
+  return null;
+}
+
+type Page = 'vault' | 'authenticator' | 'report' | 'settings' | 'administration';
 
 interface ShellProps {
   vault: OpenVault;
   onLock: () => void;
-  theme: ThemeId;
-  onThemeChange: (theme: ThemeId) => void;
+  preferences: Preferences;
 }
 
-function Shell({ vault, onLock, theme, onThemeChange }: ShellProps) {
+function Shell({ vault, onLock, preferences }: ShellProps) {
   const { t } = useTranslation();
   const [records, setRecords] = useState(() => vault.records());
   const [page, setPage] = useState<Page>('vault');
@@ -82,7 +144,6 @@ function Shell({ vault, onLock, theme, onThemeChange }: ShellProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<RecordSummary | RecordKind | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  useAutoLock(onLock);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -103,10 +164,11 @@ function Shell({ vault, onLock, theme, onThemeChange }: ShellProps) {
     };
   }, [editing]);
 
+  const active = activeRecords(records);
   const visible = filterRecords(records, view, query);
   const selected = records.find((record) => record.id === selectedId);
-  const tags = [...new Set(records.flatMap((record) => record.tags))].sort();
-  const kinds = recordKinds.filter((kind) => records.some((record) => record.kind === kind));
+  const tags = [...new Set(active.flatMap((record) => record.tags))].sort();
+  const kinds = recordKinds.filter((kind) => active.some((record) => record.kind === kind));
 
   function show(target: typeof page) {
     setPage(target);
@@ -179,18 +241,43 @@ function Shell({ vault, onLock, theme, onThemeChange }: ShellProps) {
           )}
           {tags.length > 0 && <h2>{t('nav.tags')}</h2>}
           {tags.map((tag) => navItem(tag, 'folder', { by: 'tag', tag }))}
+          <h2>{t('nav.tools')}</h2>
+          {pageItem(t('report.title'), 'shield', 'report')}
+          {navItem(t('nav.trash'), 'trash', { by: 'trash' })}
         </div>
       </nav>
       {page === 'administration' && vault.administration && (
         <Administration server={vault.administration} email={vault.email} />
       )}
       {page === 'settings' && (
-        <Settings email={vault.email} theme={theme} onThemeChange={onThemeChange} />
+        <Settings
+          vault={vault}
+          preferences={preferences}
+          onOpenReport={() => {
+            show('report');
+          }}
+          onOpenTrash={() => {
+            show('vault');
+            setView({ by: 'trash' });
+          }}
+        />
+      )}
+      {page === 'report' && (
+        <Report
+          vault={vault}
+          records={records}
+          onSelect={(id) => {
+            show('vault');
+            setView({ by: 'all' });
+            setQuery('');
+            setSelectedId(id);
+          }}
+        />
       )}
       {page === 'authenticator' && (
         <Authenticator
           vault={vault}
-          records={records}
+          records={active}
           searchRef={searchRef}
           onAdd={() => {
             add('authenticator');
@@ -201,7 +288,7 @@ function Shell({ vault, onLock, theme, onThemeChange }: ShellProps) {
         <main className="vault" data-pane={selected || editing ? 'detail' : 'list'}>
           <RecordList
             records={visible}
-            isNew={records.length === 0}
+            empty={view.by === 'trash' ? 'emptyTrash' : active.length === 0 ? 'new' : 'empty'}
             query={query}
             searchRef={searchRef}
             selectedId={selected?.id}
@@ -237,7 +324,7 @@ function Shell({ vault, onLock, theme, onThemeChange }: ShellProps) {
             ) : selected ? (
               // The key resets revealed fields when another record is opened.
               <RecordDetail
-                key={selected.id}
+                key={`${selected.id}-${String(selected.deletedAt)}`}
                 vault={vault}
                 record={selected}
                 onBack={() => {
@@ -246,7 +333,10 @@ function Shell({ vault, onLock, theme, onThemeChange }: ShellProps) {
                 onEdit={() => {
                   setEditing(selected);
                 }}
-                onDeleted={() => {
+                onChanged={() => {
+                  setRecords(vault.records());
+                }}
+                onRemoved={() => {
                   setSelectedId(null);
                   setRecords(vault.records());
                 }}

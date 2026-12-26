@@ -116,6 +116,11 @@ const paths = {
       <path d="m15 6-6 6 6 6" />
     </>
   ),
+  refresh: (
+    <>
+      <path d="M20 11a8 8 0 0 0-14-4L4 9m0-5v5h5M4 13a8 8 0 0 0 14 4l2-2m0 5v-5h-5" />
+    </>
+  ),
   settings: (
     <>
       <circle cx="12" cy="12" r="3" />

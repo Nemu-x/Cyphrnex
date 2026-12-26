@@ -6,8 +6,22 @@ import { OtpRow } from './OtpRow.tsx';
 import { useCopy } from './useCopy.ts';
 import { useFieldLabel } from './useFieldLabel.ts';
 
+interface Props {
+  vault: OpenVault;
+  record: RecordSummary;
+  /** Where concealed values come from. Without it, the current state of the record. */
+  source?: { revealField: (index: number) => string; revealNotes: () => string };
+}
+
 /** Everything a record contains. Concealed values are fetched on request only. */
-export function RecordFields({ vault, record }: { vault: OpenVault; record: RecordSummary }) {
+export function RecordFields({
+  vault,
+  record,
+  source = {
+    revealField: (index) => vault.revealField(record.id, index),
+    revealNotes: () => vault.revealNotes(record.id),
+  },
+}: Props) {
   const { t } = useTranslation();
   const fieldLabel = useFieldLabel();
   const { message, copy } = useCopy();
@@ -46,11 +60,7 @@ export function RecordFields({ vault, record }: { vault: OpenVault; record: Reco
         const label = fieldLabel(name);
         const shared = { label, labels: labels(label), onCopy: onCopy(label) };
         return concealed ? (
-          <ConcealedField
-            key={index}
-            {...shared}
-            reveal={() => vault.revealField(record.id, index)}
-          />
+          <ConcealedField key={index} {...shared} reveal={() => source.revealField(index)} />
         ) : (
           value && <TextField key={index} {...shared} value={value} />
         );
@@ -69,7 +79,7 @@ export function RecordFields({ vault, record }: { vault: OpenVault; record: Reco
           label={t('field.notes')}
           labels={labels(t('field.notes'))}
           onCopy={onCopy(t('field.notes'))}
-          reveal={() => vault.revealNotes(record.id)}
+          reveal={() => source.revealNotes()}
         />
       )}
       <p className="message" role="status">

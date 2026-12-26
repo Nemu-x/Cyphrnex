@@ -4,11 +4,12 @@ import {
   type Accounts,
   type ErrorCode,
   type OpenVault,
+  type SecondFactor,
 } from '@cyphrnex/api-client';
 import { createI18n, I18nextProvider, systemLanguage, useTranslation } from '@cyphrnex/i18n';
 import { defaultTheme } from '@cyphrnex/themes';
 import { Icon } from '@cyphrnex/ui';
-import { SecretInput } from '@cyphrnex/vault-ui';
+import { SecondFactorForm, SecretInput } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Panel } from './Panel.tsx';
 import { permissionPattern, serverOrigin } from './origin.ts';
@@ -39,7 +40,11 @@ export function App({ connector = connectTo }: { connector?: Connector }) {
     <I18nextProvider i18n={i18n}>
       <Banner />
       {vault ? (
-        <Panel vault={vault} onLock={lock} />
+        vault.enrolmentRequired ? (
+          <EnrolmentNeeded onLock={lock} />
+        ) : (
+          <Panel vault={vault} onLock={lock} />
+        )
       ) : server && !changing ? (
         <Unlock
           server={server}
@@ -66,6 +71,21 @@ export function App({ connector = connectTo }: { connector?: Connector }) {
 function Banner() {
   const { t } = useTranslation();
   return <header className="preview-banner">{t('preview.banner')}</header>;
+}
+
+/** Setting up a second factor needs the web vault, for example for passkeys. */
+function EnrolmentNeeded({ onLock }: { onLock: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <main>
+      <Brand />
+      <h1>{t('secondFactor.requiredTitle')}</h1>
+      <p>{t('extension.enrolmentNeeded')}</p>
+      <button type="button" className="secondary" onClick={onLock}>
+        {t('nav.lock')}
+      </button>
+    </main>
+  );
 }
 
 function Brand() {
@@ -171,6 +191,7 @@ function Unlock({ server, accounts, onOpen, onChangeServer }: UnlockProps) {
   const id = useId();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [secondFactor, setSecondFactor] = useState<SecondFactor | null>(null);
   const [error, setError] = useState<ErrorCode | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -178,11 +199,30 @@ function Unlock({ server, accounts, onOpen, onChangeServer }: UnlockProps) {
     setBusy(true);
     setError(null);
     try {
-      onOpen(await accounts.signIn(email, password));
+      const result = await accounts.signIn(email, password);
+      if ('vault' in result) onOpen(result.vault);
+      else setSecondFactor(result.secondFactor);
     } catch (cause) {
       setError(errorCode(cause));
-      setBusy(false);
     }
+    setBusy(false);
+  }
+
+  if (secondFactor) {
+    return (
+      <main>
+        <Brand />
+        <SecondFactorForm
+          factor={secondFactor}
+          onOpen={onOpen}
+          onCancel={() => {
+            secondFactor.cancel();
+            setSecondFactor(null);
+            setPassword('');
+          }}
+        />
+      </main>
+    );
   }
 
   return (

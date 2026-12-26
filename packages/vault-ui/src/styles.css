@@ -223,6 +223,17 @@ kbd {
   background: var(--field);
   color: var(--text);
 }
+/* A box around a slider would look like a text input. */
+.form-field input[type='range'] {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--accent);
+}
+.second-factor-code {
+  margin-top: 18px;
+}
 .form-field textarea {
   resize: vertical;
 }

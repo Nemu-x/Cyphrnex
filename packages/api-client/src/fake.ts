@@ -1,43 +1,161 @@
 /** In-memory stand-in for tests of the interface. No server, no encryption. */
 import { CodedError } from './errors.ts';
-import type { Accounts, Administration, OpenVault, RecordDraft, RecordSummary } from './types.ts';
+import type {
+  Accounts,
+  AccountSecurity,
+  Administration,
+  Finding,
+  OpenVault,
+  Policies,
+  RecordDraft,
+  RecordSummary,
+  SecurityOverview,
+} from './types.ts';
 
-interface Stored extends Omit<RecordDraft, 'fields' | 'otps' | 'notes'> {
-  id: string;
+interface Content extends Omit<RecordDraft, 'id' | 'fields' | 'otps' | 'notes'> {
   fields: { name: string; concealed: boolean; value: string }[];
   otps: { issuer: string; account: string; secret: string }[];
   notes: string;
 }
+interface Stored {
+  revisions: Content[];
+  deletedAt: number | null;
+}
 
 export const fakeRecoveryCode = 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF-GGGGG-HHHHH';
+export const fakeBackupCodes = ['AAAA-BBBB-CCCC-DDDD', 'EEEE-FFFF-GGGG-HHHH'];
+/** Accepted wherever a code of an authenticator app is needed. */
+export const fakeCode = '123456';
+export const fakePolicies: Policies = {
+  secondFactorRequired: false,
+  minPasswordLength: 12,
+  maxLockMinutes: 60,
+  trashDays: 30,
+  historyLimit: 20,
+};
+
+function required<T>(value: T | undefined): T {
+  if (value === undefined) throw new CodedError('unknownRecord');
+  return value;
+}
+
+function summary(id: string, content: Content, deletedAt: number | null): RecordSummary {
+  const { notes, otps, fields, ...rest } = content;
+  return {
+    ...rest,
+    id,
+    fields: fields.map((field) => ({ ...field, value: field.concealed ? null : field.value })),
+    otps: otps.map(({ issuer, account }) => ({ issuer, account, period: 30 })),
+    hasNotes: notes !== '',
+    updatedAt: 1_700_000_000,
+    deletedAt,
+  };
+}
+
+function createFakeSecurity(): AccountSecurity {
+  let password: string | null = null;
+  const state: SecurityOverview = {
+    totp: false,
+    passkeys: [],
+    backupCodes: 0,
+    sessions: [
+      { id: '1', client: 'Firefox, Windows', createdAt: 1, lastUsedAt: 2, current: true },
+      { id: '2', client: 'Chrome, Android', createdAt: 1, lastUsedAt: 1, current: false },
+    ],
+  };
+  /** Like the server, which wants the master password again after ten minutes. */
+  async function change<T>(action: () => T): Promise<T> {
+    await Promise.resolve();
+    if (password === null) throw new CodedError('confirmationRequired');
+    return action();
+  }
+  function firstCodes() {
+    if (state.backupCodes > 0) return [];
+    state.backupCodes = fakeBackupCodes.length;
+    return fakeBackupCodes;
+  }
+  return {
+    overview: () => Promise.resolve(structuredClone(state)),
+    async confirm(entered) {
+      await Promise.resolve();
+      if (entered === 'wrong') throw new CodedError('wrongPassword');
+      password = entered;
+    },
+    changePassword: () => change(() => undefined),
+    renewRecoveryCode: () => ({
+      code: fakeRecoveryCode,
+      confirm: () => change(() => undefined),
+    }),
+    async endSession(id) {
+      await Promise.resolve();
+      state.sessions = state.sessions.filter((session) => session.id !== id);
+    },
+    async endOtherSessions() {
+      await Promise.resolve();
+      state.sessions = state.sessions.filter((session) => session.current);
+    },
+    startTotp: () =>
+      change(() => ({
+        secret: 'MFRGG',
+        qr: { size: 21, path: 'M0 0h1v1h-1z' },
+        confirm: (code) =>
+          change(() => {
+            if (code !== fakeCode) throw new CodedError('wrongCode');
+            state.totp = true;
+            return firstCodes();
+          }),
+      })),
+    removeTotp: () =>
+      change(() => {
+        state.totp = false;
+      }),
+    addPasskey: (name) =>
+      change(() => {
+        state.passkeys.push({ id: name, name, createdAt: 1, lastUsedAt: null });
+        return firstCodes();
+      }),
+    removePasskey: (id) =>
+      change(() => {
+        state.passkeys = state.passkeys.filter((passkey) => passkey.id !== id);
+      }),
+    renewBackupCodes: () => change(() => fakeBackupCodes),
+  };
+}
+
+interface FakeOptions {
+  administration?: Administration;
+  policies?: Partial<Policies>;
+  enrolmentRequired?: boolean;
+  findings?: (records: RecordSummary[]) => Finding[];
+}
 
 export function createFakeVault(
   drafts: Omit<RecordDraft, 'id'>[] = [],
-  administration: Administration | null = null,
+  { administration, policies, enrolmentRequired = false, findings }: FakeOptions = {},
 ) {
   const stored = new Map<string, Stored>();
   let locked = false;
 
   function get(id: string): Stored {
     if (locked) throw new Error('used after locking');
-    const record = stored.get(id);
-    if (!record) throw new CodedError('unknownRecord');
-    return record;
+    return required(stored.get(id));
   }
 
-  function required<T>(value: T | undefined): T {
-    if (value === undefined) throw new CodedError('unknownRecord');
-    return value;
+  function current(id: string): Content {
+    return required(get(id).revisions[0]);
   }
 
   function store(draft: RecordDraft): string {
     if (!draft.title.trim()) throw new CodedError('missingTitle');
-    const old = draft.id === null ? undefined : get(draft.id);
+    const old = draft.id === null ? undefined : current(draft.id);
     const id = draft.id ?? crypto.randomUUID();
-    const others = [...stored.values()].filter((record) => record.id !== id);
-    stored.set(id, {
-      ...draft,
-      id,
+    const others = [...stored.keys()].filter((other) => other !== id).map(current);
+    const content = {
+      kind: draft.kind,
+      title: draft.title,
+      urls: draft.urls,
+      tags: draft.tags,
+      favorite: draft.favorite,
       fields: draft.fields.map(({ name, concealed, value, keep = -1 }) => ({
         name,
         concealed,
@@ -52,7 +170,8 @@ export function createFakeVault(
         return { secret, issuer: issuer ?? draft.title, account: account ?? '' };
       }),
       notes: draft.notes ?? old?.notes ?? '',
-    });
+    };
+    stored.set(id, { revisions: [content, ...(stored.get(id)?.revisions ?? [])], deletedAt: null });
     return id;
   }
 
@@ -60,30 +179,61 @@ export function createFakeVault(
 
   const vault: OpenVault = {
     email: 'alice@example.com',
-    administration,
+    policies: { ...fakePolicies, ...policies },
+    administration: administration ?? null,
+    security: createFakeSecurity(),
+    enrolmentRequired,
     rejected: 0,
-    records: () =>
-      [...stored.values()].map(({ notes, otps, fields, ...rest }): RecordSummary => ({
-        ...rest,
-        fields: fields.map((field) => ({
-          ...field,
-          value: field.concealed ? null : field.value,
-        })),
-        otps: otps.map(({ issuer, account }) => ({ issuer, account, period: 30 })),
-        hasNotes: notes !== '',
-      })),
-    revealField: (id, index) => required(get(id).fields[index]).value,
-    revealNotes: (id) => get(id).notes,
+    records: () => [...stored].map(([id, { deletedAt }]) => summary(id, current(id), deletedAt)),
+    revealField: (id, index) => required(current(id).fields[index]).value,
+    revealNotes: (id) => current(id).notes,
     otpCode: (id, index, now) => {
-      required(get(id).otps[index]);
+      required(current(id).otps[index]);
       return { code: '287082', remaining: 30 - (Math.floor(now / 1000) % 30) };
     },
     reload: () => Promise.resolve(),
     save: (draft) => Promise.resolve().then(() => store(draft)),
-    remove: (id) => {
-      stored.delete(get(id).id);
-      return Promise.resolve();
+    async remove(id) {
+      await Promise.resolve();
+      get(id).deletedAt = 1_700_000_100;
     },
+    async restore(id) {
+      await Promise.resolve();
+      get(id).deletedAt = null;
+    },
+    async erase(id) {
+      await Promise.resolve();
+      stored.delete(id);
+    },
+    async history(id) {
+      await Promise.resolve();
+      const { revisions } = get(id);
+      const numbered = revisions.map((content, index) => ({
+        revision: revisions.length - index,
+        content,
+      }));
+      const at = (revision: number) =>
+        required(numbered.find((entry) => entry.revision === revision)).content;
+      return {
+        revisions: numbered
+          .slice(1)
+          .map(({ revision, content }) => ({ revision, content: summary(id, content, null) })),
+        rejected: 0,
+        revealField: (revision, index) => required(at(revision).fields[index]).value,
+        revealNotes: (revision) => at(revision).notes,
+        async restore(revision) {
+          await Promise.resolve();
+          revisions.unshift(at(revision));
+        },
+        close: () => undefined,
+      };
+    },
+    findings: () => findings?.(vault.records()) ?? [],
+    generate: (rules) =>
+      'words' in rules
+        ? Array.from({ length: rules.words }, () => 'word').join(rules.separator)
+        : 'x'.repeat(rules.length),
+    strength: () => 4,
     lock: () => {
       locked = true;
       return Promise.resolve();
@@ -92,10 +242,16 @@ export function createFakeVault(
   return vault;
 }
 
+interface FakeAccountOptions {
+  setupNeeded?: boolean;
+  /** Ask for a code after the password. */
+  secondFactor?: boolean;
+}
+
 export function createFakeAccounts(
   vault: OpenVault,
   password: string,
-  setupNeeded = false,
+  { setupNeeded = false, secondFactor = false }: FakeAccountOptions = {},
 ): Accounts {
   let current = password;
   const pending = (next: string) =>
@@ -107,11 +263,25 @@ export function createFakeAccounts(
       },
     });
   return {
-    setupNeeded: () => Promise.resolve(setupNeeded),
-    signIn: (_email, entered) =>
-      entered === current
-        ? Promise.resolve(vault)
-        : Promise.reject(new CodedError('wrongPassword')),
+    setup: () => Promise.resolve({ needed: setupNeeded, minPasswordLength: 12 }),
+    async signIn(_email, entered) {
+      await Promise.resolve();
+      if (entered !== current) throw new CodedError('wrongPassword');
+      if (!secondFactor) return { vault };
+      return {
+        secondFactor: {
+          totp: true,
+          hasPasskey: true,
+          canUsePasskey: true,
+          withCode: (code) =>
+            code === fakeCode
+              ? Promise.resolve(vault)
+              : Promise.reject(new CodedError('wrongCode')),
+          withPasskey: () => Promise.resolve(vault),
+          cancel: () => undefined,
+        },
+      };
+    },
     register: ({ password: next }) => pending(next),
     recover: ({ password: next }) => pending(next),
   };

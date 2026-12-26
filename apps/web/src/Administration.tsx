@@ -7,6 +7,7 @@ import {
 import { useTranslation } from '@cyphrnex/i18n';
 import { useCopy } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useId, useState } from 'react';
+import { Rules } from './Rules.tsx';
 
 interface Props {
   server: Server;
@@ -43,17 +44,27 @@ export function Administration({ server, email }: Props) {
     await load();
   }
 
-  function changes({ id, administrator, disabled }: AccountEntry) {
+  function changes({ id, administrator, disabled, secondFactor }: AccountEntry) {
+    const change = (state: { administrator: boolean; disabled: boolean }) => () =>
+      server.change(id, state);
     return [
       {
         label: administrator ? ('admin.revoke' as const) : ('admin.grant' as const),
-        state: { administrator: !administrator, disabled },
+        action: change({ administrator: !administrator, disabled }),
       },
       {
         label: disabled ? ('admin.enable' as const) : ('admin.disable' as const),
-        state: { administrator, disabled: !disabled },
+        action: change({ administrator, disabled: !disabled }),
       },
-    ].map(({ label, state }) => ({ label, run: () => run(() => server.change(id, state)) }));
+      ...(secondFactor
+        ? [
+            {
+              label: 'admin.resetSecondFactor' as const,
+              action: () => server.resetSecondFactor(id),
+            },
+          ]
+        : []),
+    ];
   }
 
   return (
@@ -73,20 +84,21 @@ export function Administration({ server, email }: Props) {
               details={[
                 account.administrator && t('admin.administrator'),
                 account.disabled && t('admin.disabled'),
+                t(account.secondFactor ? 'admin.hasSecondFactor' : 'admin.noSecondFactor'),
                 account.email === email && t('admin.you'),
               ]}
             />
             {/* Nobody can lock themselves out by a wrong click. */}
             {account.email !== email &&
-              changes(account).map((change) => (
+              changes(account).map(({ label, action }) => (
                 <button
-                  key={change.label}
+                  key={label}
                   type="button"
                   className="secondary"
-                  aria-label={`${t(change.label)}: ${account.email}`}
-                  onClick={() => void change.run()}
+                  aria-label={`${t(label)}: ${account.email}`}
+                  onClick={() => void run(action)}
                 >
-                  {t(change.label)}
+                  {t(label)}
                 </button>
               ))}
           </li>
@@ -118,6 +130,7 @@ export function Administration({ server, email }: Props) {
           </ul>
         </>
       )}
+      <Rules server={server} />
     </main>
   );
 }
