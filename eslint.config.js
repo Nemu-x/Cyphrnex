@@ -3,6 +3,13 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
+const browserGlobals = Object.fromEntries(
+  [
+    ...['URL', 'caches', 'document', 'indexedDB', 'innerWidth', 'location'],
+    ...['localStorage', 'sessionStorage', 'chrome'],
+  ].map((name) => [name, 'readonly']),
+);
+
 export default defineConfig(
   globalIgnores(['design/', '**/dist/', '**/generated/', 'target/']),
   js.configs.recommended,
@@ -24,7 +31,12 @@ export default defineConfig(
     },
   },
   {
-    files: ['scripts/**/*.mjs', '*.js'],
+    files: ['scripts/**/*.mjs', 'tests/**/*.mjs', '*.js'],
     languageOptions: { globals: { console: 'readonly', process: 'readonly' } },
+  },
+  {
+    // Browser tests also contain functions that run inside a page.
+    files: ['tests/**/*.mjs'],
+    languageOptions: { globals: browserGlobals },
   },
 );

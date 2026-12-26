@@ -1,42 +1,39 @@
+import {
+  connect,
+  recordKinds,
+  type Accounts,
+  type OpenVault,
+  type RecordKind,
+  type RecordSummary,
+} from '@cyphrnex/api-client';
 import { createI18n, I18nextProvider, useTranslation } from '@cyphrnex/i18n';
+import type { ThemeId } from '@cyphrnex/themes';
 import { Icon, type IconName } from '@cyphrnex/ui';
+import { filterRecords, templates, useAutoLock, type View } from '@cyphrnex/vault-ui';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Authenticator } from './Authenticator.tsx';
-import { useEffect, useRef, useState } from 'react';
-import { demoRecords, recordTypes, type RecordType } from './demo.ts';
-import { filterRecords, type View } from './filter.ts';
-import type { OtpEntry } from './otps.ts';
+import { Editor } from './Editor.tsx';
 import { loadLanguage, loadTheme, saveTheme } from './preferences.ts';
 import { RecordDetail } from './RecordDetail.tsx';
 import { RecordList } from './RecordList.tsx';
 import { Settings } from './Settings.tsx';
+import { Welcome } from './Welcome.tsx';
 
-const typeIcons: Record<RecordType, IconName> = {
-  login: 'key',
-  ssh: 'terminal',
-  api: 'code',
-  note: 'note',
-  card: 'credit',
-};
-const collections = [...new Set(demoRecords.map((record) => record.collection))].sort();
+const server = connect();
 
-export function App() {
+export function App({ accounts = server }: { accounts?: Accounts }) {
   const [i18n] = useState(() => createI18n(loadLanguage()));
   return (
     <I18nextProvider i18n={i18n}>
-      <Shell />
+      <Main accounts={accounts} />
     </I18nextProvider>
   );
 }
 
-function Shell() {
+function Main({ accounts }: { accounts: Accounts }) {
   const { t, i18n } = useTranslation();
   const [theme, setTheme] = useState(loadTheme);
-  const [page, setPage] = useState<'vault' | 'authenticator' | 'settings'>('vault');
-  const [view, setView] = useState<View>({ kind: 'all' });
-  const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [otps, setOtps] = useState<OtpEntry[] | null>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
+  const [vault, setVault] = useState<OpenVault | null>(null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -47,11 +44,50 @@ function Shell() {
     document.documentElement.lang = i18n.language;
   }, [i18n.language]);
 
+  const lock = useCallback(() => {
+    if (!vault) return;
+    setVault(null);
+    // The keys are gone at once. An unreachable server ends the session by itself.
+    vault.lock().catch(() => undefined);
+  }, [vault]);
+
+  return (
+    <div className="shell">
+      <header className="preview-banner">{t('preview.banner')}</header>
+      {vault ? (
+        <Shell vault={vault} onLock={lock} theme={theme} onThemeChange={setTheme} />
+      ) : (
+        <Welcome accounts={accounts} onOpen={setVault} />
+      )}
+    </div>
+  );
+}
+
+interface ShellProps {
+  vault: OpenVault;
+  onLock: () => void;
+  theme: ThemeId;
+  onThemeChange: (theme: ThemeId) => void;
+}
+
+function Shell({ vault, onLock, theme, onThemeChange }: ShellProps) {
+  const { t } = useTranslation();
+  const [records, setRecords] = useState(() => vault.records());
+  const [page, setPage] = useState<'vault' | 'authenticator' | 'settings'>('vault');
+  const [view, setView] = useState<View>({ by: 'all' });
+  const [query, setQuery] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<RecordSummary | RecordKind | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useAutoLock(onLock);
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       // `code` keeps the shortcut working on non-Latin keyboard layouts.
       if ((event.ctrlKey || event.metaKey) && event.code === 'KeyK') {
         event.preventDefault();
+        // An unfinished editor must not disappear by accident.
+        if (editing) return;
         setPage((current) => (current === 'authenticator' ? current : 'vault'));
         setSelectedId(null);
         // Focus after the list is visible again on small screens.
@@ -62,10 +98,23 @@ function Shell() {
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, []);
+  }, [editing]);
 
-  const records = filterRecords(demoRecords, view, query);
+  const visible = filterRecords(records, view, query);
   const selected = records.find((record) => record.id === selectedId);
+  const tags = [...new Set(records.flatMap((record) => record.tags))].sort();
+  const kinds = recordKinds.filter((kind) => records.some((record) => record.kind === kind));
+
+  function show(target: typeof page) {
+    setPage(target);
+    setEditing(null);
+    setSelectedId(null);
+  }
+
+  function add(kind: RecordKind) {
+    show('vault');
+    setEditing(kind);
+  }
 
   function navItem(label: string, icon: IconName, target: View) {
     const active = page === 'vault' && JSON.stringify(view) === JSON.stringify(target);
@@ -76,9 +125,8 @@ function Shell() {
         className="nav-item"
         aria-current={active ? 'page' : undefined}
         onClick={() => {
-          setPage('vault');
+          show('vault');
           setView(target);
-          setSelectedId(null);
         }}
       >
         <Icon name={icon} />
@@ -94,7 +142,7 @@ function Shell() {
         className="nav-item"
         aria-current={page === target ? 'page' : undefined}
         onClick={() => {
-          setPage(target);
+          show(target);
         }}
       >
         <Icon name={icon} />
@@ -104,51 +152,96 @@ function Shell() {
   }
 
   return (
-    <div className="shell">
-      <header className="preview-banner">{t('preview.banner')}</header>
+    <>
       <nav className="sidebar" aria-label={t('nav.main')}>
         <div className="brand">
           <Icon name="shield" />
           cyphrnex
         </div>
         <div className="nav-primary">
-          {navItem(t('nav.allItems'), 'layers', { kind: 'all' })}
-          {navItem(t('nav.favorites'), 'star', { kind: 'favorites' })}
+          {navItem(t('nav.allItems'), 'layers', { by: 'all' })}
+          {navItem(t('nav.favorites'), 'star', { by: 'favorites' })}
           {pageItem(t('nav.authenticator'), 'clock', 'authenticator')}
-          {pageItem(t('nav.settings'), 'palette', 'settings')}
+          {pageItem(t('nav.settings'), 'settings', 'settings')}
+          <button type="button" className="nav-item" onClick={onLock}>
+            <Icon name="lock" />
+            {t('nav.lock')}
+          </button>
         </div>
         <div className="nav-secondary">
-          <h2>{t('nav.types')}</h2>
-          {recordTypes.map((type) =>
-            navItem(t(`type.${type}`), typeIcons[type], { kind: 'type', type }),
+          {kinds.length > 0 && <h2>{t('nav.types')}</h2>}
+          {kinds.map((kind) =>
+            navItem(t(`kind.${kind}`), templates[kind].icon, { by: 'kind', kind }),
           )}
-          <h2>{t('nav.collections')}</h2>
-          {collections.map((name) => navItem(name, 'folder', { kind: 'collection', name }))}
+          {tags.length > 0 && <h2>{t('nav.tags')}</h2>}
+          {tags.map((tag) => navItem(tag, 'folder', { by: 'tag', tag }))}
         </div>
       </nav>
-      {page === 'settings' && <Settings theme={theme} onThemeChange={setTheme} />}
+      {page === 'settings' && (
+        <Settings email={vault.email} theme={theme} onThemeChange={onThemeChange} />
+      )}
       {page === 'authenticator' && (
-        <Authenticator entries={otps} setEntries={setOtps} searchRef={searchRef} />
+        <Authenticator
+          vault={vault}
+          records={records}
+          searchRef={searchRef}
+          onAdd={() => {
+            add('authenticator');
+          }}
+        />
       )}
       {page === 'vault' && (
-        <main className="vault" data-pane={selected ? 'detail' : 'list'}>
+        <main className="vault" data-pane={selected || editing ? 'detail' : 'list'}>
           <RecordList
-            records={records}
-            icons={typeIcons}
+            records={visible}
+            isNew={records.length === 0}
             query={query}
             searchRef={searchRef}
             selectedId={selected?.id}
             onQueryChange={setQuery}
-            onSelect={setSelectedId}
+            onSelect={(id) => {
+              setEditing(null);
+              setSelectedId(id);
+            }}
+            onAdd={() => {
+              add('websiteLogin');
+            }}
           />
-          <section className="detail">
-            {selected ? (
+          <section className="detail" aria-label={t('vault.details')}>
+            {vault.rejected > 0 && (
+              <p className="error" role="alert">
+                {t('vault.rejected', { count: vault.rejected })}
+              </p>
+            )}
+            {editing ? (
+              <Editor
+                key={typeof editing === 'string' ? editing : editing.id}
+                vault={vault}
+                source={editing}
+                onSaved={(id) => {
+                  setRecords(vault.records());
+                  setEditing(null);
+                  setSelectedId(id);
+                }}
+                onCancel={() => {
+                  setEditing(null);
+                }}
+              />
+            ) : selected ? (
               // The key resets revealed fields when another record is opened.
               <RecordDetail
                 key={selected.id}
+                vault={vault}
                 record={selected}
                 onBack={() => {
                   setSelectedId(null);
+                }}
+                onEdit={() => {
+                  setEditing(selected);
+                }}
+                onDeleted={() => {
+                  setSelectedId(null);
+                  setRecords(vault.records());
                 }}
               />
             ) : (
@@ -160,6 +253,6 @@ function Shell() {
           </section>
         </main>
       )}
-    </div>
+    </>
   );
 }

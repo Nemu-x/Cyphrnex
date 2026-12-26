@@ -1,45 +1,82 @@
+import {
+  errorCode,
+  type ErrorCode,
+  type OpenVault,
+  type RecordSummary,
+} from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
-import { ConcealedField, IconButton, TextField } from '@cyphrnex/ui';
-import type { DemoRecord } from './demo.ts';
-import { useCopy } from './useCopy.ts';
+import { IconButton } from '@cyphrnex/ui';
+import { RecordFields } from '@cyphrnex/vault-ui';
+import { useState } from 'react';
 
-export function RecordDetail({ record, onBack }: { record: DemoRecord; onBack: () => void }) {
+interface Props {
+  vault: OpenVault;
+  record: RecordSummary;
+  onBack: () => void;
+  onEdit: () => void;
+  onDeleted: () => void;
+}
+
+export function RecordDetail({ vault, record, onBack, onEdit, onDeleted }: Props) {
   const { t } = useTranslation();
-  const { message, copy } = useCopy();
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<ErrorCode | null>(null);
+
+  async function remove() {
+    try {
+      await vault.remove(record.id);
+      onDeleted();
+    } catch (cause) {
+      setError(errorCode(cause));
+      setConfirming(false);
+    }
+  }
 
   return (
     <>
       <header className="detail-header">
         <IconButton icon="left" label={t('vault.back')} className="back" onClick={onBack} />
-        <div>
+        <div className="detail-title">
           <h1>{record.title}</h1>
-          <p>
-            {t(`type.${record.type}`)} · {record.collection}
-          </p>
+          <p>{[t(`kind.${record.kind}`), ...record.tags].join(' · ')}</p>
         </div>
+        <IconButton icon="edit" label={t('vault.edit')} onClick={onEdit} />
+        <IconButton
+          icon="trash"
+          label={t('vault.delete')}
+          onClick={() => {
+            setConfirming(true);
+          }}
+        />
       </header>
-      {record.fields.map(({ name, value, concealed }) => {
-        const label = t(`field.${name}`);
-        const Component = concealed ? ConcealedField : TextField;
-        return (
-          <Component
-            key={name}
-            label={label}
-            value={value}
-            labels={{
-              copy: t('field.copy', { field: label }),
-              reveal: t('field.reveal', { field: label }),
-              hide: t('field.hide', { field: label }),
+      {confirming && (
+        <div className="confirm" role="alertdialog" aria-label={t('vault.delete')}>
+          <p>{t('vault.deleteQuestion')}</p>
+          <button
+            type="button"
+            className="danger"
+            onClick={() => {
+              void remove();
             }}
-            onCopy={(copied) => {
-              void copy(label, copied);
+          >
+            {t('vault.deleteConfirm')}
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            autoFocus
+            onClick={() => {
+              setConfirming(false);
             }}
-          />
-        );
-      })}
-      <p className="message" role="status">
-        {message}
+          >
+            {t('common.cancel')}
+          </button>
+        </div>
+      )}
+      <p className="error" role="alert">
+        {error && t(`error.${error}`)}
       </p>
+      <RecordFields vault={vault} record={record} />
     </>
   );
 }

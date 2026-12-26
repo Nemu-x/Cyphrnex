@@ -1,0 +1,71 @@
+use axum::{
+    Json,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use cyphrnex_protocol::{ErrorBody, password::PasswordError};
+
+/// Everything a request can fail with. Clients only see a stable code.
+#[derive(Debug)]
+pub(crate) enum ApiError {
+    BadRequest,
+    /// Wrong password or recovery code, or an unknown account: never which one.
+    InvalidCredentials,
+    AttemptExpired,
+    Unauthenticated,
+    RegistrationClosed,
+    ForeignOrigin,
+    /// Also used for things that exist but belong to someone else.
+    NotFound,
+    EmailTaken,
+    Conflict,
+    TooManyAttempts,
+    Internal,
+}
+
+impl ApiError {
+    const fn parts(&self) -> (StatusCode, &'static str) {
+        match self {
+            Self::BadRequest => (StatusCode::BAD_REQUEST, "badRequest"),
+            Self::InvalidCredentials => (StatusCode::FORBIDDEN, "invalidCredentials"),
+            Self::AttemptExpired => (StatusCode::GONE, "attemptExpired"),
+            Self::Unauthenticated => (StatusCode::UNAUTHORIZED, "unauthenticated"),
+            Self::RegistrationClosed => (StatusCode::FORBIDDEN, "registrationClosed"),
+            Self::ForeignOrigin => (StatusCode::FORBIDDEN, "foreignOrigin"),
+            Self::NotFound => (StatusCode::NOT_FOUND, "notFound"),
+            Self::EmailTaken => (StatusCode::CONFLICT, "emailTaken"),
+            Self::Conflict => (StatusCode::CONFLICT, "conflict"),
+            Self::TooManyAttempts => (StatusCode::TOO_MANY_REQUESTS, "tooManyAttempts"),
+            Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, code) = self.parts();
+        let error = code.to_owned();
+        (status, Json(ErrorBody { error })).into_response()
+    }
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(error: sqlx::Error) -> Self {
+        // Database errors can quote values, so only their kind is logged.
+        let code = error
+            .as_database_error()
+            .and_then(|error| error.code())
+            .map(std::borrow::Cow::into_owned);
+        tracing::error!(?code, "database request failed");
+        Self::Internal
+    }
+}
+
+impl From<PasswordError> for ApiError {
+    fn from(error: PasswordError) -> Self {
+        match error {
+            PasswordError::Invalid => Self::BadRequest,
+            PasswordError::Rejected => Self::InvalidCredentials,
+        }
+    }
+}

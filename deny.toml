@@ -12,10 +12,16 @@ targets = [
 
 [advisories]
 yanked = "deny"
+# Both come from opaque-ke 4, the current stable release, which has no fixed dependencies yet.
+# Remove them with the first stable opaque-ke that uses curve25519-dalek 5.
+ignore = [
+  { id = "RUSTSEC-2026-0387", reason = "crypto-bigint serves NIST curves only. We use ristretto255, and the built client contains none of its code (checked 2026-12-26)" },
+  { id = "RUSTSEC-2026-0620", reason = "affects curve25519-dalek 4 on nightly compilers only. rust-toolchain.toml pins a stable one" },
+]
 
 [licenses]
 # Compatible with this project's licence, see ADR 0002.
-allow = ["AGPL-3.0-only", "Apache-2.0", "BSD-3-Clause", "MIT", "Unicode-3.0"]
+allow = ["AGPL-3.0-only", "Apache-2.0", "BSD-3-Clause", "MIT", "Unicode-3.0", "Zlib"]
 
 [bans]
 multiple-versions = "warn"
@@ -25,10 +31,12 @@ deny = [
   # rustls is the only TLS stack in this project.
   { crate = "openssl-sys" },
   # Plaintext crates are for clients only: the server must never depend on them (ADR 0003).
-  { crate = "cyphrnex-vault", wrappers = ["cyphrnex-client-wasm", "cyphrnex-migration"] },
+  # The end-to-end tests run both sides in one process and are never shipped.
+  { crate = "cyphrnex-vault", wrappers = ["cyphrnex-client", "cyphrnex-migration"] },
   { crate = "cyphrnex-migration", wrappers = ["cyphrnex-client-wasm"] },
+  { crate = "cyphrnex-crypto", wrappers = ["cyphrnex-client"] },
+  { crate = "cyphrnex-client", wrappers = ["cyphrnex-client-wasm", "cyphrnex-e2e"] },
   { crate = "cyphrnex-client-wasm", wrappers = ["none"] },
-  { crate = "cyphrnex-crypto", wrappers = ["cyphrnex-client-wasm"] },
 ]
 
 [sources]

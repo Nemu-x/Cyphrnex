@@ -1,10 +1,20 @@
 //! Cyphrnex API server.
 //!
-//! Only the HTTP foundation exists so far: there is no authentication, storage
-//! or vault endpoint yet.
+//! Stores ciphertext and decides who may fetch or change it. It never receives
+//! master passwords, recovery codes, vault keys or decrypted records.
 
+mod access;
 mod app;
+mod auth;
 mod config;
+mod error;
+mod limits;
+mod secret;
+mod session;
+mod vault;
 
-pub use app::router;
+pub use app::{AppState, SetupError, router};
 pub use config::{Config, ConfigError};
+
+/// Database migrations, applied at startup.
+pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();

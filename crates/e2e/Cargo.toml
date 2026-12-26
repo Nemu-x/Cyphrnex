@@ -1,0 +1,24 @@
+[package]
+name = "cyphrnex-e2e"
+description = "Tests that run the client core against the server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+cyphrnex-client.workspace = true
+cyphrnex-server.workspace = true
+http-body-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tower.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[lints]
+workspace = true

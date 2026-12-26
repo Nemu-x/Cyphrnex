@@ -1,6 +1,6 @@
 # Security architecture
 
-Status: **draft for review**, nothing here is implemented. Real secrets must not be stored before this design is approved and externally reviewed. See the [threat model](threat-model.md).
+Status: **draft for review**. Password sign-in, sessions, the web baseline and the recovery code are implemented; MFA, OIDC, LDAP and trusted devices are not. Real secrets must not be stored before this design is approved and externally reviewed. See the [threat model](threat-model.md).
 
 ## Authentication is not decryption
 
@@ -21,7 +21,7 @@ Backups contain ciphertext and server secrets, including the OPAQUE secret witho
 
 ## Web security baseline
 
-Server-set `HttpOnly`, `Secure`, `SameSite=Strict` session cookies; origin checks on writes; `no-store` on API responses; CSP without inline scripts, with `'wasm-unsafe-eval'` for the client core; no cross-origin access. The API already sends restrictive headers; the rest arrives with authentication and Nginx.
+Server-set `HttpOnly`, `Secure`, `SameSite=Strict` session cookies; origin checks on writes; `no-store` on API responses; CSP without inline scripts, with `'wasm-unsafe-eval'` for the client core; no cross-origin access. The extension uses a bearer token in memory instead of a cookie.
 
 ## Testing strategy
 
@@ -29,7 +29,7 @@ Server-set `HttpOnly`, `Secure`, `SameSite=Strict` session cookies; origin check
 | --- | --- | --- |
 | Primitives and formats | Official vectors, tampering tests | TOTP done |
 | Parsers | Property tests, later continuous fuzzing | Property tests done |
-| Authorization | Matrix of role, resource and action, including cross-tenant and revoked users | With the first endpoint |
-| Client | No secrets in storage or DOM, accessibility | Started |
-| Deployment | Restore from backup, certificate rollback, offline TLS mode | Stage 4 |
+| Authorization | Matrix of role, resource and action, including cross-tenant and revoked users | Personal vaults done, organizations missing |
+| Client | No secrets in storage or DOM, accessibility | Tested in a real browser |
+| Deployment | Restore from backup, certificate rollback, offline TLS mode | Restore tried by hand, automation missing |
 | Whole system | Independent audit | Before any production claim |

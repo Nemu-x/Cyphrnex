@@ -1,17 +1,19 @@
+import type { RecordSummary } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
-import { Icon, type IconName } from '@cyphrnex/ui';
+import { Icon, IconButton } from '@cyphrnex/ui';
+import { SearchField, subtitleOf, templates } from '@cyphrnex/vault-ui';
 import type { KeyboardEvent, RefObject } from 'react';
-import type { DemoRecord, RecordType } from './demo.ts';
-import { SearchField } from './SearchField.tsx';
 
 interface Props {
-  records: DemoRecord[];
-  icons: Record<RecordType, IconName>;
+  records: RecordSummary[];
+  /** Whether the vault has no records at all. */
+  isNew: boolean;
   query: string;
   searchRef: RefObject<HTMLInputElement | null>;
   selectedId: string | undefined;
   onQueryChange: (query: string) => void;
   onSelect: (id: string) => void;
+  onAdd: () => void;
 }
 
 function moveFocus(event: KeyboardEvent<HTMLUListElement>) {
@@ -25,24 +27,30 @@ function moveFocus(event: KeyboardEvent<HTMLUListElement>) {
 
 export function RecordList({
   records,
-  icons,
+  isNew,
   query,
   searchRef,
   selectedId,
   onQueryChange,
   onSelect,
+  onAdd,
 }: Props) {
   const { t } = useTranslation();
+  const count = records.length;
   return (
     <section className="list" aria-label={t('vault.records')}>
-      <SearchField
-        label={t('vault.search')}
-        value={query}
-        inputRef={searchRef}
-        onChange={onQueryChange}
-      />
+      <div className="list-tools">
+        <SearchField
+          shortcut="Ctrl K"
+          label={t('vault.search')}
+          value={query}
+          inputRef={searchRef}
+          onChange={onQueryChange}
+        />
+        <IconButton icon="plus" label={t('vault.add')} className="add" onClick={onAdd} />
+      </div>
       <p className="count" role="status">
-        {records.length > 0 ? t('vault.items', { count: records.length }) : t('vault.empty')}
+        {count > 0 ? t('vault.items', { count }) : t(isNew ? 'vault.new' : 'vault.empty')}
       </p>
       <ul onKeyDown={moveFocus}>
         {records.map((record) => (
@@ -56,11 +64,11 @@ export function RecordList({
               }}
             >
               <span className="tile">
-                <Icon name={icons[record.type]} />
+                <Icon name={templates[record.kind].icon} />
               </span>
               <span className="entry-text">
                 <b>{record.title}</b>
-                <span>{record.subtitle}</span>
+                <span>{subtitleOf(record)}</span>
               </span>
               {record.favorite && (
                 <span className="starred" role="img" aria-label={t('vault.favorite')}>

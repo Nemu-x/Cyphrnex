@@ -9,7 +9,6 @@ export interface FieldLabels {
 
 interface Props {
   label: string;
-  value: string;
   labels: FieldLabels;
   onCopy: (value: string) => void;
 }
@@ -23,7 +22,7 @@ function FieldRow({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function TextField({ label, value, labels, onCopy }: Props) {
+export function TextField({ label, value, labels, onCopy }: Props & { value: string }) {
   return (
     <FieldRow label={label}>
       <span className="field-value">{value}</span>
@@ -38,24 +37,30 @@ export function TextField({ label, value, labels, onCopy }: Props) {
   );
 }
 
-/** While hidden, the value is absent from the DOM and its length is not disclosed. */
-export function ConcealedField({ label, value, labels, onCopy }: Props) {
-  const [revealed, setRevealed] = useState(false);
+/** The value is only requested when someone reveals or copies it. */
+export function ConcealedField({
+  label,
+  reveal,
+  labels,
+  onCopy,
+}: Props & { reveal: () => string }) {
+  const [value, setValue] = useState<string | null>(null);
+  const revealed = value !== null;
   return (
     <FieldRow label={label}>
-      <span className="field-value mono">{revealed ? value : '••••••••••••'}</span>
+      <span className="field-value mono">{value ?? '••••••••••••'}</span>
       <IconButton
         icon={revealed ? 'eyeoff' : 'eye'}
         label={revealed ? labels.hide : labels.reveal}
         onClick={() => {
-          setRevealed(!revealed);
+          setValue(revealed ? null : reveal());
         }}
       />
       <IconButton
         icon="copy"
         label={labels.copy}
         onClick={() => {
-          onCopy(value);
+          onCopy(reveal());
         }}
       />
     </FieldRow>

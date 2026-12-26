@@ -1,0 +1,19 @@
+{
+  "name": "@cyphrnex/vault-ui",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles.css": "./src/styles.css"
+  },
+  "dependencies": {
+    "@cyphrnex/api-client": "workspace:*",
+    "@cyphrnex/i18n": "workspace:*",
+    "@cyphrnex/ui": "workspace:*",
+    "react": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4"
+  }
+}

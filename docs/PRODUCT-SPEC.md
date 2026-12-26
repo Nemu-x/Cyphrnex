@@ -15,7 +15,7 @@ Cyphrnex is an independent, self-hosted, open-source password and access managem
 | --- | --- |
 | Web | React, TypeScript, Vite: complete vault and administration console |
 | Desktop | Tauri: Windows, macOS (Apple Silicon and Intel), Linux |
-| Browser extensions | WXT: Chrome, Edge and other Chromium browsers, Firefox, Safari |
+| Browser extensions | Plain Vite ([ADR 0004](adr/0004-toolchain-and-dependencies.md)): Chrome, Edge and other Chromium browsers, Firefox, Safari |
 | Android, iOS, iPadOS | PWA from the shared responsive web application; no native app for now |
 
 **Extensions**: autofill, saving and updating credentials, password generation, TOTP filling, phishing-resistant origin matching, protected messaging between components, minimal permissions. Page and content scripts never receive the whole decrypted vault.

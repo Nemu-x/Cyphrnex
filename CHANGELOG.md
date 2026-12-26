@@ -4,14 +4,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ## Unreleased
 
+## 0.1.0-alpha.1
+
+First version that can be tried as a whole. **Do not store real secrets.**
+
 ### Added
 
-- Client-side encryption library: key wrapping, signed records, shared collection keys and recovery codes. Not externally reviewed and not used by the interface yet
-- Authenticator view with live codes, search and manual entry, kept in memory only
+- Accounts with OPAQUE sign-in, recovery codes and sessions. The server never receives the master password
+- Personal vault: records are encrypted in the browser and stored in PostgreSQL
+- Docker image with Nginx for AMD64 and ARM64, Compose files, backup and restore instructions
+- Installable web app
+- Browser extension for Chrome, Edge and Firefox: search, copy, one-time codes, filling in on request
+- Release workflow and branch rules
+- Client-side encryption library: key wrapping, signed records, shared collection keys and recovery codes. Not externally reviewed
+- Authenticator view with live codes, search and manual entry
 - WebAssembly build of the Rust client core
 - AGPL-3.0-only license
 - Rust libraries for TOTP configurations and for planning Psono imports, including effective rights
-- API server foundation with a liveness endpoint
-- Web interface shell with synthetic data, four themes, English and Russian
+- API server
+- Web interface with four themes, English and Russian
 - Architecture decisions, threat model, security and migration documentation
 - Continuous integration with dependency, license and secret checks

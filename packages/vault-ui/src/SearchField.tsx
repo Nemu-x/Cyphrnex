@@ -6,9 +6,11 @@ interface Props {
   value: string;
   inputRef: RefObject<HTMLInputElement | null>;
   onChange: (value: string) => void;
+  /** Key combination that focuses the field, for display. */
+  shortcut?: string;
 }
 
-export function SearchField({ label, value, inputRef, onChange }: Props) {
+export function SearchField({ label, value, inputRef, onChange, shortcut }: Props) {
   return (
     <label className="search">
       <Icon name="search" />
@@ -24,7 +26,7 @@ export function SearchField({ label, value, inputRef, onChange }: Props) {
           onChange(event.target.value);
         }}
       />
-      <kbd>Ctrl K</kbd>
+      {shortcut && <kbd>{shortcut}</kbd>}
     </label>
   );
 }

@@ -1,0 +1,344 @@
+import {
+  errorCode,
+  recordKinds,
+  type ErrorCode,
+  type OpenVault,
+  type RecordKind,
+  type RecordSummary,
+} from '@cyphrnex/api-client';
+import { useTranslation } from '@cyphrnex/i18n';
+import { IconButton } from '@cyphrnex/ui';
+import { isMultiline, SecretInput, templates, useFieldLabel } from '@cyphrnex/vault-ui';
+import { useId, useState } from 'react';
+
+interface EditedField {
+  key: number;
+  name: string;
+  concealed: boolean;
+  /** Null keeps the stored value at position `keep`. */
+  value: string | null;
+  keep?: number;
+  custom: boolean;
+}
+
+interface Props {
+  vault: OpenVault;
+  /** The record to change, or the kind of a new one. */
+  source: RecordSummary | RecordKind;
+  onSaved: (id: string) => void;
+  onCancel: () => void;
+}
+
+let nextKey = 0;
+
+function templateFields(kind: RecordKind): EditedField[] {
+  return templates[kind].fields.map(({ name, concealed = false }) => ({
+    key: nextKey++,
+    name,
+    concealed,
+    value: '',
+    custom: false,
+  }));
+}
+
+function storedFields(record: RecordSummary): EditedField[] {
+  const known = templates[record.kind].fields.map((field) => field.name as string);
+  return record.fields.map(({ name, concealed, value }, index) => ({
+    key: nextKey++,
+    name,
+    concealed,
+    value,
+    keep: index,
+    custom: !known.includes(name),
+  }));
+}
+
+function lines(text: string): string[] {
+  return text.split('\n');
+}
+
+export function Editor({ vault, source, onSaved, onCancel }: Props) {
+  const { t } = useTranslation();
+  const fieldLabel = useFieldLabel();
+  const id = useId();
+  const record = typeof source === 'string' ? null : source;
+  const [kind, setKind] = useState(typeof source === 'string' ? source : source.kind);
+  const [title, setTitle] = useState(record?.title ?? '');
+  const [urls, setUrls] = useState(record?.urls.join('\n') ?? '');
+  const [tags, setTags] = useState(record?.tags.join(', ') ?? '');
+  const [favorite, setFavorite] = useState(record?.favorite ?? false);
+  const [fields, setFields] = useState(() =>
+    record ? storedFields(record) : templateFields(kind),
+  );
+  const [notes, setNotes] = useState<string | null>(record?.hasNotes ? null : '');
+  const [keptOtps, setKeptOtps] = useState(() => record?.otps.map((_, index) => index) ?? []);
+  const [otp, setOtp] = useState('');
+  const [otpAccount, setOtpAccount] = useState('');
+  const [error, setError] = useState<ErrorCode | null>(null);
+  const [busy, setBusy] = useState(false);
+  const isUri = /^\s*otpauth:/i.test(otp);
+
+  function change(key: number, update: Partial<EditedField>) {
+    setFields(fields.map((field) => (field.key === key ? { ...field, ...update } : field)));
+  }
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      const saved = await vault.save({
+        id: record?.id ?? null,
+        kind,
+        title,
+        urls: lines(urls),
+        tags: tags.split(','),
+        favorite,
+        notes,
+        fields: fields
+          .filter((field) => field.name.trim())
+          .map(({ name, concealed, value, keep }) =>
+            value === null
+              ? { name, concealed, ...(keep === undefined ? { value: '' } : { keep }) }
+              : { name, concealed, value },
+          ),
+        otps: [
+          ...keptOtps.map((keep) => ({ keep })),
+          ...(otp.trim() ? [{ secret: otp, account: otpAccount }] : []),
+        ],
+      });
+      onSaved(saved);
+    } catch (cause) {
+      setError(errorCode(cause));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="form"
+      aria-label={t(record ? 'editor.editTitle' : 'editor.newTitle')}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <h1>{t(record ? 'editor.editTitle' : 'editor.newTitle')}</h1>
+      {!record && (
+        <div className="form-field">
+          <label htmlFor={`${id}-kind`}>{t('editor.kind')}</label>
+          <select
+            id={`${id}-kind`}
+            value={kind}
+            onChange={(event) => {
+              const next = recordKinds.find((known) => known === event.target.value);
+              if (!next) return;
+              setKind(next);
+              // Values entered so far stay if the new kind has the same field.
+              setFields(
+                templateFields(next).map((field) => ({
+                  ...field,
+                  value: fields.find((old) => old.name === field.name)?.value ?? '',
+                })),
+              );
+            }}
+          >
+            {recordKinds.map((known) => (
+              <option key={known} value={known}>
+                {t(`kind.${known}`)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <div className="form-field">
+        <label htmlFor={`${id}-title`}>{t('editor.title')}</label>
+        <input
+          id={`${id}-title`}
+          type="text"
+          autoComplete="off"
+          autoFocus
+          required
+          value={title}
+          onChange={(event) => {
+            setTitle(event.target.value);
+          }}
+        />
+      </div>
+      {fields.map((field) => (
+        <div key={field.key} className="edited-field">
+          {field.custom && (
+            <div className="form-row">
+              <div className="form-field">
+                <label htmlFor={`${id}-name-${String(field.key)}`}>{t('editor.fieldName')}</label>
+                <input
+                  id={`${id}-name-${String(field.key)}`}
+                  type="text"
+                  autoComplete="off"
+                  value={field.name}
+                  onChange={(event) => {
+                    change(field.key, { name: event.target.value });
+                  }}
+                />
+              </div>
+              <IconButton
+                icon="trash"
+                label={t('editor.removeField', { field: field.name })}
+                onClick={() => {
+                  setFields(fields.filter(({ key }) => key !== field.key));
+                }}
+              />
+            </div>
+          )}
+          {field.concealed ? (
+            <SecretInput
+              label={fieldLabel(field.name) || t('editor.fieldValue')}
+              value={field.value}
+              multiline={isMultiline(field.name)}
+              autoComplete={field.name === 'password' ? 'new-password' : 'off'}
+              onChange={(value) => {
+                change(field.key, { value });
+              }}
+              reveal={
+                record && field.keep !== undefined
+                  ? () => vault.revealField(record.id, field.keep ?? 0)
+                  : undefined
+              }
+            />
+          ) : (
+            <div className="form-field">
+              <label htmlFor={`${id}-value-${String(field.key)}`}>
+                {fieldLabel(field.name) || t('editor.fieldValue')}
+              </label>
+              {isMultiline(field.name) ? (
+                <textarea
+                  id={`${id}-value-${String(field.key)}`}
+                  rows={3}
+                  value={field.value ?? ''}
+                  onChange={(event) => {
+                    change(field.key, { value: event.target.value });
+                  }}
+                />
+              ) : (
+                <input
+                  id={`${id}-value-${String(field.key)}`}
+                  type="text"
+                  autoComplete="off"
+                  value={field.value ?? ''}
+                  onChange={(event) => {
+                    change(field.key, { value: event.target.value });
+                  }}
+                />
+              )}
+            </div>
+          )}
+        </div>
+      ))}
+      {(templates[kind].hasUrls ?? urls !== '') && (
+        <div className="form-field">
+          <label htmlFor={`${id}-urls`}>{t('editor.urls')}</label>
+          <textarea
+            id={`${id}-urls`}
+            rows={2}
+            value={urls}
+            onChange={(event) => {
+              setUrls(event.target.value);
+            }}
+          />
+        </div>
+      )}
+      {keptOtps.map((index) => {
+        const stored = record?.otps[index];
+        const name = stored?.issuer || stored?.account || title;
+        return (
+          <div key={index} className="kept-otp">
+            <span>{t('authenticator.codeFor', { name })}</span>
+            <IconButton
+              icon="trash"
+              label={t('editor.removeOtp', { name })}
+              onClick={() => {
+                setKeptOtps(keptOtps.filter((kept) => kept !== index));
+              }}
+            />
+          </div>
+        );
+      })}
+      <SecretInput
+        label={t('authenticator.secret')}
+        value={otp}
+        onChange={setOtp}
+        hint={t('editor.otpHint')}
+      />
+      {otp.trim() !== '' && !isUri && (
+        <div className="form-field">
+          <label htmlFor={`${id}-otp-account`}>{t('authenticator.account')}</label>
+          <input
+            id={`${id}-otp-account`}
+            type="text"
+            autoComplete="off"
+            value={otpAccount}
+            onChange={(event) => {
+              setOtpAccount(event.target.value);
+            }}
+          />
+        </div>
+      )}
+      <SecretInput
+        label={t('field.notes')}
+        value={notes}
+        onChange={setNotes}
+        multiline
+        reveal={record ? () => vault.revealNotes(record.id) : undefined}
+      />
+      <div className="form-field">
+        <label htmlFor={`${id}-tags`}>{t('editor.tags')}</label>
+        <input
+          id={`${id}-tags`}
+          type="text"
+          autoComplete="off"
+          value={tags}
+          onChange={(event) => {
+            setTags(event.target.value);
+          }}
+        />
+      </div>
+      <label className="choice">
+        <input
+          type="checkbox"
+          checked={favorite}
+          onChange={(event) => {
+            setFavorite(event.target.checked);
+          }}
+        />
+        {t('vault.favorite')}
+      </label>
+      <div className="form-actions">
+        {[false, true].map((concealed) => (
+          <button
+            key={String(concealed)}
+            type="button"
+            className="secondary"
+            onClick={() => {
+              setFields([
+                ...fields,
+                { key: nextKey++, name: '', concealed, value: '', custom: true },
+              ]);
+            }}
+          >
+            {t(concealed ? 'editor.addConcealed' : 'editor.addText')}
+          </button>
+        ))}
+      </div>
+      <p className="error" role="alert">
+        {error && t(`error.${error}`)}
+      </p>
+      <div className="form-actions">
+        <button type="submit" className="primary" disabled={busy}>
+          {t(busy ? 'common.saving' : 'common.save')}
+        </button>
+        <button type="button" className="secondary" onClick={onCancel}>
+          {t('common.cancel')}
+        </button>
+      </div>
+    </form>
+  );
+}

@@ -9,10 +9,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@cyphrnex/client-core": "workspace:*",
+    "@cyphrnex/api-client": "workspace:*",
     "@cyphrnex/i18n": "workspace:*",
     "@cyphrnex/themes": "workspace:*",
     "@cyphrnex/ui": "workspace:*",
+    "@cyphrnex/vault-ui": "workspace:*",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

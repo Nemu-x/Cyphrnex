@@ -1,0 +1,22 @@
+[package]
+name = "cyphrnex-protocol"
+description = "Messages and password protocol shared by clients and the server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+data-encoding.workspace = true
+opaque-ke.workspace = true
+rand_opaque.workspace = true
+serde.workspace = true
+sha2_opaque.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true
