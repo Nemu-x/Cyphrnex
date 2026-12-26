@@ -1,4 +1,4 @@
-import { newIdentifier, type Vault } from '@cyphrnex/client-core';
+import type { Vault } from '@cyphrnex/client-core';
 import type { Send } from './send.ts';
 import type { AccessChange, LoadEvents, Organization, OrganizationDetails } from './types.ts';
 
@@ -63,7 +63,7 @@ export function organization(
       await change('DELETE', `${base}/members/${account}`);
     },
     saveGroup: ({ id: group, name, members }, confirmed) =>
-      changeAccess('PUT', `${base}/groups/${group ?? newIdentifier()}`, {
+      changeAccess('PUT', `${base}/groups/${group ?? crypto.randomUUID()}`, {
         name,
         members,
         confirmed,

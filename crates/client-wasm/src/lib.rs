@@ -496,13 +496,6 @@ impl Invitation {
     }
 }
 
-/// A new identifier. The function of browsers needs https://.
-#[wasm_bindgen(js_name = newIdentifier)]
-#[must_use]
-pub fn new_identifier() -> String {
-    Uuid::new_v4().to_string()
-}
-
 /// Creates a random password from rules given as JSON.
 #[wasm_bindgen(js_name = generatePassword)]
 pub fn generate_password(rules: &str) -> Result<String> {

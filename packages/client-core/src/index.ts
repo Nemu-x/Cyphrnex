@@ -5,7 +5,6 @@ export {
   generatePassphrase,
   generatePassword,
   Invitation,
-  newIdentifier,
   passwordStrength,
   readQrCode,
   Recovery,
