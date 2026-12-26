@@ -152,6 +152,22 @@ export interface IdentityProvider {
 }
 
 /** Times are seconds since 1970. */
+/** Facts about the installation. */
+export interface SystemState {
+  version: string;
+  /** Missing if another program encrypts the connections. */
+  certificate: CertificateState | null;
+}
+
+export interface CertificateState {
+  /** Whether it is renewed automatically. */
+  automatic: boolean;
+  /** Whether it is unreadable, or the last renewal failed. */
+  failed: boolean;
+  expiresAt: number | null;
+  issuer: string;
+}
+
 export interface BackupState {
   enabled: boolean;
   latestAt: number | null;
@@ -341,6 +357,7 @@ export interface Administration {
   resetSecondFactor(account: string): Promise<void>;
   policies(): Promise<Policies>;
   setPolicies(policies: Policies): Promise<void>;
+  system(): Promise<SystemState>;
   backups(): Promise<BackupState>;
   providers(): Promise<IdentityProvider[]>;
   /** Without a client secret, the stored one stays. It cannot be read again. */
