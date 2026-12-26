@@ -8,7 +8,7 @@ import {
 import { useTranslation } from '@cyphrnex/i18n';
 import { Icon } from '@cyphrnex/ui';
 import { SecretInput, useCopy } from '@cyphrnex/vault-ui';
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 
 type Mode = 'signIn' | 'register' | 'recover';
 const modes: Mode[] = ['signIn', 'register', 'recover'];
@@ -30,6 +30,23 @@ export function Welcome({ accounts, onOpen }: Props) {
   const [notice, setNotice] = useState<'registered' | 'recovered' | null>(null);
   const [error, setError] = useState<ErrorCode | 'passwordsDiffer' | null>(null);
   const [busy, setBusy] = useState(false);
+  const [isSetup, setIsSetup] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    accounts.setupNeeded().then(
+      (needed) => {
+        if (!current || !needed) return;
+        setIsSetup(true);
+        setMode('register');
+      },
+      // Offline, or an unreachable server: signing in then shows the reason.
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [accounts]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -62,6 +79,13 @@ export function Welcome({ accounts, onOpen }: Props) {
     setError(null);
   }
 
+  const creatingAdministrator = isSetup && mode === 'register';
+  const codeLabel = creatingAdministrator
+    ? 'welcome.setupCode'
+    : mode === 'register'
+      ? 'welcome.invitationCode'
+      : 'welcome.recoveryCode';
+
   if (pending) {
     return (
       <Frame>
@@ -73,6 +97,7 @@ export function Welcome({ accounts, onOpen }: Props) {
             void run(async () => {
               await pending.confirm();
               setPending(null);
+              setIsSetup(false);
               leave('signIn');
               setNotice(mode === 'register' ? 'registered' : 'recovered');
             });
@@ -99,8 +124,12 @@ export function Welcome({ accounts, onOpen }: Props) {
           void run(submit);
         }}
       >
-        <h1>{t(`welcome.${mode}`)}</h1>
-        {mode !== 'signIn' && <p className="hint">{t(`welcome.${mode}Hint`)}</p>}
+        <h1>{t(creatingAdministrator ? 'welcome.setup' : `welcome.${mode}`)}</h1>
+        {mode !== 'signIn' && (
+          <p className="hint">
+            {t(creatingAdministrator ? 'welcome.setupHint' : `welcome.${mode}Hint`)}
+          </p>
+        )}
         <p className="message" role="status">
           {notice && t(`welcome.${notice}`)}
         </p>
@@ -118,13 +147,7 @@ export function Welcome({ accounts, onOpen }: Props) {
           />
         </div>
         {mode !== 'signIn' && (
-          <SecretInput
-            key={mode}
-            label={t(mode === 'register' ? 'welcome.registrationCode' : 'welcome.recoveryCode')}
-            value={code}
-            onChange={setCode}
-            required
-          />
+          <SecretInput key={mode} label={t(codeLabel)} value={code} onChange={setCode} required />
         )}
         <SecretInput
           key={`password-${mode}`}

@@ -46,9 +46,34 @@ export interface OtpCode {
   remaining: number;
 }
 
+export interface AccountEntry {
+  id: string;
+  email: string;
+  administrator: boolean;
+  disabled: boolean;
+}
+
+export interface InvitationEntry {
+  id: string;
+  email: string;
+  administrator: boolean;
+  expired: boolean;
+}
+
+/** Managing the server. Gives no access to anyone's vault. */
+export interface Administration {
+  people(): Promise<{ accounts: AccountEntry[]; invitations: InvitationEntry[] }>;
+  /** Returns the code for the invited person. It cannot be shown again. */
+  invite(email: string, administrator: boolean): Promise<string>;
+  withdraw(invitation: string): Promise<void>;
+  change(account: string, state: { administrator: boolean; disabled: boolean }): Promise<void>;
+}
+
 /** An unlocked vault. Secrets are handed out one at a time. */
 export interface OpenVault {
   readonly email: string;
+  /** Null for people who do not manage the server. */
+  readonly administration: Administration | null;
   /** Items that failed verification when the vault was last loaded. */
   readonly rejected: number;
   records(): RecordSummary[];
@@ -69,9 +94,12 @@ export interface PendingRecoveryCode {
 }
 
 export interface Accounts {
+  /** Whether the server still needs its first administrator. */
+  setupNeeded(): Promise<boolean>;
   signIn(email: string, password: string): Promise<OpenVault>;
   register(input: {
     email: string;
+    /** Setup code of the server for the first account, later a personal invitation. */
     registrationCode: string;
     password: string;
     vaultName: string;

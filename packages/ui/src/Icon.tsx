@@ -1,6 +1,12 @@
 import type { ReactElement } from 'react';
 
 const paths = {
+  people: (
+    <>
+      <circle cx="9" cy="8" r="4" />
+      <path d="M2 20c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 8m2 2c3 1 4 3 4 6" />
+    </>
+  ),
   clock: (
     <>
       <circle cx="12" cy="12" r="9" />
