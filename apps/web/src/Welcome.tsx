@@ -11,10 +11,11 @@ import {
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { Icon } from '@cyphrnex/ui';
-import { SecondFactorForm, SecretInput } from '@cyphrnex/vault-ui';
+import { ConnectionCodeField, SecondFactorForm, SecretInput } from '@cyphrnex/vault-ui';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { DirectorySignIn } from './DirectorySignIn.tsx';
 import { NewPassword, newPasswordProblem } from './NewPassword.tsx';
+import { usePlatform } from './platform.ts';
 import { SaveCode } from './SaveCode.tsx';
 
 /** What the server appends to the address after the visit at the company. */
@@ -27,10 +28,13 @@ interface Props {
   accounts: Accounts;
   /** An invitation to an organization that was opened in the browser. */
   link: string | null;
+  /** Whether a locked vault could not be opened again, because its session is over. */
+  expired?: boolean;
   onOpen: (vault: OpenVault) => void;
 }
 
-export function Welcome({ accounts, link, onOpen }: Props) {
+export function Welcome({ accounts, link, expired = false, onOpen }: Props) {
+  const { server, desktop } = usePlatform();
   const { t } = useTranslation();
   const id = useId();
   const [mode, setMode] = useState<Mode>('signIn');
@@ -40,6 +44,8 @@ export function Welcome({ accounts, link, onOpen }: Props) {
   const [minLength, setMinLength] = useState(12);
   const [secondFactor, setSecondFactor] = useState<SecondFactor | null>(null);
   const [code, setCode] = useState('');
+  /** Instead of the second factor or the company account. Null while nobody needs it. */
+  const [connectionCode, setConnectionCode] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingRecoveryCode | null>(null);
   const [notice, setNotice] = useState<'registered' | 'recovered' | null>(null);
   const [error, setError] = useState<ErrorCode | 'passwordsDiffer' | null>(null);
@@ -63,6 +69,7 @@ export function Welcome({ accounts, link, onOpen }: Props) {
         if (!current) return;
         setMinLength(minPasswordLength);
         setCompany(rest);
+        if (rest.companySignInRequired && desktop) setConnectionCode((known) => known ?? '');
         if (!needed) return;
         setIsSetup(true);
         setMode('register');
@@ -73,7 +80,7 @@ export function Welcome({ accounts, link, onOpen }: Props) {
     return () => {
       current = false;
     };
-  }, [accounts]);
+  }, [accounts, desktop]);
 
   function proven(found: ProvenIdentity) {
     setIdentity(found);
@@ -128,7 +135,7 @@ export function Welcome({ accounts, link, onOpen }: Props) {
 
   async function submit() {
     if (mode === 'signIn') {
-      const result = await accounts.signIn(email, password);
+      const result = await accounts.signIn(email, password, connectionCode?.trim() || undefined);
       if ('vault' in result) onOpen(result.vault);
       else setSecondFactor(result.secondFactor);
     } else if (mode === 'register') {
@@ -161,7 +168,9 @@ export function Welcome({ accounts, link, onOpen }: Props) {
       ? 'welcome.invitationCode'
       : 'welcome.recoveryCode';
 
-  const companyChoice = mode === 'signIn' &&
+  // Its answer comes back to a browser. The desktop application needs a code instead.
+  const companyChoice = !desktop &&
+    mode === 'signIn' &&
     !identity &&
     company !== null &&
     company.providers.length > 0 && (
@@ -294,8 +303,9 @@ export function Welcome({ accounts, link, onOpen }: Props) {
             )}
           </p>
         )}
+        {desktop && <p className="hint">{server}</p>}
         <p className="message" role="status">
-          {notice && t(`welcome.${notice}`)}
+          {notice ? t(`welcome.${notice}`) : expired && t('locked.sessionEnded')}
         </p>
         <div className="form-field">
           <label htmlFor={`${id}-email`}>{t('field.email')}</label>
@@ -334,8 +344,19 @@ export function Welcome({ accounts, link, onOpen }: Props) {
             }}
           />
         )}
+        {desktop && mode === 'signIn' && (
+          <ConnectionCodeField value={connectionCode} onChange={setConnectionCode} />
+        )}
         <p className="error" role="alert">
-          {error ? t(`error.${error}`) : companyFailed && t('welcome.companyFailed')}
+          {error
+            ? t(
+                desktop && error === 'companySignInRequired'
+                  ? 'connection.companyNeeded'
+                  : connectionCode && error === 'wrongCode'
+                    ? 'connection.wrong'
+                    : `error.${error}`,
+              )
+            : companyFailed && t('welcome.companyFailed')}
         </p>
         <button type="submit" className="primary wide" disabled={busy}>
           {t(busy ? 'common.working' : `welcome.${mode}Submit`)}
@@ -359,12 +380,22 @@ export function Welcome({ accounts, link, onOpen }: Props) {
               {t(`welcome.${other}Link`)}
             </button>
           ))}
+        {desktop && (
+          <>
+            <button type="button" className="link" onClick={desktop.openWebVault}>
+              {t('desktop.openWeb')}
+            </button>
+            <button type="button" className="link" disabled={busy} onClick={desktop.changeServer}>
+              {t('extension.changeServer')}
+            </button>
+          </>
+        )}
       </div>
     </Frame>
   );
 }
 
-function Frame({ children }: { children: ReactNode }) {
+export function Frame({ children }: { children: ReactNode }) {
   return (
     <main className="welcome">
       <div className="brand">

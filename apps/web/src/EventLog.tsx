@@ -7,7 +7,8 @@ import {
 } from '@cyphrnex/api-client';
 import { eventKinds, type EventKind, useTranslation } from '@cyphrnex/i18n';
 import { useEffect, useId, useState } from 'react';
-import { download, toCsv } from './csv.ts';
+import { toCsv } from './csv.ts';
+import { usePlatform } from './platform.ts';
 import { useFormat } from './useFormat.ts';
 
 const EXPORT_LIMIT = 50_000;
@@ -30,6 +31,7 @@ function dayStart(date: string, later = 0): number | undefined {
 
 export function EventLog({ load, kinds, nameOf = (id) => id }: Props) {
   const { t } = useTranslation();
+  const { save } = usePlatform();
   const { date } = useFormat();
   const id = useId();
   const [form, setForm] = useState({ kind: '', person: '', from: '', to: '' });
@@ -86,8 +88,9 @@ export function EventLog({ load, kinds, nameOf = (id) => id }: Props) {
       more = next.more && next.events.length > 0;
     }
     const name = `cyphrnex-events-${new Date().toISOString().slice(0, 10)}.${format}`;
+    let saved: boolean;
     if (format === 'json') {
-      download(name, 'application/json', `${JSON.stringify(events, null, 2)}\n`);
+      saved = await save(name, 'application/json', `${JSON.stringify(events, null, 2)}\n`);
     } else {
       const columns = ['id', 'time', 'actor', 'event', 'subject', 'detail', 'collection'];
       const rows = events.map((event) => [
@@ -99,8 +102,9 @@ export function EventLog({ load, kinds, nameOf = (id) => id }: Props) {
         event.detail,
         event.collection ?? '',
       ]);
-      download(name, 'text/csv', toCsv([columns, ...rows]));
+      saved = await save(name, 'text/csv', toCsv([columns, ...rows]));
     }
+    if (!saved) return;
     setMessage(
       more
         ? t('events.exportLimit', { count: events.length })

@@ -2,7 +2,7 @@ import { errorCode, type OpenVault } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { SecretInput, treeOf, useCollectionNames } from '@cyphrnex/vault-ui';
 import { useState } from 'react';
-import { download } from '../csv.ts';
+import { usePlatform } from '../platform.ts';
 
 /** Saves an encrypted file. Nothing leaves this device otherwise. */
 export function Export({ vault }: { vault: OpenVault }) {
@@ -18,6 +18,7 @@ export function Export({ vault }: { vault: OpenVault }) {
   const [error, setError] = useState('');
   const [status, setStatus] = useState<'working' | 'done' | null>(null);
   const [saved, setSaved] = useState(0);
+  const platform = usePlatform();
 
   async function save() {
     setError('');
@@ -36,7 +37,10 @@ export function Export({ vault }: { vault: OpenVault }) {
       await vault.security.confirm(password);
       const file = await vault.exportRecords(chosen, passphrase);
       const day = new Date().toISOString().slice(0, 10);
-      download(`cyphrnex-${day}.age`, file.type, file);
+      if (!(await platform.save(`cyphrnex-${day}.age`, file.type, file))) {
+        setStatus(null);
+        return;
+      }
       setPassphrase('');
       setRepeated('');
       setPassword('');

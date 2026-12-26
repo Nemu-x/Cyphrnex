@@ -1,0 +1,43 @@
+# The same rules as for the server, see ../../../deny.toml.
+[graph]
+targets = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+  "x86_64-apple-darwin",
+  "aarch64-apple-darwin",
+]
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+allow = ["AGPL-3.0-only", "Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0", "Zlib"]
+# All of these may be combined with AGPL code, unmodified crates need nothing else.
+exceptions = [
+  { crate = "clipboard-win", allow = ["BSL-1.0"] },
+  { crate = "error-code", allow = ["BSL-1.0"] },
+  { crate = "cssparser", allow = ["MPL-2.0"] },
+  { crate = "cssparser-macros", allow = ["MPL-2.0"] },
+  { crate = "dtoa-short", allow = ["MPL-2.0"] },
+  { crate = "option-ext", allow = ["MPL-2.0"] },
+  { crate = "selectors", allow = ["MPL-2.0"] },
+  { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+deny = [
+  # rustls is the only TLS stack in this project.
+  { crate = "openssl-sys" },
+  # Keys and plaintext stay in the WebAssembly of the window, never in this process.
+  { crate = "cyphrnex-client" },
+  { crate = "cyphrnex-vault" },
+  { crate = "cyphrnex-crypto" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

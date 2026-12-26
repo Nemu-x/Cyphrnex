@@ -9,6 +9,7 @@ import { useTranslation } from '@cyphrnex/i18n';
 import { SecretInput } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { useConfirmed } from './useConfirmed.tsx';
+import { usePlatform } from './platform.ts';
 
 interface Props {
   server: Administration;
@@ -156,6 +157,7 @@ function ProviderForm({
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
+  const { server: origin } = usePlatform();
   const id = useId();
   const [values, setValues] = useState(provider);
   const [domains, setDomains] = useState(provider.domains.join(' '));
@@ -205,7 +207,7 @@ function ProviderForm({
       {!directory && (
         <p>
           {t('providers.callback', {
-            address: `${location.origin}/api/auth/company/${provider.id}/callback`,
+            address: `${origin}/api/auth/company/${provider.id}/callback`,
           })}
         </p>
       )}

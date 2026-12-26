@@ -7,6 +7,8 @@
  * synchronisation of the operating system keep their own copies.
  */
 let seconds = 60;
+/** Copies and clears without the limits of a browser, see {@link setClipboard}. */
+let system: ((value: string, seconds: number) => Promise<void>) | null = null;
 let dueAt: number | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -21,7 +23,16 @@ export function setClipboardTimeout(next: number) {
   seconds = next;
 }
 
+/** Uses the clipboard of the system directly, where a client can do that. */
+export function setClipboard(copy: typeof system) {
+  system = copy;
+}
+
 export async function copyToClipboard(value: string) {
+  if (system) {
+    await system(value, seconds);
+    return;
+  }
   await navigator.clipboard.writeText(value);
   clearTimeout(timer);
   dueAt = seconds > 0 ? Date.now() + seconds * 1000 : null;

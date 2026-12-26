@@ -23,7 +23,7 @@ const browserGlobals = Object.fromEntries(
 );
 
 export default defineConfig(
-  globalIgnores(['design/', '**/dist/', '**/generated/', 'target/']),
+  globalIgnores(['design/', '**/dist/', '**/generated/', '**/target/']),
   js.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],

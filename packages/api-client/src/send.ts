@@ -3,8 +3,10 @@ import { CodedError, errorCode } from './errors.ts';
 export interface Options {
   /** Origin of the server. Empty for the web vault, which the server itself delivers. */
   server?: string;
-  /** Use a bearer token kept in memory. For clients that cannot use cookies. */
-  useToken?: boolean;
+  /** For clients that cannot use cookies. They get a bearer token, kept in memory. */
+  client?: 'extension' | 'desktop';
+  /** How requests reach the server, if not with `fetch` of the browser. */
+  transport?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
 /** Prepared by the client core. */
@@ -17,25 +19,27 @@ export interface Request {
 /** Transports a JSON text and returns the answer. */
 export type Send = (method: string, path: string, body?: string) => Promise<string>;
 
-export function createSender({ server = '', useToken = false }: Options) {
+export function createSender({ server = '', client, transport }: Options) {
+  // Looked up for each request, so that tests can replace it.
+  const request = transport ?? ((url: string, init: RequestInit) => fetch(url, init));
   let token: string | undefined;
   let account: string | undefined;
   const send: Send = async (method, path, body) => {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['content-type'] = 'application/json';
-    if (useToken) headers['x-cyphrnex-client'] = 'extension';
+    if (client) headers['x-cyphrnex-client'] = client;
     if (token) headers['authorization'] = `Bearer ${token}`;
     // Another tab may have signed in to another account with the same cookie.
     if (account) headers['x-cyphrnex-account'] = account;
     let response: Response;
     let text: string;
     try {
-      response = await fetch(server + path, {
+      response = await request(server + path, {
         method,
         headers,
         body: body ?? null,
         cache: 'no-store',
-        credentials: useToken ? 'omit' : 'same-origin',
+        credentials: client ? 'omit' : 'same-origin',
         redirect: 'error',
         referrerPolicy: 'no-referrer',
       });
@@ -44,7 +48,7 @@ export function createSender({ server = '', useToken = false }: Options) {
       throw new CodedError('network');
     }
     // The server replaces the token whenever the session gains rights.
-    if (useToken) token = response.headers.get('x-cyphrnex-token') ?? token;
+    if (client) token = response.headers.get('x-cyphrnex-token') ?? token;
     if (!response.ok) throw new CodedError(serverError(response.status, text));
     return text;
   };

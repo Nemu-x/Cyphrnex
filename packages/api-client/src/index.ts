@@ -8,6 +8,7 @@ import { openVault, type Session } from './vault.ts';
 export * from './errors.ts';
 export { passkeysSupported } from './passkeys.ts';
 export { readOtpImage, scanOtpCodes, splitOtpCodes } from './qr.ts';
+export type { Options } from './send.ts';
 export * from './types.ts';
 
 /** Exactly one of the two is set. */
@@ -74,7 +75,7 @@ export function connect(options: Options = {}): Accounts {
       async function open(answer: string) {
         const { session } = JSON.parse(answer) as LoginResult;
         if (!session) throw new CodedError('untrustedServer');
-        if (options.useToken) setToken(session.token);
+        if (options.client) setToken(session.token);
         const opened = signIn.open(JSON.stringify(session));
         setAccount(opened.account);
         const vault = openVault(opened, send, session);
@@ -114,8 +115,8 @@ export function connect(options: Options = {}): Accounts {
           secondFactor: {
             totp,
             hasPasskey: Boolean(passkey),
-            // Passkeys belong to the address of the web vault, not to an extension.
-            canUsePasskey: Boolean(passkey) && !options.useToken && passkeysSupported(),
+            // Passkeys belong to the address of the web vault, not to other clients.
+            canUsePasskey: Boolean(passkey) && !options.client && passkeysSupported(),
             withCode: (code) => prove({ code }),
             withPasskey: async () => prove({ passkey: await getPasskey(passkey) }),
             cancel: release,

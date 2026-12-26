@@ -19,6 +19,8 @@
 !deploy/docker/entrypoint.sh
 **/node_modules
 **/dist
+**/target
+apps/desktop/src-tauri
 **/generated
 **/.env*
 **/data

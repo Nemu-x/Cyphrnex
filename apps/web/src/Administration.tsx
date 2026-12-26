@@ -15,6 +15,7 @@ import { Providers } from './Providers.tsx';
 import { Rules } from './Rules.tsx';
 import { Server as ServerState } from './Server.tsx';
 import { useConfirmed } from './useConfirmed.tsx';
+import { usePlatform } from './platform.ts';
 
 interface Props {
   server: Server;
@@ -170,6 +171,7 @@ function Invite({
 }: Pick<Props, 'server' | 'security'> & { onChanged: () => Promise<void> }) {
   const { t } = useTranslation();
   const id = useId();
+  const platform = usePlatform();
   const { message, copy } = useCopy();
   const [email, setEmail] = useState('');
   const [administrator, setAdministrator] = useState(false);
@@ -231,7 +233,7 @@ function Invite({
           <p>
             {t(invited.emailed ? 'admin.emailed' : 'admin.invited', {
               email: invited.email,
-              address: location.origin,
+              address: platform.server,
             })}
           </p>
           <output className="recovery-code mono">{invited.code}</output>

@@ -6,6 +6,7 @@ import { useConfirmed } from '../useConfirmed.tsx';
 import { Question } from './Question.tsx';
 import type { SectionProps } from './Organizations.tsx';
 import { useAccessChange } from './useAccessChange.tsx';
+import { usePlatform } from '../platform.ts';
 
 export function People({ vault, organization, server, details, names, onChanged }: SectionProps) {
   const { t } = useTranslation();
@@ -184,6 +185,7 @@ function Invite({
   const { run, busy, status } = useConfirmed(vault.security);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('member');
+  const { server: origin } = usePlatform();
   const [invited, setInvited] = useState<{ email: string; link: string } | null>(null);
 
   return (
@@ -196,7 +198,7 @@ function Invite({
           setInvited(null);
           void run(async () => {
             const link = await server.invite(email, role);
-            setInvited({ email, link: `${location.origin}/#${link}` });
+            setInvited({ email, link: `${origin}/#${link}` });
             setEmail('');
             await onChanged();
           });

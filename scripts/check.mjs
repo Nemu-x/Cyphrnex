@@ -14,6 +14,7 @@ const image = /image: (postgres:\S+)/.exec(readFileSync('deploy/docker/compose.y
 const compose =
   'docker compose --project-name cyphrnex-test --env-file deploy/docker/test.env --file deploy/docker/compose.yaml';
 const withStack = !process.argv.includes('--no-stack');
+const desktop = '--manifest-path apps/desktop/src-tauri/Cargo.toml';
 
 /** Groups run one after the other, their checks at the same time. */
 const groups = [
@@ -22,6 +23,8 @@ const groups = [
     ['Rust lint', 'cargo clippy --workspace --all-targets --locked -- -D warnings'],
     ['Encryption vectors', 'node crates/crypto/tests/vectors/generate.mjs --check'],
     ['Rust licences and advisories', 'cargo deny --locked check'],
+    ['Desktop format', `cargo fmt ${desktop} --check`],
+    ['Desktop licences and advisories', `cargo deny ${desktop} --locked check`],
     ['npm advisories', 'pnpm audit'],
     ['npm licences', 'pnpm run licenses'],
     ['Secrets in the history', 'gitleaks git --redact --no-banner .'],
@@ -37,7 +40,21 @@ const groups = [
     ['Web and extension builds', 'pnpm build'],
     ...(withStack ? [['Docker image and stack', `${compose} up --detach --wait --build`]] : []),
   ],
-  ...(withStack ? [[['Browser tests, backup and restore', 'pnpm test:browser']]] : []),
+  // Contains the interface that was built above.
+  [
+    [
+      'Desktop lint and tests',
+      `cargo clippy ${desktop} --all-targets --locked -- -D warnings && cargo test ${desktop} --locked`,
+    ],
+  ],
+  ...(withStack
+    ? [
+        [['Browser tests, backup and restore', 'pnpm test:browser']],
+        [['Desktop application', 'pnpm --filter @cyphrnex/desktop tauri build --no-bundle']],
+        [['Desktop package for Linux', 'node scripts/build-desktop-linux.mjs --test']],
+        [['Desktop tests', 'pnpm test:desktop']],
+      ]
+    : []),
 ];
 
 function run(command, environment = {}) {
@@ -84,7 +101,7 @@ for (const group of groups) {
     }),
   );
 }
-if (!withStack) console.log('skipped       Docker stack and browsers');
+if (!withStack) console.log('skipped       Docker stack, browsers and desktop windows');
 await run(`docker rm --force ${database}`);
 stopDirectory();
 process.exitCode = results.every((state) => state === 'passed') ? 0 : 1;

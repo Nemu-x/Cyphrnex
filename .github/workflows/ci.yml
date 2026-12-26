@@ -26,6 +26,8 @@ jobs:
         include:
           - check: format
             run: cargo fmt --all --check
+          - check: format of the desktop application
+            run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
           - check: lint
             run: cargo clippy --workspace --all-targets --locked -- -D warnings
           - check: test
@@ -134,7 +136,9 @@ jobs:
       - name: Scan history for secrets
         run: gitleaks git --redact --no-banner .
       - name: Rust advisories, licences and sources
-        run: cargo deny --locked check
+        run: |
+          cargo deny --locked check
+          cargo deny --manifest-path apps/desktop/src-tauri/Cargo.toml --locked check
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: npm advisories
         run: pnpm audit
@@ -181,14 +185,36 @@ jobs:
         if: failure()
         run: docker compose logs
 
+  # Lint, tests and package. Its window is tested locally only, see docs/TESTING.md.
+  desktop:
+    needs: wasm
+    name: Desktop application on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: client-core
+          path: packages/client-core/generated
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/build-desktop-linux.mjs --test
+
   # The only check that branch rules need to know.
   complete:
     name: CI passed
     if: always()
-    needs: [rust, wasm, web, supply-chain, stack]
+    needs: [rust, wasm, web, supply-chain, stack, desktop]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - run: test "$RESULTS" = success,success,success,success,success
+      - run: test "$RESULTS" = success,success,success,success,success,success
         env:
           RESULTS: ${{ join(needs.*.result) }}

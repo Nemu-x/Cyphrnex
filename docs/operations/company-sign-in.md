@@ -15,22 +15,24 @@ People prove who they are at an OpenID Connect provider of the company, or with 
 
 Administrators can always sign in without the provider, with their second factor.
 
-### Microsoft Entra ID
+### Microsoft 365 (Entra ID)
 
-1. In the Entra admin center, create an **app registration** for *accounts in this organizational directory only*, with a redirect address of the platform **Web**.
+Microsoft 365 keeps its accounts in Entra ID, which speaks OpenID Connect. Nothing else is needed in between.
+
+1. In the [Entra admin center](https://entra.microsoft.com), create an **app registration** for *accounts in this organizational directory only*, with a redirect address of the platform **Web**. For a first test on your own computer, Microsoft also accepts `http://localhost:8088/…`, without certificate and domain. Every other address needs `https://`.
 2. Create a client secret under **Certificates & secrets**. Copy its *value*, not its ID. Note when it expires: after that, nobody can sign in through Entra ID until you enter a new one.
 3. Use these settings in Cyphrnex:
 
    | Field | Value |
    | --- | --- |
-   | Issuer address | `https://login.microsoftonline.com/<tenant ID>/v2.0` |
+   | Issuer address | `https://login.microsoftonline.com/<tenant ID>/v2.0`, with the *Directory (tenant) ID* from the overview of the registration |
    | Client ID | Application (client) ID |
    | Accept addresses that are not marked as verified | On. Entra ID does not make a statement about that |
 
    The tenant ID in the issuer matters: it excludes people of other companies. The addresses `common` and `organizations` do not work.
-4. To allow only some people, set **Assignment required** on the enterprise application and assign them.
+4. To allow only some people, set **Assignment required** on the enterprise application and assign them. Assigning whole groups needs a paid edition of Entra ID, single people do not.
 
-People need an email address in their Entra ID profile. Rules for conditional access apply as usual.
+People need an email address in their Entra ID profile. Those with a mailbox in Microsoft 365 have one. Rules for conditional access and the second factor of Microsoft apply as usual. No permissions besides signing in are asked for: Cyphrnex cannot read mail, files or the directory.
 
 ### Active Directory and other directories
 

@@ -1,8 +1,8 @@
 # Testing
 
 ```sh
-node scripts/check.mjs              # everything, about two minutes after the first build
-node scripts/check.mjs --no-stack   # without Docker images and browsers
+node scripts/check.mjs              # everything, about ten minutes after the first build
+node scripts/check.mjs --no-stack   # without Docker images, browsers and desktop windows
 ```
 
 The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *skipped* for each check. Requirements are in [development](DEVELOPMENT.md). All data is synthetic. **Never use a real installation or a real export for tests.**
@@ -27,6 +27,7 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Whole system | Chromium against the Docker stack: web vault, passkeys, teams with two people, company account, directory with an own certificate authority, extension, offline start | `tests/browser` |
 | Email | A mail server that also refuses, disappears and hides its encryption: settings, invitations, notices | `crates/e2e/tests/e2e/mail.rs` |
 | Certificates and proxies | Pebble, the test server of Let's Encrypt, with proofs over HTTP and a stand-in for Cloudflare: renewal without interruption, rollback, an unreachable authority. Invented addresses | `tests/browser/certificates.test.mjs` |
+| Desktop application | The real program on Windows and the installed package on Linux against the Docker stack: server, sign-in, codes, locking, tray, second start, refused commands and connections, what is stored. Unit tests for requests, proxies and addresses | `tests/desktop`, `apps/desktop` |
 | Backup and restore | Damaged files, wrong keys, restore into a second installation, sign-in there | `tests/browser/backup.test.mjs` |
 | Dependencies | Advisories, licences, sources, secrets in the history | `deny.toml`, `scripts` |
 
@@ -39,6 +40,9 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Extension in Firefox | Loaded and unlocked by hand in 0.1. Passes the linter of Mozilla without errors. Filling in and saving: **not tested** |
 | Extension in Edge | Built, **not tested** |
 | Web vault in Firefox | Opened by hand in 0.1, no automatic tests |
+| Desktop on Windows 11 | Tested automatically. The installer was built, **not installed**. Copying, the menu of the tray, saving files and the camera: **not tested** |
+| Desktop on Linux | The `.deb` tested automatically in a container with Ubuntu 22.04 and X11, with copying and clearing. The `.rpm`, Wayland, tray, saving files and camera: **not tested** |
+| Desktop on macOS | Its code passes compiler and lints for macOS. **Never built or started** |
 | Safari, iOS, Android | **Not tested** |
 | Identity providers | Synthetic OpenID Connect provider and OpenLDAP. Entra ID, Active Directory, Keycloak, Google: **not tested** |
 | Files of other programs | Synthetic ones after public descriptions. Files written by the real programs: **not tested** |

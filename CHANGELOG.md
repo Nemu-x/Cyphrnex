@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- Desktop application for Windows and Linux, prepared for macOS: the web vault with its own code instead of code from the server, tray icon, shortcuts, clipboard kept out of the history of the system. Private builds only
 - Browser extension: save logins, update passwords, generate passwords and fill them into a page, use a record for another website, refresh
 - Connect the browser extension with a code from the web vault, also with passkeys and required company accounts
 - Import from Psono, Bitwarden, KeePass (XML), CSV and QR codes, with preview, comparison with the vault, verification and undo

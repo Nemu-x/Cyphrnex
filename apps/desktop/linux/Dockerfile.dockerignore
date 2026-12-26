@@ -1,0 +1,15 @@
+# Only what the packages need. Secrets and local data must never enter a build.
+*
+!rust-toolchain.toml
+!clippy.toml
+!LICENSE
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/web/package.json
+!apps/desktop
+!packages
+**/node_modules
+**/target
+**/.env*
+**/data

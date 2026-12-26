@@ -1,0 +1,32 @@
+{
+  "name": "@cyphrnex/desktop",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@cyphrnex/api-client": "workspace:*",
+    "@cyphrnex/i18n": "workspace:*",
+    "@cyphrnex/themes": "workspace:*",
+    "@cyphrnex/ui": "workspace:*",
+    "@cyphrnex/vault-ui": "workspace:*",
+    "@cyphrnex/web": "workspace:*",
+    "@tauri-apps/api": "2.13.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.15",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "vite": "8.4.6"
+  }
+}

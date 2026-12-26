@@ -7,6 +7,13 @@ updates:
     groups:
       minor: { update-types: [minor, patch] }
     commit-message: { prefix: chore }
+  - package-ecosystem: cargo
+    directory: /apps/desktop/src-tauri
+    schedule: { interval: weekly }
+    cooldown: { default-days: 3 }
+    groups:
+      minor: { update-types: [minor, patch] }
+    commit-message: { prefix: chore }
   - package-ecosystem: npm
     directory: /
     schedule: { interval: weekly }
@@ -27,6 +34,15 @@ updates:
     schedule: { interval: weekly }
     ignore:
       # Changed together with the version in CI and package.json.
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
+    commit-message: { prefix: chore }
+  - package-ecosystem: docker
+    directory: /apps/desktop/linux
+    schedule: { interval: weekly }
+    ignore:
+      # The oldest supported system on purpose.
+      - dependency-name: ubuntu
       - dependency-name: node
         update-types: ['version-update:semver-major']
     commit-message: { prefix: chore }
