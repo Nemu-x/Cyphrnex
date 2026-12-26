@@ -47,6 +47,8 @@ test('account security works against the real stack', { timeout: 90_000 }, async
     await screenshot('generator');
     await button('Use').click();
     await button('Save').click();
+    // The editor has a button of the same name, until the record is saved.
+    await button('Edit').waitFor();
     await button('Show Password').click();
     await page.getByText(generated, { exact: true }).waitFor();
     await button('Show earlier versions').click();
