@@ -545,3 +545,42 @@ async fn moving_a_record_leaves_its_history_behind(pool: PgPool) {
     let refused = bob.vault.prepare_move(own, collection).err();
     assert_eq!(refused, Some(ClientError::NotAllowed));
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn only_owners_erase_collections_with_records(pool: PgPool) {
+    let app = server(pool.clone()).await;
+    let mut owner = Person::first(&app).await;
+    let organization = owner.create_organization("Example").await;
+    let bob = owner
+        .add(organization, "bob@example.com", Role::Member)
+        .await;
+    let collection = owner.create_collection(organization, None, false).await;
+    owner.write(collection, "Router").await;
+    owner.grant(collection, &[(&bob, true, true)]).await;
+
+    let path = format!("/api/organizations/{organization}/collections/{collection}");
+    let everything = format!("{path}?withRecords=true");
+    let nothing = json!(null);
+    for person in [&owner, &bob] {
+        person
+            .call(Method::DELETE, &path, &nothing)
+            .await
+            .fails(StatusCode::CONFLICT, "notEmpty");
+    }
+    bob.call(Method::DELETE, &everything, &nothing)
+        .await
+        .fails(StatusCode::FORBIDDEN, "forbidden");
+    sqlx::query("UPDATE sessions SET confirmed_at = now() - interval '1 hour'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    owner
+        .call(Method::DELETE, &everything, &nothing)
+        .await
+        .fails(StatusCode::FORBIDDEN, "confirmationRequired");
+    let reply = owner.browser.confirm(crate::ADMIN, PASSWORD).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    done(&owner.call(Method::DELETE, &everything, &nothing).await);
+    owner.sync().await;
+    assert_eq!(owner.vault.summaries().len(), 0);
+}

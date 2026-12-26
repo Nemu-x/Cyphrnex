@@ -267,7 +267,7 @@ pub(crate) async fn rename(
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct DeleteOptions {
     /// Also erases records, which only owners may do.
     #[serde(default)]
