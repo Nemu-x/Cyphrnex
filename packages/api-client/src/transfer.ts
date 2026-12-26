@@ -14,6 +14,9 @@ import type {
 const MAX_BATCH = 100;
 const MAX_BATCH_LENGTH = 700_000;
 
+/** Reading starts only below this. The client core checks the exact limit of 32 MiB. */
+const MAX_FILE_BYTES = 33 * 1024 * 1024;
+
 interface Prepared {
   collection: string;
   record: string;
@@ -32,6 +35,8 @@ export function createTransfer(vault: Vault, send: Send, reload: () => Promise<v
   function wrap(source: Import): ImportFile {
     open.add(source);
     const view = JSON.parse(source.view()) as ImportView;
+    let running = 0;
+    let isClosed = false;
     const compare = (targets: ImportChoice['targets']) =>
       JSON.parse(vault.compareImport(source, JSON.stringify(targets))) as ImportState[];
 
@@ -40,9 +45,12 @@ export function createTransfer(vault: Vault, send: Send, reload: () => Promise<v
       onProgress: (done: number, total: number) => void,
     ): Promise<ImportResult> {
       const states = compare(targets);
+      const expected: number[] = [];
       const wanted = view.entries.flatMap(({ folder }, index) => {
         const state = states[index];
         const target = targets[folder];
+        // Somebody may have deleted it since the vault was loaded.
+        if (state === 'present') expected.push(index);
         const isWanted = state === 'new' || (state === 'similar' && similar);
         return target && isWanted ? [{ index, target }] : [];
       });
@@ -60,11 +68,16 @@ export function createTransfer(vault: Vault, send: Send, reload: () => Promise<v
         batch = null;
         // Also those of a failed request: the server may have stored them.
         prepared.push(...records);
-        await send(
-          'POST',
-          `/api/collections/${target}/records`,
-          `{"records":[${bodies.join(',')}]}`,
-        );
+        try {
+          await send(
+            'POST',
+            `/api/collections/${target}/records`,
+            `{"records":[${bodies.join(',')}]}`,
+          );
+        } catch (cause) {
+          if (!locked) for (const record of records) vault.forget(record);
+          throw cause;
+        }
         checkLock();
         for (const record of records) vault.commit(record, Date.now());
         done += records.length;
@@ -75,9 +88,15 @@ export function createTransfer(vault: Vault, send: Send, reload: () => Promise<v
       try {
         for (const { index, target } of wanted) {
           checkLock();
-          const { record, body } = JSON.parse(
-            vault.prepareImport(source, index, target),
-          ) as Prepared;
+          let next: Prepared;
+          try {
+            next = JSON.parse(vault.prepareImport(source, index, target)) as Prepared;
+          } catch (cause) {
+            // One record that cannot be stored must not keep the others out.
+            error ??= errorCode(cause);
+            continue;
+          }
+          const { record, body } = next;
           const text = JSON.stringify({ record, body });
           if (
             batch &&
@@ -112,24 +131,41 @@ export function createTransfer(vault: Vault, send: Send, reload: () => Promise<v
       const after = compare(targets);
       return {
         records: prepared.filter((record) => stored.has(record)),
-        missing: wanted.filter(({ index }) => after[index] !== 'present').length,
+        missing: [...expected, ...wanted.map(({ index }) => index)].filter(
+          (index) => after[index] !== 'present',
+        ).length,
         verified,
         error,
       };
     }
 
+    /** An import that is running still needs the content. */
+    function release() {
+      if (running === 0 && open.delete(source)) source.free();
+    }
+
     return {
       view,
       compare,
-      run,
+      async run(choice, onProgress) {
+        running++;
+        try {
+          return await run(choice, onProgress);
+        } finally {
+          running--;
+          if (isClosed) release();
+        }
+      },
       close() {
-        if (open.delete(source)) source.free();
+        isClosed = true;
+        release();
       },
     };
   }
 
   return {
     async openImport(file: Blob, passphrase?: string): Promise<ImportFile> {
+      if (file.size > MAX_FILE_BYTES) throw new CodedError('fileTooLarge');
       const content = new Uint8Array(await file.arrayBuffer());
       await nextFrame();
       checkLock();
@@ -140,7 +176,10 @@ export function createTransfer(vault: Vault, send: Send, reload: () => Promise<v
       }
     },
 
-    openCodes: (texts: string[]): ImportFile => wrap(Import.fromCodes(JSON.stringify(texts))),
+    openCodes(texts: string[]): ImportFile {
+      checkLock();
+      return wrap(Import.fromCodes(JSON.stringify(texts)));
+    },
 
     async removeSeveral(records: string[]) {
       const requests = JSON.parse(vault.trashRequests(JSON.stringify(records))) as Request[];

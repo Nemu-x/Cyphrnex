@@ -1,7 +1,21 @@
 //! What all formats have in common: a dry run with everything that needs attention.
 
-use cyphrnex_vault::{Field, FieldKind, Item, ItemKind, OtpError, SecretString, TotpConfig};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
+
+use cyphrnex_vault::{
+    EnrolmentKey, Field, FieldKind, Item, ItemKind, OtpError, SecretString, TotpConfig,
+};
 use serde::Serialize;
+
+/// Far more than a company has. Together with the other limits, it keeps small hostile files
+/// from filling the memory, because folders and titles are repeated for each record.
+pub const MAX_RECORDS: usize = 20_000;
+const MAX_ISSUES: usize = 20_000;
+const MAX_OTPS: usize = 20_000;
+const MAX_FOLDER_DEPTH: usize = 100;
+const MAX_FOLDER_BYTES: usize = 1000;
+/// Enough to recognize a record. Only the description of an issue is shortened.
+const MAX_TITLE_IN_ISSUE: usize = 100;
 
 /// The program an export comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -71,6 +85,8 @@ pub enum IssueKind {
     UnmappedField(String),
     /// Files need the separate attachment transfer.
     AttachmentsNotIncluded(usize),
+    /// A cell contains what looks like further rows, probably after a stray quote.
+    LooksLikeRows(String),
     /// Earlier versions or passwords stay behind.
     HistoryNotIncluded(usize),
     /// An export of several QR codes is not complete.
@@ -99,6 +115,7 @@ impl IssueKind {
             | Self::AttachmentsNotIncluded(_)
             | Self::HistoryNotIncluded(_)
             | Self::MissingCodes(_)
+            | Self::LooksLikeRows(_)
             | Self::SeveralFolders
             | Self::WeakOtpSecret
             | Self::DuplicateOtp { .. } => Severity::Warning,
@@ -129,6 +146,24 @@ pub struct Plan {
     pub blocked: usize,
     /// Everything that needs review.
     pub issues: Vec<Issue>,
+    otps: usize,
+}
+
+/// Refuses names of folders that nobody chose by hand.
+pub(crate) fn check_folder(folder: &[String]) -> Result<(), ParseError> {
+    let bytes: usize = folder.iter().map(String::len).sum();
+    if folder.len() > MAX_FOLDER_DEPTH || bytes > MAX_FOLDER_BYTES {
+        return Err(ParseError::TooLarge);
+    }
+    Ok(())
+}
+
+fn location(folder: &[String], title: &str) -> Vec<String> {
+    let mut short: String = title.chars().take(MAX_TITLE_IN_ISSUE).collect();
+    if short.len() < title.len() {
+        short.push('…');
+    }
+    [folder, &[short]].concat()
 }
 
 impl Plan {
@@ -138,6 +173,7 @@ impl Plan {
             items: Vec::new(),
             blocked: 0,
             issues: Vec::new(),
+            otps: 0,
         }
     }
 
@@ -145,41 +181,76 @@ impl Plan {
     pub(crate) fn add(
         &mut self,
         folder: &[String],
-        title: String,
+        title: &str,
         item: Option<Item>,
         issues: Vec<IssueKind>,
-    ) {
+    ) -> Result<(), ParseError> {
+        check_folder(folder)?;
         let is_blocked = issues
             .iter()
             .any(|kind| kind.severity() == Severity::Blocking);
         match item {
-            Some(item) if !is_blocked => self.items.push(PlannedItem {
-                folder: folder.to_vec(),
-                item,
-            }),
+            Some(mut item) if !is_blocked => {
+                // Some programs keep the same one twice, in different notations.
+                let mut seen = HashSet::new();
+                let is_new: Vec<bool> = item
+                    .otps
+                    .iter()
+                    .map(|otp| seen.insert(otp.enrolment_key()))
+                    .collect();
+                let mut is_new = is_new.into_iter();
+                item.otps.retain(|_| is_new.next().unwrap_or(true));
+                self.otps += item.otps.len();
+                self.items.push(PlannedItem {
+                    folder: folder.to_vec(),
+                    item,
+                });
+            }
             _ => self.blocked += 1,
         }
-        let location = [folder, &[title]].concat();
+        if self.items.len() + self.blocked > MAX_RECORDS
+            || self.issues.len() + issues.len() > MAX_ISSUES
+            || self.otps > MAX_OTPS
+        {
+            return Err(ParseError::TooLarge);
+        }
+        if issues.is_empty() {
+            return Ok(());
+        }
+        let location = location(folder, title);
         self.issues.extend(issues.into_iter().map(|kind| Issue {
             location: location.clone(),
             kind,
         }));
+        Ok(())
+    }
+
+    /// Reports something that belongs to no single record.
+    pub(crate) fn report(&mut self, folder: &[String], kind: IssueKind) -> Result<(), ParseError> {
+        if self.issues.len() >= MAX_ISSUES {
+            return Err(ParseError::TooLarge);
+        }
+        self.issues.push(Issue {
+            location: folder.to_vec(),
+            kind,
+        });
+        Ok(())
     }
 
     pub(crate) fn report_duplicate_otps(&mut self) {
-        let mut seen: Vec<(&TotpConfig, Vec<String>)> = Vec::new();
+        let mut seen: HashMap<EnrolmentKey<'_>, &PlannedItem> = HashMap::new();
         for planned in &self.items {
-            let title = std::slice::from_ref(&planned.item.title);
-            let location = [planned.folder.as_slice(), title].concat();
             for otp in &planned.item.otps {
-                match seen.iter().find(|(known, _)| known.is_same_enrolment(otp)) {
-                    Some((_, first)) => self.issues.push(Issue {
-                        location: location.clone(),
+                match seen.entry(otp.enrolment_key()) {
+                    Entry::Occupied(first) => self.issues.push(Issue {
+                        location: location(&planned.folder, &planned.item.title),
                         kind: IssueKind::DuplicateOtp {
-                            first: first.clone(),
+                            first: location(&first.get().folder, &first.get().item.title),
                         },
                     }),
-                    None => seen.push((otp, location.clone())),
+                    Entry::Vacant(place) => {
+                        place.insert(planned);
+                    }
                 }
             }
         }
@@ -212,7 +283,6 @@ pub(crate) const fn empty_item(kind: ItemKind, title: String) -> Item {
 pub(crate) fn read_otp(text: &str, title: &str, account: &str) -> Result<TotpConfig, OtpError> {
     let text = text.trim();
     if text.contains("://") {
-        // Codes of Steam have letters. They would silently come out wrong.
         return TotpConfig::from_uri(text);
     }
     let mut otp = TotpConfig::with_defaults(text)?;

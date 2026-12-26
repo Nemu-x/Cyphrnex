@@ -1,6 +1,8 @@
 //! Tables, as browsers and most password managers can export them. The columns are
 //! recognized by their names. Unknown ones become fields, so nothing is lost.
 
+use std::io::Read;
+
 use ::csv::{ReaderBuilder, StringRecord};
 use cyphrnex_vault::{FieldKind, ItemKind, SecretString};
 
@@ -54,6 +56,9 @@ fn recognize(name: &str) -> Column {
     }
 }
 
+/// Follows the last row. If it does not arrive as a row of its own, a quote is still open.
+const END: &str = "\0end";
+
 /// The character that separates the most names in the first line.
 fn separator(text: &str) -> u8 {
     let header = text.lines().next().unwrap_or_default();
@@ -74,7 +79,12 @@ fn path(name: &str) -> Vec<String> {
     parts.map(|(_, part)| part.to_owned()).collect()
 }
 
-fn add(plan: &mut Plan, columns: &[(Column, String)], row: &StringRecord) {
+fn add(
+    plan: &mut Plan,
+    columns: &[(Column, String)],
+    row: &StringRecord,
+    separator: u8,
+) -> Result<(), ParseError> {
     let mut issues = Vec::new();
     let all = |wanted: Column| {
         let cells = columns.iter().zip(row);
@@ -89,8 +99,25 @@ fn add(plan: &mut Plan, columns: &[(Column, String)], row: &StringRecord) {
     let folder = first(Column::Folder).map(path).unwrap_or_default();
     if row.len() != columns.len() {
         issues.push(IssueKind::MalformedField("columns".to_owned()));
-        plan.add(&folder, title, None, issues);
-        return;
+        // Its cells are not where they belong: a title could be a password.
+        let line = row.position().map_or(0, ::csv::Position::line);
+        return plan.add(&[], &format!("#{line}"), None, issues);
+    }
+    for ((column, name), text) in columns.iter().zip(row) {
+        let lines = || text.trim().lines();
+        if matches!(column, Column::Notes | Column::Other) {
+            // A stray quote joins rows until the next quote.
+            let separators = |line: &str| line.bytes().filter(|byte| *byte == separator).count();
+            if columns.len() > 2
+                && lines()
+                    .skip(1)
+                    .any(|line| separators(line) + 1 >= columns.len())
+            {
+                issues.push(IssueKind::LooksLikeRows(name.clone()));
+            }
+        } else if *column != Column::Ignored && lines().count() > 1 {
+            issues.push(IssueKind::MalformedField(name.clone()));
+        }
     }
 
     let has_login = username.is_some() || first(Column::Password).is_some();
@@ -135,23 +162,31 @@ fn add(plan: &mut Plan, columns: &[(Column, String)], row: &StringRecord) {
         .filter_map(|tag| filled(tag).map(|tag| tag.trim().to_owned()))
         .collect();
     item.favorite = first(Column::Favorite).is_some_and(|mark| mark != "0" && mark != "false");
-    plan.add(&folder, title, Some(item), issues);
+    plan.add(&folder, &title, Some(item), issues)
 }
 
 pub(crate) fn read(text: &str) -> Result<Plan, ParseError> {
+    let separator = separator(text);
+    let end = format!("\n{END}\n");
     let mut reader = ReaderBuilder::new()
-        .delimiter(separator(text))
+        .delimiter(separator)
         .has_headers(false)
         // Rows of another length are reported instead of ending the import.
         .flexible(true)
-        .from_reader(text.as_bytes());
+        .from_reader(text.as_bytes().chain(end.as_bytes()));
     let mut rows = reader.records();
     let header = rows.next().ok_or(ParseError::UnknownFormat)?;
     let header = header.map_err(|_| ParseError::Malformed)?;
-    let columns: Vec<_> = header
-        .iter()
-        .map(|name| (recognize(name), name.trim().to_owned()))
-        .collect();
+    let mut columns: Vec<(Column, String)> = Vec::new();
+    for name in &header {
+        let mut column = recognize(name);
+        // Only one of these can be used, so another one becomes a field.
+        let is_single = matches!(column, Column::Title | Column::Folder | Column::Favorite);
+        if is_single && columns.iter().any(|(known, _)| *known == column) {
+            column = Column::Other;
+        }
+        columns.push((column, name.trim().to_owned()));
+    }
     let is_useful = |(column, _): &(Column, String)| {
         matches!(column, Column::Password | Column::Otp | Column::Notes)
     };
@@ -161,11 +196,25 @@ pub(crate) fn read(text: &str) -> Result<Plan, ParseError> {
         return Err(ParseError::UnknownFormat);
     }
     let mut plan = Plan::new(Source::Csv);
+    let mut ignored = vec![false; columns.len()];
+    let mut is_complete = false;
     for row in rows {
         let row = row.map_err(|_| ParseError::Malformed)?;
-        if row.iter().any(|text| filled(text).is_some()) {
-            add(&mut plan, &columns, &row);
+        is_complete = row.len() == 1 && row.get(0) == Some(END);
+        if is_complete || row.iter().all(|text| filled(text).is_none()) {
+            continue;
         }
+        for ((is_ignored, (column, _)), text) in ignored.iter_mut().zip(&columns).zip(&row) {
+            *is_ignored |= *column == Column::Ignored && filled(text).is_some();
+        }
+        add(&mut plan, &columns, &row, separator)?;
+    }
+    if !is_complete {
+        return Err(ParseError::Malformed);
+    }
+    // Once for the whole file instead of for every row.
+    for ((_, name), _) in columns.iter().zip(ignored).filter(|(_, is_used)| *is_used) {
+        plan.report(&[], IssueKind::UnmappedField(name.clone()))?;
     }
     Ok(plan)
 }

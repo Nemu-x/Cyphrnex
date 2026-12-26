@@ -58,12 +58,11 @@ pub(crate) fn read(root: &Map<String, Value>) -> Result<Plan, ParseError> {
         let document = serde_json::to_vec(record).map(Zeroizing::new);
         let document = document.map_err(|_| ParseError::Malformed)?;
         match Item::from_document(&document) {
-            Ok(item) => plan.add(&folder, item.title.clone(), Some(item), Vec::new()),
+            Ok(item) => plan.add(&folder, "", Some(item), Vec::new())?,
             Err(_) => {
                 let title = record.get("title").and_then(Value::as_str);
-                let title = title.unwrap_or("Unnamed entry").to_owned();
                 let issue = IssueKind::MalformedField("record".to_owned());
-                plan.add(&folder, title, None, vec![issue]);
+                plan.add(&folder, title.unwrap_or("Unnamed entry"), None, vec![issue])?;
             }
         }
     }

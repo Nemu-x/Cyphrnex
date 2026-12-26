@@ -17,6 +17,8 @@ Open **Import and export** in the web vault. Everything is read and encrypted on
 
 Dates of creation and change are not carried over. Whatever else is left out appears in the preview.
 
+A file may have up to 32 MiB, 20,000 records, and folders of 100 levels. Split larger exports in the other program.
+
 ## Steps
 
 1. Create the file on a trusted device.

@@ -519,6 +519,11 @@ impl Vault {
     pub fn trash_requests(&self, records: &[Uuid]) -> Result<Vec<Request>, ClientError> {
         let mut by_collection: BTreeMap<Uuid, Vec<TrashRecord>> = BTreeMap::new();
         for record in records {
+            let entry = self.entries.get(record).ok_or(ClientError::UnknownRecord)?;
+            // Repeating a request that failed halfway only needs the rest.
+            if entry.deleted_at.is_some() {
+                continue;
+            }
             let (collection, revision) = self.location(*record)?;
             let old = TrashRecord {
                 record: *record,
@@ -570,6 +575,11 @@ impl Vault {
     }
 
     /// Encrypts an item as the next revision of a record.
+    /// Erases a prepared record that will not be sent, or was refused.
+    pub fn forget(&mut self, record: Uuid) {
+        self.pending.remove(&record);
+    }
+
     pub(crate) fn seal(
         &mut self,
         record: Uuid,

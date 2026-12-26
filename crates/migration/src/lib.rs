@@ -15,9 +15,10 @@ use serde_json::Value;
 
 pub use codes::{plan_codes, read_codes};
 pub use cyphrnex::write_export;
-pub use plan::{Issue, IssueKind, ParseError, Plan, PlannedItem, Severity, Source};
+pub use plan::{Issue, IssueKind, MAX_RECORDS, ParseError, Plan, PlannedItem, Severity, Source};
 
-const MAX_EXPORT_BYTES: usize = 64 * 1024 * 1024;
+/// Reading takes a multiple of this in memory.
+pub const MAX_EXPORT_BYTES: usize = 32 * 1024 * 1024;
 /// What a database of KeePass starts with. It has to be exported first.
 const KEEPASS_DATABASE: [u8; 4] = [0x03, 0xd9, 0xa2, 0x9a];
 

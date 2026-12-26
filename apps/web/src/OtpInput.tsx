@@ -19,19 +19,21 @@ export function OtpInput({ value, onChange }: Props) {
   const [scanning, setScanning] = useState(false);
   /** The links of a picture with several authenticators. */
   const [links, setLinks] = useState<string[]>([]);
+  const [unusable, setUnusable] = useState(0);
 
   async function use(read: () => Promise<string[]>) {
     setStatus('reading');
     setLinks([]);
     try {
       const found = await splitOtpCodes(await read());
-      if (found.length > 1) {
-        // One record rarely belongs to all of them.
-        setLinks(found);
+      if (found.links.length + found.unusable > 1) {
+        // One record rarely belongs to all of them. The wanted one may be unusable.
+        setLinks(found.links);
+        setUnusable(found.unusable);
         setStatus(null);
         return;
       }
-      onChange(found[0] ?? '');
+      onChange(found.links[0] ?? '');
       setStatus('done');
     } catch (cause) {
       setStatus(errorCode(cause));
@@ -143,6 +145,7 @@ export function OtpInput({ value, onChange }: Props) {
             ))}
           </select>
           <p className="hint">{t('editor.severalOtpsHint')}</p>
+          {unusable > 0 && <p className="error">{t('editor.unusableOtps', { count: unusable })}</p>}
         </div>
       )}
     </>

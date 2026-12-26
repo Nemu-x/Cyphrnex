@@ -379,6 +379,174 @@ fn the_own_format_loses_nothing() {
     );
 }
 
+const OTP: &str = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+
+/// Names and titles are repeated for every record, so a small file can become huge.
+#[test]
+fn small_files_cannot_fill_the_memory() {
+    let long = "x".repeat(200_000);
+    let records = vec![r#"{"type":2,"folderId":"f"}"#; 8000].join(",");
+    let folders = format!(
+        r#"{{"encrypted":false,"folders":[{{"id":"f","name":"{long}"}}],"items":[{records}]}}"#
+    );
+    assert_eq!(
+        plan_import(folders.as_bytes()).unwrap_err(),
+        ParseError::TooLarge
+    );
+    let deep = "a/".repeat(500);
+    let folders =
+        format!(r#"{{"encrypted":false,"folders":[{{"id":"f","name":"{deep}"}}],"items":[]}}"#);
+    assert_eq!(
+        plan_import(folders.as_bytes()).unwrap_err(),
+        ParseError::TooLarge
+    );
+
+    let fields = vec!["{}"; 5000].join(",");
+    let titles = format!(
+        r#"{{"encrypted":false,"items":[{{"type":2,"name":"{long}","fields":[{fields}]}}]}}"#
+    );
+    let plan = plan_import(titles.as_bytes()).unwrap();
+    let described: usize = plan
+        .issues
+        .iter()
+        .flat_map(|i| &i.location)
+        .map(String::len)
+        .sum();
+    assert!(described < 1_000_000, "{described}");
+
+    let rows = "a,x\n".repeat(20_001);
+    let table = format!("title,password\n{rows}");
+    assert_eq!(
+        plan_import(table.as_bytes()).unwrap_err(),
+        ParseError::TooLarge
+    );
+}
+
+#[test]
+fn many_authenticators_do_not_take_minutes() {
+    let mut table = String::from("title,otp\n");
+    for number in 0..20_000u32 {
+        let secret = data_encoding::BASE32_NOPAD.encode(&number.to_be_bytes());
+        table += &format!("a,{secret}\n");
+    }
+    let start = std::time::Instant::now();
+    assert_eq!(plan_import(table.as_bytes()).unwrap().items.len(), 20_000);
+    // Comparing each with each took much longer, also in optimized builds.
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_stray_quote_never_swallows_rows_silently() {
+    let open = b"name,url,username,password,note\nA,,a,pw-a,\"\nB,,b,pw-b,\nC,,c,pw-c,\n";
+    assert_eq!(plan_import(open).unwrap_err(), ParseError::Malformed);
+    let open = b"url,username,password\nhttps://a.example,a,\"pw-a\nhttps://b.example,b,pw-b\n";
+    assert_eq!(plan_import(open).unwrap_err(), ParseError::Malformed);
+    // Another quote further down ends it.
+    let joined =
+        b"name,username,password,note\nA,a,pw-a,\"\nB,b,pw-b,\nC,c,pw-c,\"x\"\nD,d,pw-d,\n";
+    let plan = plan_import(joined).unwrap();
+    assert_eq!(
+        issues(&plan, "A"),
+        [&IssueKind::LooksLikeRows("note".to_owned())]
+    );
+    let joined = b"name,username,password,note\nA,a,\"pw-a,\nB,b,pw-b\",\n";
+    let plan = plan_import(joined).unwrap();
+    assert_eq!(plan.blocked, 1);
+    // Notes with several lines are usual.
+    let usual = b"name,username,password,note\nA,a,pw-a,\"one, two\nthree\"\n";
+    assert!(plan_import(usual).unwrap().issues.is_empty());
+}
+
+#[test]
+fn issues_never_contain_passwords_of_shifted_rows() {
+    let plan = plan_import(b"username,password,name\nalice,synthetic,TOPSECRET,Mail\n").unwrap();
+    assert_eq!(plan.blocked, 1);
+    assert_eq!(plan.issues[0].location, ["#2"]);
+}
+
+#[test]
+fn further_columns_of_a_table_are_kept_or_reported() {
+    let table = b"name,title,folder,group,password,type\nA,Second,F,G,x,server\nB,,,,y,server\n";
+    let plan = plan_import(table).unwrap();
+    let kept = fields(find(&plan, "A"));
+    assert!(kept.contains(&("title", "Second", true)), "{kept:?}");
+    assert!(kept.contains(&("group", "G", true)), "{kept:?}");
+    assert_eq!(plan.issues.len(), 1);
+    assert_eq!(
+        plan.issues[0].kind,
+        IssueKind::UnmappedField("type".to_owned())
+    );
+}
+
+#[test]
+fn codes_of_steam_are_refused() {
+    let table =
+        format!("title,password,otp\nSteam,x,otpauth://totp/a?secret={OTP}&encoder=steam\n");
+    assert_eq!(plan_import(table.as_bytes()).unwrap().blocked, 1);
+}
+
+#[test]
+fn bitwarden_reports_everything_it_leaves_out() {
+    let file = br#"{"encrypted":false,"folders":[],"items":[
+        {"type":3,"name":"numbers","card":{"number":"4111","expMonth":4,"expYear":2030}},
+        {"type":4,"name":"parts","identity":{"firstName":5,"city":["x"]}},
+        {"type":2,"name":"folder","folderId":"gone"},
+        {"type":2,"name":"other part","login":{"username":"u","password":"p"}},
+        {"type":1,"name":"history","login":{},"passwordHistory":{"password":"x"}},
+        {"type":1,"name":"usual","login":{},"secureNote":{"type":0},"card":{"code":null}},
+        {"type":1,"name":"trash","login":{},"deletedDate":1700000000}]}"#;
+    let plan = plan_import(file).unwrap();
+    for title in [
+        "numbers",
+        "parts",
+        "folder",
+        "other part",
+        "history",
+        "trash",
+    ] {
+        assert!(!issues(&plan, title).is_empty(), "{title}");
+    }
+    assert_eq!(issues(&plan, "trash"), [&IssueKind::Deleted]);
+    assert!(issues(&plan, "usual").is_empty());
+}
+
+#[test]
+fn keepass_reports_references_and_everything_it_leaves_out() {
+    let string =
+        |key: &str, value: &str| format!("<String><Key>{key}</Key><Value>{value}</Value></String>");
+    let reference = string("Title", "A") + &string("Password", "{REF:P@I:46C9B1FFBD4ABC4B}");
+    let plan = plan_import(keepass(&format!("<Entry>{reference}</Entry>")).as_bytes()).unwrap();
+    let expected = IssueKind::MalformedField("Password".to_owned());
+    assert_eq!(issues(&plan, "A"), [&expected]);
+    assert!(plan.items.is_empty());
+
+    let rest = "<OverrideURL>cmd://ssh</OverrideURL>
+        <CustomData><Item><Key>k</Key><Value>v</Value></Item></CustomData>
+        <AutoType><Association><Window>w</Window></Association></AutoType>";
+    let usual = "<OverrideURL/><AutoType><Enabled>True</Enabled><DefaultSequence/></AutoType>
+        <CustomData><Item><Key>_LAST_MODIFIED</Key><Value>v</Value></Item></CustomData>";
+    let entries = format!(
+        "<Notes>synthetic</Notes><Entry>{rest}{}</Entry><Entry>{usual}{}</Entry>",
+        string("Title", "A"),
+        string("Title", "B")
+    );
+    let plan = plan_import(keepass(&entries).as_bytes()).unwrap();
+    assert_eq!(issues(&plan, "A").len(), 3);
+    assert!(issues(&plan, "B").is_empty());
+    // The notes of the group, and the record in the trash.
+    assert_eq!(plan.issues.len(), 5);
+}
+
+#[test]
+fn the_same_authenticator_in_two_notations_is_kept_once() {
+    let entry = format!(
+        "<Entry><String><Key>otp</Key><Value>otpauth://totp/a?secret={OTP}</Value></String>
+        <String><Key>TimeOtp-Secret-Base32</Key><Value>{OTP}</Value></String></Entry>"
+    );
+    let plan = plan_import(keepass(&entry).as_bytes()).unwrap();
+    assert_eq!(plan.items[0].item.otps.len(), 1);
+}
+
 proptest! {
     #[test]
     fn no_format_panics(

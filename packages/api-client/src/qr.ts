@@ -39,14 +39,23 @@ export async function readOtpImage(image: Blob): Promise<string[]> {
   }
 }
 
-/** Splits exports of several authenticators. Returns one `otpauth://` link for each. */
-export async function splitOtpCodes(texts: string[]): Promise<string[]> {
+export interface OtpCodes {
+  /** One `otpauth://` link for each authenticator. */
+  links: string[];
+  /** Number of entries that no code can be computed for, for example those with a counter. */
+  unusable: number;
+}
+
+/** Splits exports of several authenticators. */
+export async function splitOtpCodes(texts: string[]): Promise<OtpCodes> {
   // Unchanged, so that saving it explains what is wrong with it.
-  if (texts.length === 1 && /^otpauth:/i.test(texts[0] ?? '')) return texts;
+  if (texts.length === 1 && /^otpauth:/i.test(texts[0] ?? '')) {
+    return { links: texts, unusable: 0 };
+  }
   await loadClientCore();
-  const links = JSON.parse(otpLinks(JSON.stringify(texts))) as string[];
-  if (links.length === 0) throw new CodedError('noOtpInQrCode');
-  return links;
+  const codes = JSON.parse(otpLinks(JSON.stringify(texts))) as OtpCodes;
+  if (codes.links.length === 0) throw new CodedError('noOtpInQrCode');
+  return codes;
 }
 
 /**

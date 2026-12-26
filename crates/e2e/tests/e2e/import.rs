@@ -284,7 +284,7 @@ async fn records_with_a_shared_authenticator_stay_editable(pool: PgPool) {
     let personal = vault.collections()[0].id;
     let totp = "otpauth://totp/A?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
     let link = |name: &str| totp.replace("/A", &format!("/{name}"));
-    let file = Import::from_codes(&[link("first"), link("second")]);
+    let file = Import::from_codes(&[link("first"), link("second")]).unwrap();
     assert_eq!(file.view().issues.len(), 1);
     let records = import(&alice, &mut vault, &file, personal).await;
     let edit = json!({
@@ -295,4 +295,79 @@ async fn records_with_a_shared_authenticator_stay_editable(pool: PgPool) {
     // A new record must not repeat it.
     let new = draft(&json!({}));
     assert_eq!(vault.prepare(new).unwrap_err(), ClientError::DuplicateOtp);
+}
+
+fn notes(count: usize) -> Import {
+    let items: Vec<_> = (0..count)
+        .map(|number| json!({"type": 2, "name": format!("Note {number}")}))
+        .collect();
+    let file = json!({"encrypted": false, "items": items}).to_string();
+    Import::open(file.as_bytes(), None).unwrap()
+}
+
+#[test]
+fn the_preview_never_shows_concealed_values() {
+    let fields = json!([{"name": "username", "value": "TOPSECRET", "type": 1}]);
+    let file = json!({"encrypted": false, "items": [{"type": 2, "name": "A", "fields": fields}]});
+    let file = Import::open(file.to_string().as_bytes(), None).unwrap();
+    let view = serde_json::to_string(&file.view()).unwrap();
+    assert!(!view.contains("TOPSECRET"));
+}
+
+#[test]
+fn a_record_that_is_too_large_is_announced() {
+    let file = json!({"encrypted": false, "items": [
+        {"type": 2, "name": "Small"},
+        {"type": 2, "name": "Large", "notes": "x".repeat(300_000)}]});
+    let view = Import::open(file.to_string().as_bytes(), None)
+        .unwrap()
+        .view();
+    assert_eq!((view.entries.len(), view.blocked), (1, 1));
+    let issue = &view.issues[0];
+    assert_eq!((issue.kind, issue.blocking), ("tooLarge", true));
+    assert_eq!(issue.location, ["Large"]);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn undo_can_continue_after_a_failure(pool: PgPool) {
+    let app = server(pool.clone()).await;
+    let mut alice = Browser::new(&app);
+    alice.register(EMAIL, PASSWORD).await;
+    let mut vault = alice.sign_in(EMAIL, PASSWORD).await.unwrap();
+    let personal = vault.collections()[0].id;
+    let records = import(&alice, &mut vault, &notes(150), personal).await;
+    // The first of two requests arrives, the second one does not.
+    let first = &vault.trash_requests(&records).unwrap()[0];
+    done(&alice.call(Method::POST, &first.path, &first.body).await);
+    alice.load(&mut vault).await;
+    let rest = vault.trash_requests(&records).unwrap();
+    assert_eq!(rest.len(), 1);
+    done(&alice.call(Method::POST, &rest[0].path, &rest[0].body).await);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn crossed_requests_do_not_block_each_other(pool: PgPool) {
+    let app = server(pool.clone()).await;
+    let mut alice = Browser::new(&app);
+    alice.register(EMAIL, PASSWORD).await;
+    let mut vault = alice.sign_in(EMAIL, PASSWORD).await.unwrap();
+    let personal = vault.collections()[0].id;
+    let file = notes(100);
+    let mut saves: Vec<_> = (0..100)
+        .map(|index| vault.prepare_import(&file, index, personal).unwrap())
+        .collect();
+    let forward = body(&saves);
+    saves.reverse();
+    let backward = body(&saves);
+    for _ in 0..10 {
+        sqlx::query("DELETE FROM records")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let path = path(personal);
+        let (one, other) = tokio::join!(alice.post(&path, &forward), alice.post(&path, &backward));
+        let mut statuses = [one.status, other.status];
+        statuses.sort_unstable();
+        assert_eq!(statuses, [StatusCode::NO_CONTENT, StatusCode::CONFLICT]);
+    }
 }
