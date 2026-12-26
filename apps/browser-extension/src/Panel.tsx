@@ -2,6 +2,7 @@ import type { OpenVault, RecordSummary } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { Icon, IconButton } from '@cyphrnex/ui';
 import {
+  activeRecords,
   filterRecords,
   RecordFields,
   SearchField,
@@ -13,6 +14,8 @@ import { useRef, useState } from 'react';
 import type { Login } from './fill.ts';
 import { belongsTo } from './origin.ts';
 import { fill, usePage, type Page } from './page.ts';
+
+const LOCK_MINUTES = 10;
 
 /** Reads the secrets of one record, only at the moment they are needed. */
 function loginOf(vault: OpenVault, record: RecordSummary): Login {
@@ -37,12 +40,12 @@ interface Props {
 export function Panel({ vault, onLock }: Props) {
   const { t } = useTranslation();
   const page = usePage();
-  const [records] = useState(() => vault.records());
+  const [records] = useState(() => activeRecords(vault.records()));
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<RecordSummary | null>(null);
   const [result, setResult] = useState<'filled' | 'fillNothing' | 'fillFailed' | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  useAutoLock(onLock);
+  useAutoLock(onLock, Math.min(LOCK_MINUTES, vault.policies.maxLockMinutes));
 
   const visible = filterRecords(records, { by: 'all' }, query);
   const matches = page ? records.filter((record) => belongsTo(record, page.origin)) : [];

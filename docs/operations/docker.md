@@ -20,7 +20,7 @@ Two containers: `cyphrnex` (API server, web vault and Nginx) and `postgres`. You
    docker compose up --detach --wait --build
    ```
 
-3. Open <http://localhost:8088>, and create the administrator with the setup code. Then invite everyone else under **Admin**. Everybody needs an own invitation, there is no open registration.
+3. Open <http://localhost:8088>, and create the administrator with the setup code. Administrators need a second factor, so the first sign-in asks for an authenticator app or a passkey. Then invite everyone else under **Admin**. Everybody needs an own invitation, there is no open registration.
 
 The vault is reachable from this computer only. Use Chrome, Edge or Firefox: Safari rejects secure cookies without HTTPS, even on localhost.
 
@@ -49,6 +49,7 @@ Behind your own reverse proxy, keep `CYPHRNEX_TLS=off` and use `compose.yaml` on
 | `CYPHRNEX_ORIGIN` | Exact address in the browser. Changes from other addresses are rejected | `http://localhost:8088` |
 | `CYPHRNEX_PORT` | Local port. Change `CYPHRNEX_ORIGIN` as well | `8088` |
 | `CYPHRNEX_LOG` | Log filter, for example `debug` | `info` |
+| `CYPHRNEX_BACKUP_…` | See [backups](backup.md) | backups are off |
 
 ## When no administrator can sign in
 
@@ -60,30 +61,19 @@ docker compose exec cyphrnex cyphrnex-server grant-admin you@example.com
 
 It changes rights only. A forgotten master password still needs the recovery code.
 
-## Back up
+## When someone lost their second factor
 
-A backup needs **both** files. Without `server.secret`, no master password and no recovery code works any more. Whoever has both can try to guess master passwords, so encrypt the backup and protect it.
-
-```sh
-mkdir backup
-docker compose exec postgres pg_dump --username=cyphrnex --format=custom --file=/tmp/cyphrnex.dump cyphrnex
-docker compose cp postgres:/tmp/cyphrnex.dump backup/
-docker compose cp cyphrnex:/data/server.secret backup/
-```
-
-## Restore
-
-Into a new, empty installation with its own `.env`, before its first full start:
+Another administrator can reset it under **Admin**. If nobody can sign in:
 
 ```sh
-docker compose up --detach --wait postgres
-docker compose cp backup/cyphrnex.dump postgres:/tmp/
-docker compose exec postgres pg_restore --username=cyphrnex --dbname=cyphrnex --exit-on-error /tmp/cyphrnex.dump
-cat backup/server.secret | docker compose run --rm -T --no-deps --entrypoint sh cyphrnex -c 'umask 077; cat > /data/server.secret'
-docker compose up --detach --wait
+docker compose exec cyphrnex cyphrnex-server reset-second-factor you@example.com
 ```
 
-Sign in and open a record to confirm the result. The server refuses to start when the secret does not belong to the database.
+The master password stays necessary. Administrators have to set up a new factor at the next sign-in.
+
+## Back up and restore
+
+See [backups](backup.md). They are off until you add a public key to `.env`. **Set them up before you depend on the vault.**
 
 ## Update
 

@@ -6,7 +6,37 @@ use axum::{extract::FromRequestParts, http::request::Parts};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{AppState, error::ApiError, session::CurrentAccount};
+use crate::{
+    AppState,
+    error::ApiError,
+    session::{ConfirmedAccount, CurrentAccount},
+};
+
+/// A signed-in account that satisfies the rules of the server. Only managing the own
+/// sign-in works without this proof, so that a missing second factor can be set up.
+pub(crate) struct Member {
+    pub(crate) id: Uuid,
+}
+
+impl FromRequestParts<AppState> for Member {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let account = CurrentAccount::from_request_parts(parts, state).await?;
+        sqlx::query_scalar(
+            "SELECT account_id FROM second_factors
+             WHERE account_id = $1 AND (enrolled OR NOT required)",
+        )
+        .bind(account.id)
+        .fetch_optional(&state.pool)
+        .await?
+        .map(|id| Self { id })
+        .ok_or(ApiError::SecondFactorRequired)
+    }
+}
 
 /// Proof that the account manages the server. This never includes vaults.
 pub(crate) struct Administrator {
@@ -27,13 +57,38 @@ impl FromRequestParts<AppState> for Administrator {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let account = CurrentAccount::from_request_parts(parts, state).await?;
+        let account = Member::from_request_parts(parts, state).await?;
         sqlx::query_scalar("SELECT id FROM accounts WHERE id = $1 AND administrator")
             .bind(account.id)
             .fetch_optional(&state.pool)
             .await?
             .map(|id| Self { id })
             .ok_or(ApiError::NotFound)
+    }
+}
+
+/// An administrator who also proved recently that they know the master password.
+/// Needed for changes that would outlast a stolen session.
+pub(crate) struct ConfirmedAdministrator {
+    id: Uuid,
+}
+
+impl ConfirmedAdministrator {
+    pub(crate) fn id(&self) -> Uuid {
+        self.id
+    }
+}
+
+impl FromRequestParts<AppState> for ConfirmedAdministrator {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let Administrator { id } = Administrator::from_request_parts(parts, state).await?;
+        ConfirmedAccount::from_request_parts(parts, state).await?;
+        Ok(Self { id })
     }
 }
 
@@ -48,7 +103,7 @@ impl WritableCollection {
     /// Collections someone may not use are reported as missing.
     pub(crate) async fn authorize(
         pool: &PgPool,
-        account: &CurrentAccount,
+        account: &Member,
         collection: Uuid,
     ) -> Result<Self, ApiError> {
         let key_version = sqlx::query_scalar(

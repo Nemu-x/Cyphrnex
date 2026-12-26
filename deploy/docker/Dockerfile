@@ -64,7 +64,8 @@ RUN pnpm --filter @cyphrnex/web build
 
 FROM nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 RUN rm -rf /etc/nginx/conf.d /etc/nginx/nginx.conf /docker-entrypoint.d /docker-entrypoint.sh /usr/share/nginx/html \
-    && install -d -o nginx -g nginx -m 0700 /data
+    && apk add --no-cache 'age=~1.3' 'postgresql18-client=~18' \
+    && install -d -o nginx -g nginx -m 0700 /data /backups
 COPY --from=server /cyphrnex-server /usr/local/bin/cyphrnex-server
 COPY --from=web /src/apps/web/dist /srv/web
 COPY --from=server /rust-licenses.txt /usr/share/doc/cyphrnex/
@@ -72,11 +73,13 @@ COPY --from=web /npm-licenses.txt /usr/share/doc/cyphrnex/
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/cyphrnex/
 COPY deploy/docker/nginx /etc/cyphrnex
 COPY --chmod=0755 deploy/docker/entrypoint.sh /usr/local/bin/entrypoint
+COPY --chmod=0755 deploy/docker/backup.sh /usr/local/bin/backup
 ENV CYPHRNEX_BIND=127.0.0.1:8081 \
     CYPHRNEX_SECRET_FILE=/data/server.secret \
+    CYPHRNEX_BACKUP_DIRECTORY=/backups \
     CYPHRNEX_TLS=manual
 USER nginx
-VOLUME /data
+VOLUME /data /backups
 EXPOSE 8080 8443
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --start-interval=2s \

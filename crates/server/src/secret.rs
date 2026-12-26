@@ -2,6 +2,10 @@
 
 use std::{fs, io::Write, path::Path};
 
+use chacha20poly1305::{
+    Key, XChaCha20Poly1305, XNonce,
+    aead::{Aead, KeyInit, Payload},
+};
 use cyphrnex_protocol::password::ServerSecret;
 use data_encoding::BASE64URL_NOPAD;
 use hkdf::Hkdf;
@@ -10,7 +14,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::SetupError;
+use crate::{SetupError, error::ApiError};
 
 const PREFIX: &str = "cyphrnex-server-secret-1";
 
@@ -68,6 +72,48 @@ impl InstallationSecret {
         uuid::Builder::from_random_bytes(bytes).into_uuid()
     }
 
+    /// Encrypts secrets that the server itself must be able to use, currently those of
+    /// authenticator apps for signing in. They must not be readable in a stolen
+    /// database. Never used for anything that belongs to a vault.
+    fn cipher(&self) -> XChaCha20Poly1305 {
+        let mut key = Zeroizing::new([0; 32]);
+        let result = Hkdf::<Sha256>::new(None, &*self.key).expand(b"second-factor", &mut *key);
+        assert!(result.is_ok(), "HKDF output length is fixed and valid");
+        XChaCha20Poly1305::new(<&Key>::from(&*key))
+    }
+
+    /// Returns `nonce (24) | ciphertext | tag (16)`, bound to the account.
+    pub(crate) fn seal(&self, secret: &[u8], account: Uuid) -> Result<Vec<u8>, ApiError> {
+        let mut nonce = [0; 24];
+        getrandom::fill(&mut nonce).map_err(|_| ApiError::Internal)?;
+        let payload = Payload {
+            msg: secret,
+            aad: account.as_bytes(),
+        };
+        let sealed = self
+            .cipher()
+            .encrypt(<&XNonce>::from(&nonce), payload)
+            .map_err(|_| ApiError::Internal)?;
+        Ok([nonce.as_slice(), &sealed].concat())
+    }
+
+    /// Reverses [`Self::seal`].
+    pub(crate) fn open(
+        &self,
+        sealed: &[u8],
+        account: Uuid,
+    ) -> Result<Zeroizing<Vec<u8>>, ApiError> {
+        let (nonce, sealed) = sealed.split_first_chunk::<24>().ok_or(ApiError::Internal)?;
+        let payload = Payload {
+            msg: sealed,
+            aad: account.as_bytes(),
+        };
+        self.cipher()
+            .decrypt(<&XNonce>::from(nonce), payload)
+            .map(Zeroizing::new)
+            .map_err(|_| ApiError::Internal)
+    }
+
     /// Loads the secret, or creates it for a new installation.
     ///
     /// Refuses to start when the database was used with another secret: creating a
@@ -123,6 +169,18 @@ fn write_new(path: &Path, content: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sealed_values_belong_to_one_account() {
+        let secret = InstallationSecret::generate().unwrap();
+        let account = Uuid::new_v4();
+        let sealed = secret.seal(b"value", account).unwrap();
+        assert_eq!(*secret.open(&sealed, account).unwrap(), b"value");
+        assert!(secret.open(&sealed, Uuid::new_v4()).is_err());
+        assert!(secret.open(&sealed[..20], account).is_err());
+        let other = InstallationSecret::generate().unwrap();
+        assert!(other.open(&sealed, account).is_err());
+    }
 
     #[test]
     fn encoding_round_trips_and_rejects_damage() {

@@ -7,9 +7,9 @@
 //! Every function throws an `Error` whose message is a stable code.
 
 use cyphrnex_client::{
-    ClientError, ExposeSecret, OtpError, Recovery as CoreRecovery,
-    Registration as CoreRegistration, SecretString, SignIn as CoreSignIn, Unlock,
-    Vault as CoreVault,
+    ClientError, ExposeSecret, OtpError, PasswordChange as CorePasswordChange,
+    Recovery as CoreRecovery, Registration as CoreRegistration, SecretString, SignIn as CoreSignIn,
+    Unlock, Vault as CoreVault,
 };
 
 use serde::{Serialize, de::DeserializeOwned};
@@ -175,16 +175,88 @@ impl Recovery {
     }
 }
 
+/// Replacing the master password.
+#[wasm_bindgen]
+pub struct PasswordChange {
+    state: Option<CorePasswordChange>,
+    message: String,
+}
+
+#[wasm_bindgen]
+impl PasswordChange {
+    /// The first message.
+    #[wasm_bindgen(getter)]
+    pub fn message(&self) -> String {
+        self.message.clone()
+    }
+
+    /// Takes the server's answer and returns the last message.
+    pub fn finish(&mut self, vault: &Vault, challenge: &str) -> Result<String> {
+        let message = take(&mut self.state)?
+            .finish(&vault.0, &read(challenge)?)
+            .map_err(to_js)?;
+        write(&message)
+    }
+}
+
+/// A new recovery code, to be stored after the person saved it.
+#[wasm_bindgen]
+pub struct NewRecoveryCode {
+    message: String,
+    code: SecretString,
+}
+
+#[wasm_bindgen]
+impl NewRecoveryCode {
+    /// The message that replaces the old code.
+    #[wasm_bindgen(getter)]
+    pub fn message(&self) -> String {
+        self.message.clone()
+    }
+
+    /// The code to show.
+    #[wasm_bindgen(getter)]
+    pub fn code(&self) -> String {
+        self.code.expose_secret().to_owned()
+    }
+}
+
 /// An unlocked vault. Calling `free()` locks it.
 #[wasm_bindgen]
 pub struct Vault(CoreVault);
 
 #[wasm_bindgen]
 impl Vault {
+    /// Identifier of the account.
+    #[wasm_bindgen(getter)]
+    pub fn account(&self) -> String {
+        self.0.account().to_string()
+    }
+
     /// Email address of the account.
     #[wasm_bindgen(getter)]
     pub fn email(&self) -> String {
         self.0.email().to_owned()
+    }
+
+    /// Starts replacing the master password.
+    #[wasm_bindgen(js_name = changePassword)]
+    pub fn change_password(&self, password: &str) -> Result<PasswordChange> {
+        let (state, message) = CorePasswordChange::start(&self.0, password).map_err(to_js)?;
+        Ok(PasswordChange {
+            state: Some(state),
+            message: write(&message)?,
+        })
+    }
+
+    /// Creates a new recovery code.
+    #[wasm_bindgen(js_name = renewRecoveryCode)]
+    pub fn renew_recovery_code(&self) -> Result<NewRecoveryCode> {
+        let (message, code) = cyphrnex_client::renew_recovery_code(&self.0).map_err(to_js)?;
+        Ok(NewRecoveryCode {
+            message: write(&message)?,
+            code,
+        })
     }
 
     /// Replaces the content. Returns how many items failed verification.
@@ -233,8 +305,73 @@ impl Vault {
     }
 
     /// Applies a prepared change after the server stored it.
-    pub fn commit(&mut self, record: &str) -> Result<()> {
-        self.0.commit(record_id(record)?).map_err(to_js)
+    pub fn commit(&mut self, record: &str, now_ms: f64) -> Result<()> {
+        self.0
+            .commit(record_id(record)?, unix_time(now_ms))
+            .map_err(to_js)
+    }
+
+    /// Opens the history of a record and describes it as JSON.
+    #[wasm_bindgen(js_name = openHistory)]
+    pub fn open_history(&mut self, record: &str, history: &str) -> Result<String> {
+        let view = self
+            .0
+            .open_history(record_id(record)?, &read(history)?)
+            .map_err(to_js)?;
+        write(&view)
+    }
+
+    /// Erases the open history from memory.
+    #[wasm_bindgen(js_name = closeHistory)]
+    pub fn close_history(&mut self) {
+        self.0.close_history();
+    }
+
+    /// One field value from the open history.
+    #[wasm_bindgen(js_name = revealOldField)]
+    pub fn reveal_old_field(&self, revision: u32, index: usize) -> Result<String> {
+        let value = self.0.reveal_old_field(revision.into(), index);
+        value.map(str::to_owned).map_err(to_js)
+    }
+
+    /// The notes from the open history.
+    #[wasm_bindgen(js_name = revealOldNotes)]
+    pub fn reveal_old_notes(&self, revision: u32) -> Result<String> {
+        let notes = self.0.reveal_old_notes(revision.into());
+        notes.map(str::to_owned).map_err(to_js)
+    }
+
+    /// Encrypts an earlier revision as a new one, like `prepare`.
+    #[wasm_bindgen(js_name = prepareOld)]
+    pub fn prepare_old(&mut self, revision: u32) -> Result<String> {
+        write(&self.0.prepare_old(revision.into()).map_err(to_js)?)
+    }
+
+    /// Records that need attention, as JSON.
+    #[wasm_bindgen(js_name = checkHealth)]
+    pub fn check_health(&self, now_ms: f64) -> Result<String> {
+        write(&self.0.check_health(unix_time(now_ms)))
+    }
+
+    /// Marks a record as deleted after the server moved it to the trash.
+    #[wasm_bindgen(js_name = markDeleted)]
+    pub fn mark_deleted(&mut self, record: &str, now_ms: f64) -> Result<()> {
+        let at = Some(unix_time(now_ms));
+        self.0.set_deleted(record_id(record)?, at).map_err(to_js)
+    }
+
+    /// Marks a record as restored after the server took it out of the trash.
+    #[wasm_bindgen(js_name = markRestored)]
+    pub fn mark_restored(&mut self, record: &str) -> Result<()> {
+        self.0.set_deleted(record_id(record)?, None).map_err(to_js)
+    }
+
+    /// The request path of a record.
+    #[wasm_bindgen(js_name = recordPath)]
+    pub fn record_path(&self, record: &str) -> Result<String> {
+        let record = record_id(record)?;
+        let (collection, _) = self.0.location(record).map_err(to_js)?;
+        Ok(format!("/api/collections/{collection}/records/{record}"))
     }
 
     /// The request path that deletes a record.
@@ -247,11 +384,34 @@ impl Vault {
         ))
     }
 
-    /// Forgets a record after the server deleted it.
+    /// Forgets a record after the server erased it.
     pub fn remove(&mut self, record: &str) -> Result<()> {
         self.0.remove(record_id(record)?);
         Ok(())
     }
+}
+
+/// Creates a random password from rules given as JSON.
+#[wasm_bindgen(js_name = generatePassword)]
+pub fn generate_password(rules: &str) -> Result<String> {
+    let rules = serde_json::from_str(rules).map_err(|_| to_js(ClientError::InvalidRules))?;
+    let password = cyphrnex_client::generate_password(&rules).map_err(to_js)?;
+    Ok(password.expose_secret().to_owned())
+}
+
+/// Creates a random passphrase from rules given as JSON.
+#[wasm_bindgen(js_name = generatePassphrase)]
+pub fn generate_passphrase(rules: &str) -> Result<String> {
+    let rules = serde_json::from_str(rules).map_err(|_| to_js(ClientError::InvalidRules))?;
+    let phrase = cyphrnex_client::generate_passphrase(&rules).map_err(to_js)?;
+    Ok(phrase.expose_secret().to_owned())
+}
+
+/// Estimates how hard a password is to guess, from 0 to 4.
+#[wasm_bindgen(js_name = passwordStrength)]
+#[must_use]
+pub fn password_strength(password: &str) -> u8 {
+    cyphrnex_client::password_strength(password, &[])
 }
 
 /// Reads a QR code from an image with one brightness byte per pixel.
@@ -262,10 +422,22 @@ pub fn read_qr_code(brightness: Vec<u8>, width: usize) -> Option<String> {
     cyphrnex_client::read_qr_code(&brightness, width).map(|text| text.expose_secret().to_owned())
 }
 
+/// Draws a QR code. Returns `{ size, path }` as JSON.
+#[wasm_bindgen(js_name = drawQrCode)]
+pub fn draw_qr_code(text: &str) -> Result<String> {
+    let drawing = cyphrnex_client::draw_qr_code(text);
+    write(&drawing.ok_or_else(|| JsError::new("internal"))?)
+}
+
 /// Float-to-integer casts saturate, so negative or invalid times become zero.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn seconds(now_ms: f64) -> u64 {
     (now_ms / 1000.0) as u64
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn unix_time(now_ms: f64) -> i64 {
+    (now_ms / 1000.0) as i64
 }
 
 fn to_js(error: ClientError) -> JsError {
@@ -278,6 +450,9 @@ const fn error_code(error: ClientError) -> &'static str {
         ClientError::InvalidEmail => "invalidEmail",
         ClientError::PasswordTooShort => "passwordTooShort",
         ClientError::PasswordTooLong => "passwordTooLong",
+        ClientError::PasswordTooWeak => "passwordTooWeak",
+        ClientError::InvalidRules => "invalidRules",
+        ClientError::RandomUnavailable => "internal",
         ClientError::WrongPassword => "wrongPassword",
         ClientError::InvalidRecoveryCode => "invalidRecoveryCode",
         ClientError::UntrustedServer => "untrustedServer",

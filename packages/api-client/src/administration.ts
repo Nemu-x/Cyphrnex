@@ -1,0 +1,35 @@
+import type { Send } from './send.ts';
+import type { Administration, BackupState, Policies } from './types.ts';
+
+export function administration(send: Send): Administration {
+  return {
+    async people() {
+      return JSON.parse(await send('GET', '/api/admin/people')) as Awaited<
+        ReturnType<Administration['people']>
+      >;
+    },
+    async invite(email, administrator) {
+      const body = JSON.stringify({ email, administrator });
+      return (JSON.parse(await send('POST', '/api/admin/invitations', body)) as { code: string })
+        .code;
+    },
+    async withdraw(invitation) {
+      await send('DELETE', `/api/admin/invitations/${invitation}`);
+    },
+    async change(account, state) {
+      await send('PUT', `/api/admin/accounts/${account}`, JSON.stringify(state));
+    },
+    async resetSecondFactor(account) {
+      await send('DELETE', `/api/admin/accounts/${account}/second-factor`);
+    },
+    async policies() {
+      return JSON.parse(await send('GET', '/api/admin/policies')) as Policies;
+    },
+    async backups() {
+      return JSON.parse(await send('GET', '/api/admin/backups')) as BackupState;
+    },
+    async setPolicies(policies) {
+      await send('PUT', '/api/admin/policies', JSON.stringify(policies));
+    },
+  };
+}

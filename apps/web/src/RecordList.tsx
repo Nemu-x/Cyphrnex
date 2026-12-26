@@ -6,8 +6,8 @@ import type { KeyboardEvent, RefObject } from 'react';
 
 interface Props {
   records: RecordSummary[];
-  /** Whether the vault has no records at all. */
-  isNew: boolean;
+  /** What to say if there are no records. */
+  empty: 'empty' | 'emptyTrash' | 'new';
   query: string;
   searchRef: RefObject<HTMLInputElement | null>;
   selectedId: string | undefined;
@@ -27,7 +27,7 @@ function moveFocus(event: KeyboardEvent<HTMLUListElement>) {
 
 export function RecordList({
   records,
-  isNew,
+  empty,
   query,
   searchRef,
   selectedId,
@@ -50,7 +50,7 @@ export function RecordList({
         <IconButton icon="plus" label={t('vault.add')} className="add" onClick={onAdd} />
       </div>
       <p className="count" role="status">
-        {count > 0 ? t('vault.items', { count }) : t(isNew ? 'vault.new' : 'vault.empty')}
+        {count > 0 ? t('vault.items', { count }) : t(`vault.${empty}`)}
       </p>
       <ul onKeyDown={moveFocus}>
         {records.map((record) => (

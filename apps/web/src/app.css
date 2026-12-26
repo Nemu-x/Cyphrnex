@@ -173,16 +173,16 @@
 .sidebar .brand {
   padding-inline: 8px;
 }
-.administration h2 {
+.settings h2 {
   margin: 22px 0 8px;
   font-size: 16px;
 }
-.administration ul {
+.settings ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.administration li {
+.settings li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -190,12 +190,62 @@
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
 }
-.administration li .entry-text {
+.settings li .entry-text {
   flex: 1 1 200px;
 }
 .form .message:empty {
   min-height: 0;
   margin: 0;
+}
+.settings ul + .form {
+  margin-top: 14px;
+}
+.recovery-code span {
+  display: block;
+}
+.enrolment {
+  grid-column: 1 / -1;
+  margin: 0 auto;
+}
+.qr-code {
+  display: block;
+  width: min(100%, 220px);
+  margin: 14px 0;
+  border-radius: 9px;
+  /* Scanners need dark on light in every theme. */
+  background: #ffffff;
+  fill: #000000;
+}
+.form.confirm .form-field {
+  flex-basis: 100%;
+}
+.generate {
+  margin: -8px 0 10px;
+}
+.generator {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.generator-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+.history h2 {
+  margin: 22px 0 8px;
+  font-size: 16px;
+}
+.history details {
+  margin-bottom: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.history summary {
+  cursor: pointer;
 }
 .qr-import {
   display: flex;

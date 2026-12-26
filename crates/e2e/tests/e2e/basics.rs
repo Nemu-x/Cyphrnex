@@ -1,256 +1,21 @@
-//! Runs the real client core against the real server and `PostgreSQL`.
-//!
-//! Needs `DATABASE_URL` for a role that may create databases. Every test gets its
-//! own database.
-
-#![allow(clippy::unwrap_used)]
+//! Accounts, sessions, administration, records and recovery.
 
 use std::path::PathBuf;
 
-use axum::{
-    Router,
-    body::Body,
-    http::{Method, Request, StatusCode, header},
-};
+use axum::http::{Method, StatusCode};
 use cyphrnex_client::{
-    ClientError, Draft, ExposeSecret, LoadReport, Recovery, Registration, SecretString, SignIn,
-    Vault,
-    protocol::{
-        self, ErrorBody, LoginChallenge, RecoverAccount, RecoverChallenge, RegistrationChallenge,
-        Session,
-    },
+    ClientError, ExposeSecret, LoadReport, Recovery, Registration, SecretString, SignIn,
+    protocol::{self, LoginChallenge, LoginResult, RecoverAccount, RecoverChallenge},
 };
-use cyphrnex_server::{AppState, Config, MIGRATOR, SetupError, grant_administrator, router};
-use http_body_util::BodyExt;
-use serde::{Serialize, de::DeserializeOwned};
-use serde_json::{Value, json};
+use cyphrnex_server::{AppState, MIGRATOR, SetupError, grant_administrator, router};
+use serde_json::json;
 use sqlx::PgPool;
-use tower::ServiceExt;
 use uuid::Uuid;
 
-const ORIGIN: &str = "https://vault.example.com";
-const CODE: &str = "synthetic-setup-code";
-const ADMIN: &str = "admin@example.com";
-const PASSWORD: &str = "synthetic master password";
-
-fn config(secret_file: PathBuf) -> Config {
-    Config {
-        bind: ([127, 0, 0, 1], 0).into(),
-        log: String::new(),
-        // The tests pass their own pool.
-        database: "postgres://unused@localhost/unused".parse().unwrap(),
-        origin: ORIGIN.into(),
-        setup_code: Some(CODE.into()),
-        secret_file,
-    }
-}
-
-fn secret_file() -> PathBuf {
-    std::env::temp_dir()
-        .join("cyphrnex-e2e")
-        .join(Uuid::new_v4().to_string())
-}
-
-async fn server(pool: PgPool) -> Router {
-    router(AppState::new(&config(secret_file()), pool).await.unwrap())
-}
-
-struct Reply {
-    status: StatusCode,
-    cookie: Option<String>,
-    body: Vec<u8>,
-}
-
-impl Reply {
-    fn json<T: DeserializeOwned>(&self) -> T {
-        assert!(self.status.is_success(), "{} {}", self.status, self.error());
-        serde_json::from_slice(&self.body).unwrap()
-    }
-
-    fn error(&self) -> String {
-        serde_json::from_slice::<ErrorBody>(&self.body).map_or_else(|_| String::new(), |b| b.error)
-    }
-
-    fn fails(&self, status: StatusCode, error: &str) {
-        assert_eq!((self.status, self.error().as_str()), (status, error));
-    }
-}
-
-/// A browser on the right website, with its cookie.
-#[derive(Clone)]
-struct Browser {
-    app: Router,
-    cookie: Option<String>,
-}
-
-impl Browser {
-    fn new(app: &Router) -> Self {
-        Self {
-            app: app.clone(),
-            cookie: None,
-        }
-    }
-
-    async fn send(
-        &self,
-        method: Method,
-        path: &str,
-        body: &impl Serialize,
-        headers: &[(&str, &str)],
-    ) -> Reply {
-        let mut request = Request::builder()
-            .method(method)
-            .uri(path)
-            .header(header::CONTENT_TYPE, "application/json");
-        if let Some(cookie) = &self.cookie {
-            request = request.header(header::COOKIE, cookie);
-        }
-        for (name, value) in headers {
-            request = request.header(*name, *value);
-        }
-        let request = request
-            .body(Body::from(serde_json::to_vec(body).unwrap()))
-            .unwrap();
-        let response = self.app.clone().oneshot(request).await.unwrap();
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-        assert_eq!(
-            response.headers()[header::X_CONTENT_TYPE_OPTIONS],
-            "nosniff"
-        );
-        Reply {
-            status: response.status(),
-            cookie: response
-                .headers()
-                .get(header::SET_COOKIE)
-                .map(|value| value.to_str().unwrap().to_owned()),
-            body: response
-                .into_body()
-                .collect()
-                .await
-                .unwrap()
-                .to_bytes()
-                .to_vec(),
-        }
-    }
-
-    async fn call(&self, method: Method, path: &str, body: &impl Serialize) -> Reply {
-        self.send(method, path, body, &[("origin", ORIGIN)]).await
-    }
-
-    async fn post(&self, path: &str, body: &impl Serialize) -> Reply {
-        self.call(Method::POST, path, body).await
-    }
-
-    /// Creates an account like a new employee: an administrator sends an invitation.
-    async fn register(&self, email: &str, password: &str) -> SecretString {
-        let admin = administrator(&self.app).await;
-        let code = admin.invite(email, false).await;
-        self.register_with(email, &code, password).await
-    }
-
-    async fn invite(&self, email: &str, administrator: bool) -> String {
-        let body = protocol::Invite {
-            email: email.into(),
-            administrator,
-        };
-        let reply = self.post("/api/admin/invitations", &body).await;
-        reply.json::<protocol::Invitation>().code
-    }
-
-    async fn people(&self) -> protocol::People {
-        self.call(Method::GET, "/api/admin/people", &())
-            .await
-            .json()
-    }
-
-    async fn change(&self, account: Uuid, administrator: bool, disabled: bool) -> Reply {
-        let body = protocol::ChangeAccount {
-            administrator,
-            disabled,
-        };
-        let path = format!("/api/admin/accounts/{account}");
-        self.call(Method::PUT, &path, &body).await
-    }
-
-    async fn register_with(&self, email: &str, code: &str, password: &str) -> SecretString {
-        let (state, start) = Registration::start(email, code, password).unwrap();
-        let challenge: RegistrationChallenge =
-            self.post("/api/auth/register/start", &start).await.json();
-        let (finish, code) = state.finish(&challenge, "Personal").unwrap();
-        let reply = self.post("/api/auth/register/finish", &finish).await;
-        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.error());
-        code
-    }
-
-    async fn sign_in(&mut self, email: &str, password: &str) -> Result<Vault, ClientError> {
-        let (state, start) = SignIn::start(email, password)?;
-        let challenge: LoginChallenge = self.post("/api/auth/login/start", &start).await.json();
-        let (unlock, finish) = state.finish(&challenge)?;
-        let reply = self.post("/api/auth/login/finish", &finish).await;
-        let session: Session = reply.json();
-        assert_eq!(session.token, None);
-        let cookie = reply.cookie.unwrap();
-        for attribute in ["__Host-", "Secure", "HttpOnly", "SameSite=Strict"] {
-            assert!(cookie.contains(attribute), "{cookie}");
-        }
-        self.cookie = cookie.split(';').next().map(str::to_owned);
-        let mut vault = unlock.open(&session)?;
-        assert_eq!(self.load(&mut vault).await, LoadReport::default());
-        Ok(vault)
-    }
-
-    async fn fetch(&self) -> protocol::Vault {
-        self.call(Method::GET, "/api/vault", &()).await.json()
-    }
-
-    async fn load(&self, vault: &mut Vault) -> LoadReport {
-        vault.load(&self.fetch().await)
-    }
-
-    async fn save(&self, vault: &mut Vault, draft: Draft) -> Uuid {
-        let save = vault.prepare(draft).unwrap();
-        let path = record_path(save.collection, save.record);
-        let reply = self.call(Method::PUT, &path, &save.body).await;
-        assert_eq!(reply.status, StatusCode::NO_CONTENT, "{}", reply.error());
-        vault.commit(save.record).unwrap();
-        save.record
-    }
-}
-
-/// A signed-in administrator. Sets the server up if nobody has done it yet.
-async fn administrator(app: &Router) -> Browser {
-    let mut browser = Browser::new(app);
-    if setup_needed(&browser).await {
-        browser.register_with(ADMIN, CODE, PASSWORD).await;
-    }
-    browser.sign_in(ADMIN, PASSWORD).await.unwrap();
-    browser
-}
-
-async fn setup_needed(browser: &Browser) -> bool {
-    let reply = browser.call(Method::GET, "/api/setup", &()).await;
-    reply.json::<protocol::SetupState>().needed
-}
-
-fn record_path(collection: Uuid, record: Uuid) -> String {
-    format!("/api/collections/{collection}/records/{record}")
-}
-
-fn draft(change: &Value) -> Draft {
-    let mut draft = json!({
-        "id": null, "kind": "websiteLogin", "title": "Example", "urls": ["https://example.com"],
-        "tags": [], "favorite": false, "notes": "synthetic note",
-        "fields": [
-            {"name": "username", "concealed": false, "value": "alice"},
-            {"name": "password", "concealed": true, "value": "synthetic password"},
-        ],
-        "otps": [{"secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"}],
-    });
-    for (key, value) in change.as_object().unwrap() {
-        draft[key] = value.clone();
-    }
-    serde_json::from_value(draft).unwrap()
-}
+use crate::{
+    Browser, CODE, PASSWORD, Reply, administrator, config, draft, record_path, secret_file, server,
+    setup_needed,
+};
 
 #[sqlx::test(migrator = "MIGRATOR")]
 async fn records_survive_signing_in_again(pool: PgPool) {
@@ -302,7 +67,7 @@ async fn records_survive_signing_in_again(pool: PgPool) {
         .fails(StatusCode::CONFLICT, "conflict");
     let reply = browser.call(Method::DELETE, &delete(revision), &()).await;
     assert_eq!(reply.status, StatusCode::NO_CONTENT);
-    assert!(browser.fetch().await.records.is_empty());
+    assert!(browser.fetch().await.records[0].deleted_at.is_some());
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -327,7 +92,7 @@ async fn database_contains_no_plaintext(pool: PgPool) {
     }
     let dump = String::from_utf8(dump).unwrap();
     assert!(dump.contains("alice@example.com"), "the dump works");
-    let cookie = browser.cookie.unwrap();
+    let cookie = browser.cookie.into_inner().unwrap();
     let token = cookie.split_once('=').unwrap().1;
     for secret in [
         PASSWORD,
@@ -564,7 +329,12 @@ async fn administrators_disable_accounts_but_never_the_last_of_them(pool: PgPool
     alice
         .register_with("alice@example.com", &code, PASSWORD)
         .await;
-    alice.sign_in("alice@example.com", PASSWORD).await.unwrap();
+    alice.open("alice@example.com", PASSWORD).await.unwrap();
+    alice
+        .call(Method::GET, "/api/admin/people", &())
+        .await
+        .fails(StatusCode::FORBIDDEN, "secondFactorRequired");
+    alice.enrol().await;
     let accounts = admin.people().await.accounts;
     let [admin_id, alice_id] = [accounts[0].id, accounts[1].id];
     let changed = |reply: Reply| assert_eq!(reply.status, StatusCode::NO_CONTENT);
@@ -796,7 +566,10 @@ async fn extensions_use_tokens_instead_of_cookies(pool: PgPool) {
         .send(Method::POST, "/api/auth/login/finish", &finish, &client)
         .await;
     assert_eq!(reply.cookie, None);
-    let bearer = format!("Bearer {}", reply.json::<Session>().token.unwrap());
+    let bearer = format!(
+        "Bearer {}",
+        reply.json::<LoginResult>().session.unwrap().token.unwrap()
+    );
     let reply = browser
         .send(
             Method::GET,

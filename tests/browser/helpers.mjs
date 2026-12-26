@@ -1,4 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { createHmac, randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 
 /** Defaults match deploy/docker/test.env. */
 export const url = process.env.CYPHRNEX_URL ?? 'http://localhost:8089';
@@ -33,7 +35,35 @@ async function createAccount(page, email, codeLabel, accountCode) {
   return code;
 }
 
-/** Signs in as the administrator, who is created on a new server, and opens the page. */
+/** The code an authenticator app shows for a Base32 secret, some steps from now. */
+export function totp(secret, steps = 0) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const bits = [...secret].map((char) => alphabet.indexOf(char).toString(2).padStart(5, '0'));
+  const bytes = bits.join('').match(/.{8}/g);
+  const key = Buffer.from(bytes.map((byte) => parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + steps));
+  const hash = createHmac('sha1', key).update(counter).digest();
+  const offset = hash[19] & 15;
+  return String((hash.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+
+/** Sets up an authenticator app on the current page. Returns its secret and the backup codes. */
+export async function enrolApp(page) {
+  await page.getByRole('button', { name: 'Set up', exact: true }).click();
+  const secret = await page.locator('.recovery-code').textContent();
+  await page.getByLabel('Code shown by the app').fill(totp(secret));
+  await page.getByRole('button', { name: 'Activate' }).click();
+  await page.getByRole('heading', { name: 'Backup codes' }).waitFor();
+  const codes = await page.locator('.recovery-code span').allTextContents();
+  await page.getByRole('button', { name: 'I saved the codes' }).click();
+  return { secret, codes };
+}
+
+/**
+ * Signs in as the administrator, who is created on a new server, and opens the page.
+ * Codes work once in 30 seconds, so every call sets up a new authenticator app.
+ */
 export async function administer(page) {
   await page.goto(url);
   const heading = page.getByRole('heading', { name: 'Create the administrator' });
@@ -41,9 +71,29 @@ export async function administer(page) {
   if (needed) {
     await heading.waitFor();
     await createAccount(page, administrator, 'Setup code', setupCode);
+  } else {
+    serverCommand('reset-second-factor', administrator);
   }
   await signIn(page, administrator);
+  await page.getByRole('heading', { name: 'Set up a second factor' }).waitFor();
+  await enrolApp(page);
   await page.getByRole('button', { name: 'Admin', exact: true }).click();
+}
+
+/** Runs Docker Compose for a stack with synthetic data. */
+export function compose(project, command, { input = '', environment = {} } = {}) {
+  const docker = join(import.meta.dirname, '../../deploy/docker');
+  const files = ['--env-file', join(docker, 'test.env'), '--file', join(docker, 'compose.yaml')];
+  return execFileSync('docker', ['compose', '--project-name', project, ...files, ...command], {
+    encoding: 'utf8',
+    env: { ...process.env, ...environment },
+    input,
+    stdio: 'pipe',
+  });
+}
+
+function serverCommand(...command) {
+  compose('cyphrnex-test', ['exec', '--no-TTY', 'cyphrnex', 'cyphrnex-server', ...command]);
 }
 
 /** Registers a new person through an invitation, like a company does. */

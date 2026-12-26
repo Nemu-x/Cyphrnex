@@ -4,10 +4,15 @@
 //! depend on it: see `docs/adr/0003-client-core-and-encryption-boundary.md`.
 
 mod document;
+mod generator;
 mod item;
 mod otp;
 
 pub use document::DocumentError;
+pub use generator::{
+    GeneratorError, PassphraseRules, PasswordRules, generate_passphrase, generate_password,
+    password_strength,
+};
 pub use item::{Field, FieldKind, Item, ItemKind};
 pub use otp::{OtpAlgorithm, OtpError, TotpConfig};
 pub use secrecy::{ExposeSecret, SecretString};

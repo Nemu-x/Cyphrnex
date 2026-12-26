@@ -1,22 +1,47 @@
+import type { OpenVault } from '@cyphrnex/api-client';
 import { isLanguageId, languages, useTranslation } from '@cyphrnex/i18n';
 import { themes, type ThemeId } from '@cyphrnex/themes';
-import { saveLanguage } from './preferences.ts';
+import { clipboardChoices, lockChoices, saveLanguage } from './preferences.ts';
+import { Security } from './Security.tsx';
 
 const SOURCE_URL = 'https://github.com/Nemu-x/Cyphrnex';
 
-interface Props {
-  email: string;
+/** Choices that are remembered on this device. */
+export interface Preferences {
   theme: ThemeId;
-  onThemeChange: (theme: ThemeId) => void;
+  setTheme: (theme: ThemeId) => void;
+  lockMinutes: number;
+  setLockMinutes: (minutes: number) => void;
+  clipboardSeconds: number;
+  setClipboardSeconds: (seconds: number) => void;
 }
 
-export function Settings({ email, theme, onThemeChange }: Props) {
+interface Props {
+  vault: OpenVault;
+  preferences: Preferences;
+  onOpenReport: () => void;
+  onOpenTrash: () => void;
+}
+
+export function Settings({ vault, preferences, onOpenReport, onOpenTrash }: Props) {
   const { t, i18n } = useTranslation();
+  const { maxLockMinutes } = vault.policies;
+  const allowed = [
+    ...lockChoices.filter((minutes) => minutes < maxLockMinutes),
+    Math.min(maxLockMinutes, 480),
+  ];
   return (
     <main className="settings">
       <h1>{t('settings.title')}</h1>
-      <p>{t('settings.signedInAs', { email })}</p>
-      <p className="hint">{t('settings.autoLock')}</p>
+      <p>{t('settings.signedInAs', { email: vault.email })}</p>
+      <div className="form-actions">
+        <button type="button" className="secondary" onClick={onOpenReport}>
+          {t('report.title')}
+        </button>
+        <button type="button" className="secondary" onClick={onOpenTrash}>
+          {t('nav.trash')}
+        </button>
+      </div>
       <fieldset>
         <legend>{t('settings.theme')}</legend>
         {themes.map(({ id, name }) => (
@@ -24,9 +49,9 @@ export function Settings({ email, theme, onThemeChange }: Props) {
             <input
               type="radio"
               name="theme"
-              checked={theme === id}
+              checked={preferences.theme === id}
               onChange={() => {
-                onThemeChange(id);
+                preferences.setTheme(id);
               }}
             />
             {name}
@@ -51,6 +76,39 @@ export function Settings({ email, theme, onThemeChange }: Props) {
           ))}
         </select>
       </label>
+      <label className="select">
+        {t('settings.lockAfter')}
+        <select
+          value={Math.min(preferences.lockMinutes, maxLockMinutes)}
+          onChange={(event) => {
+            preferences.setLockMinutes(Number(event.target.value));
+          }}
+        >
+          {allowed.map((minutes) => (
+            <option key={minutes} value={minutes}>
+              {t('settings.minutes', { count: minutes })}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="hint">{t('settings.lockHint')}</p>
+      <label className="select">
+        {t('settings.clearClipboard')}
+        <select
+          value={preferences.clipboardSeconds}
+          onChange={(event) => {
+            preferences.setClipboardSeconds(Number(event.target.value));
+          }}
+        >
+          {clipboardChoices.map((seconds) => (
+            <option key={seconds} value={seconds}>
+              {seconds === 0 ? t('settings.never') : t('settings.seconds', { count: seconds })}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="hint">{t('settings.clipboardHint')}</p>
+      <Security vault={vault} />
       <p className="hint">
         {t('settings.license')}{' '}
         <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">

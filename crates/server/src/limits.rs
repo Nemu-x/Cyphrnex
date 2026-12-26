@@ -16,10 +16,11 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Removes outdated entries, and the oldest one if the map is still full.
-fn make_room<K: Clone + Eq + Hash, V>(
+/// Removes outdated entries, and the least valuable one if the map is still full.
+fn make_room<K: Clone + Eq + Hash, V, O: Ord>(
     map: &mut HashMap<K, V>,
     started: impl Fn(&V) -> Instant,
+    value_of: impl Fn(&V) -> O,
     lifetime: Duration,
 ) {
     if map.len() < CAPACITY {
@@ -27,11 +28,11 @@ fn make_room<K: Clone + Eq + Hash, V>(
     }
     map.retain(|_, value| started(value).elapsed() < lifetime);
     if map.len() >= CAPACITY {
-        let oldest = map
+        let least = map
             .iter()
-            .min_by_key(|(_, value)| started(value))
+            .min_by_key(|(_, value)| value_of(value))
             .map(|(key, _)| key.clone());
-        if let Some(key) = oldest {
+        if let Some(key) = least {
             map.remove(&key);
         }
     }
@@ -54,9 +55,26 @@ impl<T> Attempts<T> {
     pub(crate) fn insert(&self, value: T) -> Uuid {
         let id = Uuid::new_v4();
         let mut map = lock(&self.map);
-        make_room(&mut map, |(started, _)| *started, self.lifetime);
+        make_room(
+            &mut map,
+            |(started, _)| *started,
+            |(started, _)| *started,
+            self.lifetime,
+        );
         map.insert(id, (Instant::now(), value));
         id
+    }
+
+    /// Allows another try of an exchange that was taken.
+    pub(crate) fn put_back(&self, id: Uuid, value: T) {
+        let mut map = lock(&self.map);
+        make_room(
+            &mut map,
+            |(started, _)| *started,
+            |(started, _)| *started,
+            self.lifetime,
+        );
+        map.insert(id, (Instant::now(), value));
     }
 
     pub(crate) fn take(&self, id: Uuid) -> Option<T> {
@@ -82,7 +100,13 @@ impl Limiter {
     /// Counts one attempt and returns whether it is still allowed.
     pub(crate) fn allow(&self, key: &str, maximum: u32) -> bool {
         let mut map = lock(&self.map);
-        make_room(&mut map, |(started, _)| *started, self.window);
+        // High counters stay: otherwise a flood of other names would reset them.
+        make_room(
+            &mut map,
+            |(started, _)| *started,
+            |(started, count)| (*count, *started),
+            self.window,
+        );
         let entry = map
             .entry(key.to_owned())
             .or_insert_with(|| (Instant::now(), 0));
@@ -91,6 +115,13 @@ impl Limiter {
         }
         entry.1 = entry.1.saturating_add(1);
         entry.1 <= maximum
+    }
+
+    /// Takes back one attempt that turned out to be legitimate.
+    pub(crate) fn forgive(&self, key: &str) {
+        if let Some((_, count)) = lock(&self.map).get_mut(key) {
+            *count = count.saturating_sub(1);
+        }
     }
 
     /// Forgets a key after success.
@@ -129,6 +160,21 @@ mod tests {
 
         let instant = Limiter::new(Duration::ZERO);
         assert!((0..10).all(|_| instant.allow("a", 1)));
+    }
+
+    #[test]
+    fn a_flood_does_not_reset_counters() {
+        let limiter = Limiter::new(Duration::from_secs(60));
+        for _ in 0..3 {
+            limiter.allow("victim", 3);
+        }
+        for index in 0..CAPACITY * 2 {
+            limiter.allow(&index.to_string(), 3);
+        }
+        assert!(!limiter.allow("victim", 3));
+        limiter.forgive("victim");
+        limiter.forgive("victim");
+        assert!(limiter.allow("victim", 3));
     }
 
     #[test]

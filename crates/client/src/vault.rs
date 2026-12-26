@@ -11,7 +11,11 @@ use cyphrnex_vault::{ExposeSecret, Field, FieldKind, Item, ItemKind, SecretStrin
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{ClientError, account::id};
+use crate::{
+    ClientError,
+    account::id,
+    health::{self, Finding},
+};
 
 /// What a list may show: nothing concealed, only whether it exists.
 #[derive(Clone, Debug, Serialize)]
@@ -35,6 +39,30 @@ pub struct Summary {
     pub otps: Vec<OtpSummary>,
     /// Whether there are notes.
     pub has_notes: bool,
+    /// Unix time of the last change, as claimed by the server.
+    pub updated_at: i64,
+    /// Unix time of the deletion, if the record is in the trash.
+    pub deleted_at: Option<i64>,
+}
+
+/// An earlier state of a record.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Revision {
+    /// Its number, needed to reveal or restore it.
+    pub revision: u64,
+    /// The content without concealed values. `updated_at` is when it was written.
+    pub content: Summary,
+}
+
+/// The verified history of a record.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryView {
+    /// Newest first.
+    pub revisions: Vec<Revision>,
+    /// Revisions that failed verification.
+    pub rejected: usize,
 }
 
 /// A field without its concealed value.
@@ -145,6 +173,8 @@ struct Entry {
     collection: Uuid,
     revision: u64,
     item: Item,
+    updated_at: i64,
+    deleted_at: Option<i64>,
 }
 
 /// An unlocked account. Dropping it locks the vault.
@@ -157,7 +187,11 @@ pub struct Vault {
     signing_public: SigningPublicKey,
     collections: BTreeMap<Uuid, OpenCollection>,
     entries: BTreeMap<Uuid, Entry>,
+    /// Highest revision seen of each record, to notice when the server goes back.
+    seen: HashMap<Uuid, u64>,
     pending: HashMap<Uuid, Entry>,
+    /// Earlier revisions of the record whose history is open.
+    history: Option<(Uuid, Vec<Entry>)>,
 }
 
 impl Vault {
@@ -178,8 +212,19 @@ impl Vault {
             signing,
             collections: BTreeMap::new(),
             entries: BTreeMap::new(),
+            seen: HashMap::new(),
             pending: HashMap::new(),
+            history: None,
         }
+    }
+
+    pub(crate) fn account_key(&self) -> (&AccountKey, &AccountContext) {
+        (&self.account_key, &self.context)
+    }
+
+    /// The account.
+    pub fn account(&self) -> Uuid {
+        self.account
     }
 
     /// Email address of the account.
@@ -191,8 +236,9 @@ impl Vault {
     /// verified is left out and counted.
     pub fn load(&mut self, vault: &protocol::Vault) -> LoadReport {
         let mut report = LoadReport::default();
-        let previous = std::mem::take(&mut self.entries);
+        self.entries.clear();
         self.collections.clear();
+        self.history = None;
         for collection in &vault.collections {
             match self.open_collection(collection) {
                 Ok(open) => {
@@ -202,9 +248,10 @@ impl Vault {
             }
         }
         for record in &vault.records {
-            let seen = previous.get(&record.id).map_or(0, |entry| entry.revision);
+            let seen = self.seen.get(&record.id).copied().unwrap_or(0);
             match self.open_record(record) {
                 Ok(entry) if entry.revision >= seen => {
+                    self.seen.insert(record.id, entry.revision);
                     self.entries.insert(record.id, entry);
                 }
                 _ => report.rejected += 1,
@@ -262,6 +309,8 @@ impl Vault {
             collection: record.collection,
             revision: record.revision,
             item: Item::from_document(content.expose_secret())?,
+            updated_at: record.updated_at,
+            deleted_at: record.deleted_at,
         })
     }
 
@@ -276,7 +325,7 @@ impl Vault {
     pub fn summaries(&self) -> Vec<Summary> {
         self.entries
             .iter()
-            .map(|(&id, entry)| summarize(id, &entry.item))
+            .map(|(&id, entry)| summarize(id, entry))
             .collect()
     }
 
@@ -319,6 +368,7 @@ impl Vault {
             Some(record) => Some(
                 self.entries
                     .get(&record)
+                    .filter(|entry| entry.deleted_at.is_none())
                     .ok_or(ClientError::UnknownRecord)?,
             ),
             None => None,
@@ -335,6 +385,17 @@ impl Vault {
                 .ok_or(ClientError::UntrustedServer)?,
         };
         let item = apply(draft, stored.map(|entry| &entry.item))?;
+        self.seal(record, collection_id, revision, item)
+    }
+
+    /// Encrypts an item as the next revision of a record.
+    fn seal(
+        &mut self,
+        record: Uuid,
+        collection_id: Uuid,
+        revision: u64,
+        item: Item,
+    ) -> Result<PreparedSave, ClientError> {
         if self.has_duplicate_otp(record, &item) {
             return Err(ClientError::DuplicateOtp);
         }
@@ -365,6 +426,8 @@ impl Vault {
                 collection: collection_id,
                 revision,
                 item,
+                updated_at: 0,
+                deleted_at: None,
             },
         );
         Ok(PreparedSave {
@@ -379,7 +442,7 @@ impl Vault {
         let others = self
             .entries
             .iter()
-            .filter(|(id, _)| **id != record)
+            .filter(|(id, entry)| **id != record && entry.deleted_at.is_none())
             .flat_map(|(_, entry)| &entry.item.otps);
         item.otps.iter().enumerate().any(|(index, otp)| {
             item.otps[..index]
@@ -389,12 +452,115 @@ impl Vault {
         })
     }
 
-    /// Applies a prepared change after the server stored it.
-    pub fn commit(&mut self, record: Uuid) -> Result<(), ClientError> {
+    /// Verifies and decrypts the history of a record. Only one history is open at a time.
+    pub fn open_history(
+        &mut self,
+        record: Uuid,
+        history: &protocol::History,
+    ) -> Result<HistoryView, ClientError> {
+        let current = self
+            .entries
+            .get(&record)
+            .ok_or(ClientError::UnknownRecord)?;
+        let mut revisions: Vec<Entry> = Vec::new();
+        for old in &history.revisions {
+            let expected = old.id == record
+                && old.collection == current.collection
+                // Strictly descending: two versions of one revision cannot both be true.
+                && old.revision < revisions.last().map_or(current.revision, |last| last.revision);
+            match self.open_record(old) {
+                Ok(entry) if expected => revisions.push(entry),
+                _ => {}
+            }
+        }
+        let view = HistoryView {
+            rejected: history.revisions.len() - revisions.len(),
+            revisions: revisions
+                .iter()
+                .map(|entry| Revision {
+                    revision: entry.revision,
+                    content: summarize(record, entry),
+                })
+                .collect(),
+        };
+        self.history = Some((record, revisions));
+        Ok(view)
+    }
+
+    /// Erases the open history from memory.
+    pub fn close_history(&mut self) {
+        self.history = None;
+    }
+
+    fn old_entry(&self, revision: u64) -> Result<(Uuid, &Entry), ClientError> {
+        let (record, revisions) = self.history.as_ref().ok_or(ClientError::UnknownRecord)?;
+        revisions
+            .iter()
+            .find(|entry| entry.revision == revision)
+            .map(|entry| (*record, entry))
+            .ok_or(ClientError::UnknownRecord)
+    }
+
+    /// Returns one field value from the open history.
+    pub fn reveal_old_field(&self, revision: u64, index: usize) -> Result<&str, ClientError> {
+        let (_, entry) = self.old_entry(revision)?;
+        entry
+            .item
+            .fields
+            .get(index)
+            .map(|field| field.value.expose_secret())
+            .ok_or(ClientError::UnknownRecord)
+    }
+
+    /// Returns the notes from the open history.
+    pub fn reveal_old_notes(&self, revision: u64) -> Result<&str, ClientError> {
+        let (_, entry) = self.old_entry(revision)?;
+        let notes = entry.item.notes.as_ref();
+        Ok(notes.map_or("", |notes| notes.expose_secret()))
+    }
+
+    /// Encrypts the content of an earlier revision as a new one. Nothing is lost: the
+    /// present content becomes part of the history.
+    pub fn prepare_old(&mut self, revision: u64) -> Result<PreparedSave, ClientError> {
+        let (record, entry) = self.old_entry(revision)?;
+        let item = entry.item.clone();
+        let current = self
+            .entries
+            .get(&record)
+            .filter(|entry| entry.deleted_at.is_none())
+            .ok_or(ClientError::UnknownRecord)?;
+        let (collection, next) = (current.collection, current.revision + 1);
+        self.seal(record, collection, next, item)
+    }
+
+    /// Finds records that need attention. `now` is the Unix time.
+    pub fn check_health(&self, now: i64) -> Vec<Finding> {
+        let records = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.deleted_at.is_none())
+            .map(|(id, entry)| (*id, &entry.item, entry.updated_at));
+        health::check(records, now)
+    }
+
+    /// Marks a record as deleted or restored after the server did the same.
+    pub fn set_deleted(&mut self, record: Uuid, at: Option<i64>) -> Result<(), ClientError> {
         let entry = self
+            .entries
+            .get_mut(&record)
+            .ok_or(ClientError::UnknownRecord)?;
+        entry.deleted_at = at;
+        Ok(())
+    }
+
+    /// Applies a prepared change after the server stored it. `now` is the Unix time.
+    pub fn commit(&mut self, record: Uuid, now: i64) -> Result<(), ClientError> {
+        let mut entry = self
             .pending
             .remove(&record)
             .ok_or(ClientError::UnknownRecord)?;
+        entry.updated_at = now;
+        self.seen.insert(record, entry.revision);
         self.entries.insert(record, entry);
         Ok(())
     }
@@ -407,14 +573,15 @@ impl Vault {
             .ok_or(ClientError::UnknownRecord)
     }
 
-    /// Forgets a record after the server deleted it.
+    /// Forgets a record after the server erased it.
     pub fn remove(&mut self, record: Uuid) {
         self.entries.remove(&record);
         self.pending.remove(&record);
     }
 }
 
-fn summarize(id: Uuid, item: &Item) -> Summary {
+fn summarize(id: Uuid, entry: &Entry) -> Summary {
+    let item = &entry.item;
     Summary {
         id,
         kind: item.kind,
@@ -444,6 +611,8 @@ fn summarize(id: Uuid, item: &Item) -> Summary {
             })
             .collect(),
         has_notes: item.notes.is_some(),
+        updated_at: entry.updated_at,
+        deleted_at: entry.deleted_at,
     }
 }
 

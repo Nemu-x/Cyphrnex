@@ -10,6 +10,7 @@ import { useTranslation } from '@cyphrnex/i18n';
 import { IconButton } from '@cyphrnex/ui';
 import { isMultiline, SecretInput, templates, useFieldLabel } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
+import { Generator } from './Generator.tsx';
 import { OtpInput } from './OtpInput.tsx';
 
 interface EditedField {
@@ -31,6 +32,8 @@ interface Props {
 }
 
 let nextKey = 0;
+/** Fields that people choose freely, unlike the token of a service. */
+const generated = new Set(['password', 'passphrase']);
 
 function templateFields(kind: RecordKind): EditedField[] {
   return templates[kind].fields.map(({ name, concealed = false }) => ({
@@ -89,6 +92,8 @@ export function Editor({ vault, source, onSaved, onCancel }: Props) {
   const [otpAccount, setOtpAccount] = useState('');
   const [error, setError] = useState<ErrorCode | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Key of the field that a password is generated for. */
+  const [generating, setGenerating] = useState<number | null>(null);
   const isUri = /^\s*otpauth:/i.test(otp);
 
   function change(key: number, update: Partial<EditedField>) {
@@ -203,20 +208,45 @@ export function Editor({ vault, source, onSaved, onCancel }: Props) {
             </div>
           )}
           {field.concealed ? (
-            <SecretInput
-              label={fieldLabel(field.name) || t('editor.fieldValue')}
-              value={field.value}
-              multiline={isMultiline(field.name)}
-              autoComplete={field.name === 'password' ? 'new-password' : 'off'}
-              onChange={(value) => {
-                change(field.key, { value });
-              }}
-              reveal={
-                record && field.keep !== undefined
-                  ? () => vault.revealField(record.id, field.keep ?? 0)
-                  : undefined
-              }
-            />
+            <>
+              <SecretInput
+                label={fieldLabel(field.name) || t('editor.fieldValue')}
+                value={field.value}
+                multiline={isMultiline(field.name)}
+                autoComplete={field.name === 'password' ? 'new-password' : 'off'}
+                onChange={(value) => {
+                  change(field.key, { value });
+                }}
+                reveal={
+                  record && field.keep !== undefined
+                    ? () => vault.revealField(record.id, field.keep ?? 0)
+                    : undefined
+                }
+              />
+              {generated.has(field.name) &&
+                (generating === field.key ? (
+                  <Generator
+                    vault={vault}
+                    onUse={(value) => {
+                      change(field.key, { value });
+                      setGenerating(null);
+                    }}
+                    onClose={() => {
+                      setGenerating(null);
+                    }}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="link generate"
+                    onClick={() => {
+                      setGenerating(field.key);
+                    }}
+                  >
+                    {t('generator.open')}
+                  </button>
+                ))}
+            </>
           ) : (
             <div className="form-field">
               <label htmlFor={`${id}-value-${String(field.key)}`}>

@@ -2,7 +2,9 @@
 
 use std::{error::Error, process::ExitCode, time::Duration};
 
-use cyphrnex_server::{AppState, Config, MIGRATOR, grant_administrator, router};
+use cyphrnex_server::{
+    AppState, Config, MIGRATOR, grant_administrator, maintenance, reset_second_factor_of, router,
+};
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
@@ -46,10 +48,25 @@ async fn run() -> Result<(), Box<dyn Error>> {
                 Err("there is no account with this email address".into())
             };
         }
-        _ => return Err("usage: cyphrnex-server [grant-admin <email>]".into()),
+        [command, email] if command == "reset-second-factor" => {
+            MIGRATOR.run(&pool).await?;
+            return if reset_second_factor_of(&pool, email).await? {
+                tracing::warn!("the account has no second factor any more");
+                Ok(())
+            } else {
+                Err("there is no account with this email address".into())
+            };
+        }
+        _ => {
+            return Err(
+                "usage: cyphrnex-server [grant-admin <email> | reset-second-factor <email>]".into(),
+            );
+        }
     }
 
     let state = AppState::new(&config, pool.clone()).await?;
+
+    tokio::spawn(maintenance::run(pool.clone()));
 
     let listener = TcpListener::bind(config.bind).await?;
     tracing::info!(address = %listener.local_addr()?, "listening");

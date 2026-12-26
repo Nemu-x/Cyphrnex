@@ -46,7 +46,7 @@ A personal vault is a collection with a single member.
 
 The server releases ciphertext only after OPAQUE has succeeded. A stolen corporate account alone therefore yields neither keys nor ciphertext to attack offline.
 
-**Changing the master password** registers a new OPAQUE record and rewraps the account key. Other sessions end. Data is not re-encrypted. If the old password was known to an attacker, the user also rotates the account key and the personal vault key.
+**Changing the master password** registers a new OPAQUE record and rewraps the account key. Other sessions end, and attempts that started earlier fail. Data is not re-encrypted. If the old password was known to an attacker, the user should also rotate the account key and the personal vault key. **This rotation is not implemented yet.**
 
 ### The server's OPAQUE secret
 
@@ -92,7 +92,7 @@ The signature stops the server from inventing or altering records. Whether that 
 3. The new member's client authenticates its public keys with the one-time secret and pins the organization key.
 4. The administrator's client verifies this and signs a membership certificate. All other members accept only certified keys.
 
-If the server itself sends the link by email, this protection is lost. The two people must then compare a fingerprint, and until they do the member is shown as unverified. A web client delivered by a malicious server can defeat all of this; see the [threat model](threat-model.md).
+If the server itself sends the link by email, this protection is lost. The two people must then compare a fingerprint, and until they do the member is shown as unverified. A web client delivered by a malicious server can defeat all of this; see the [threat model](../THREAT-MODEL.md).
 
 **Sharing a key.** The sender seals the collection key to the member's public key and signs the result together with the collection, its key version, both accounts and the recipient's public key. Sealing alone does not show who sealed, so without the signature the server could plant a collection key of its own. Recipients accept keys only from certified members. Whether that member was allowed to share still depends on the server.
 

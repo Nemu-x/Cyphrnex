@@ -7,13 +7,13 @@ use cyphrnex_crypto::{
     wrap_personal_key,
 };
 use cyphrnex_protocol::{
-    AccountKeys, Collection, LoginChallenge, LoginFinish, LoginStart, PasswordCredential,
-    RecoverAccount, RecoverChallenge, RecoverFinish, RecoverLookup, RecoverStart,
-    RecoveryCredential, RegisterFinish, RegisterStart, RegistrationChallenge, Session,
-    normalize_email,
+    AccountKeys, Collection, LoginChallenge, LoginFinish, LoginStart, PasswordChangeFinish,
+    PasswordChangeStart, PasswordCredential, RecoverAccount, RecoverChallenge, RecoverFinish,
+    RecoverLookup, RecoverStart, RecoveryCredential, RegisterFinish, RegisterStart,
+    RegistrationChallenge, Session, normalize_email,
     password::{ClientRegister, ClientSignIn, ExportKey, KdfParams},
 };
-use cyphrnex_vault::SecretString;
+use cyphrnex_vault::{SecretString, password_strength};
 use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -22,6 +22,8 @@ use crate::{ClientError, Vault};
 
 const MIN_PASSWORD_CHARS: usize = 12;
 const MAX_PASSWORD_BYTES: usize = 1024;
+/// More than 10^8 guesses, each of which costs a full Argon2id run.
+const MIN_STRENGTH: u8 = 3;
 
 pub(crate) fn id(uuid: Uuid) -> Id {
     Id(uuid.into_bytes())
@@ -40,44 +42,48 @@ fn normalize_password(password: &str) -> Zeroizing<Vec<u8>> {
     Zeroizing::new(normalized.as_bytes().to_vec())
 }
 
-fn new_password(password: &str) -> Result<Zeroizing<Vec<u8>>, ClientError> {
+/// `email` is what an attacker would try first.
+fn new_password(password: &str, email: &str) -> Result<Zeroizing<Vec<u8>>, ClientError> {
     if password.nfc().count() < MIN_PASSWORD_CHARS {
         return Err(ClientError::PasswordTooShort);
     }
     if password.len() > MAX_PASSWORD_BYTES {
         return Err(ClientError::PasswordTooLong);
     }
+    // Everything depends on this one password, so a guessable one is refused.
+    if password_strength(password, &[email]) < MIN_STRENGTH {
+        return Err(ClientError::PasswordTooWeak);
+    }
     Ok(normalize_password(password))
 }
 
-/// Finishes the password exchange and creates both ways to open the account key.
-fn credentials(
+fn password_credential(
     exchange: ClientRegister,
     challenge: &RegistrationChallenge,
     account_key: &AccountKey,
     context: &AccountContext,
-) -> Result<(PasswordCredential, RecoveryCredential, SecretString), ClientError> {
+) -> Result<PasswordCredential, ClientError> {
     let kdf = KdfParams::MINIMUM;
     let (upload, export_key) = exchange.finish(challenge.response.as_ref(), kdf)?;
     let unlock_key = UnlockKey::from_opaque_export_key(&export_key, context.account);
+    Ok(PasswordCredential {
+        upload: upload.into(),
+        kdf,
+        wrapped_account_key: wrap_account_key(account_key, &unlock_key, context)?.into(),
+    })
+}
+
+fn recovery_credential(
+    account_key: &AccountKey,
+    context: &AccountContext,
+) -> Result<(RecoveryCredential, SecretString), ClientError> {
     let code = RecoveryCode::generate()?;
-    Ok((
-        PasswordCredential {
-            upload: upload.into(),
-            kdf,
-            wrapped_account_key: wrap_account_key(account_key, &unlock_key, context)?.into(),
-        },
-        RecoveryCredential {
-            verifier: code.proof(context.account).verifier().to_vec().into(),
-            wrapped_account_key: wrap_account_key_for_recovery(
-                account_key,
-                &code.key(context.account),
-                context,
-            )?
-            .into(),
-        },
-        code.to_text(),
-    ))
+    let key = code.key(context.account);
+    let credential = RecoveryCredential {
+        verifier: code.proof(context.account).verifier().to_vec().into(),
+        wrapped_account_key: wrap_account_key_for_recovery(account_key, &key, context)?.into(),
+    };
+    Ok((credential, code.to_text()))
 }
 
 /// Creating an account.
@@ -93,7 +99,7 @@ impl Registration {
         password: &str,
     ) -> Result<(Self, RegisterStart), ClientError> {
         let email = email(email_text)?;
-        let (exchange, request) = ClientRegister::start(&new_password(password)?)?;
+        let (exchange, request) = ClientRegister::start(&new_password(password, &email)?)?;
         let message = RegisterStart {
             email,
             registration_code: registration_code.trim().to_owned(),
@@ -114,8 +120,8 @@ impl Registration {
             key_version: 1,
         };
         let account_key = AccountKey::generate()?;
-        let (password, recovery, code) =
-            credentials(self.exchange, challenge, &account_key, &context)?;
+        let password = password_credential(self.exchange, challenge, &account_key, &context)?;
+        let (recovery, code) = recovery_credential(&account_key, &context)?;
         let sealing = SealingKeyPair::generate()?;
         let signing = SigningKeyPair::generate()?;
 
@@ -219,6 +225,51 @@ impl Unlock {
     }
 }
 
+/// Replacing the master password of an unlocked vault.
+pub struct PasswordChange {
+    exchange: ClientRegister,
+}
+
+impl PasswordChange {
+    /// Checks the new password and returns the first message.
+    pub fn start(
+        vault: &Vault,
+        password: &str,
+    ) -> Result<(Self, PasswordChangeStart), ClientError> {
+        let (exchange, request) = ClientRegister::start(&new_password(password, vault.email())?)?;
+        let message = PasswordChangeStart {
+            request: request.into(),
+        };
+        Ok((Self { exchange }, message))
+    }
+
+    /// Protects the unchanged account key with the new password.
+    pub fn finish(
+        self,
+        vault: &Vault,
+        challenge: &RegistrationChallenge,
+    ) -> Result<PasswordChangeFinish, ClientError> {
+        let (account_key, context) = vault.account_key();
+        // Otherwise the server could bind the password to another account.
+        if id(challenge.account) != context.account {
+            return Err(ClientError::UntrustedServer);
+        }
+        Ok(PasswordChangeFinish {
+            attempt: challenge.attempt,
+            password: password_credential(self.exchange, challenge, account_key, context)?,
+        })
+    }
+}
+
+/// Creates a new recovery code for an unlocked vault. Send the credential only after
+/// the person saved the code.
+pub fn renew_recovery_code(
+    vault: &Vault,
+) -> Result<(RecoveryCredential, SecretString), ClientError> {
+    let (account_key, context) = vault.account_key();
+    recovery_credential(account_key, context)
+}
+
 /// Setting a new master password with a recovery code.
 pub struct Recovery {
     code: RecoveryCode,
@@ -235,7 +286,7 @@ impl Recovery {
     ) -> Result<(Self, RecoverLookup), ClientError> {
         let email = email(email_text)?;
         let code = RecoveryCode::parse(code)?;
-        let (exchange, request) = ClientRegister::start(&new_password(new_password_text)?)?;
+        let (exchange, request) = ClientRegister::start(&new_password(new_password_text, &email)?)?;
         let state = Self {
             code,
             exchange,
@@ -269,8 +320,8 @@ impl Recovery {
             &self.code.key(context.account),
             &context,
         )?;
-        let (password, recovery, code) =
-            credentials(self.exchange, registration, &account_key, &context)?;
+        let password = password_credential(self.exchange, registration, &account_key, &context)?;
+        let (recovery, code) = recovery_credential(&account_key, &context)?;
         let message = RecoverFinish {
             attempt: registration.attempt,
             password,
@@ -297,17 +348,25 @@ mod tests {
     #[test]
     fn new_passwords_have_limits() {
         assert_eq!(
-            new_password("elevenchars"),
+            new_password("elevenchars", ""),
             Err(ClientError::PasswordTooShort)
         );
         // Combining marks do not count twice.
         assert_eq!(
-            new_password(&"и\u{306}".repeat(11)),
+            new_password(&"и\u{306}".repeat(11), ""),
             Err(ClientError::PasswordTooShort)
         );
-        assert!(new_password("twelve chars").is_ok());
+        assert!(new_password("twelve chars and more", "").is_ok());
         assert_eq!(
-            new_password(&"a".repeat(1025)),
+            new_password("password1234", ""),
+            Err(ClientError::PasswordTooWeak)
+        );
+        assert_eq!(
+            new_password("alice@example.com", "alice@example.com"),
+            Err(ClientError::PasswordTooWeak)
+        );
+        assert_eq!(
+            new_password(&"a".repeat(1025), ""),
             Err(ClientError::PasswordTooLong)
         );
     }

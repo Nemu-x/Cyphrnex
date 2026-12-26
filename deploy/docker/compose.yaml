@@ -16,12 +16,17 @@ services:
       CYPHRNEX_TLS: ${CYPHRNEX_TLS:-off}
       CYPHRNEX_LOG: ${CYPHRNEX_LOG:-info}
       CYPHRNEX_SETUP_CODE: ${CYPHRNEX_SETUP_CODE:-}
+      CYPHRNEX_BACKUP_RECIPIENT: ${CYPHRNEX_BACKUP_RECIPIENT:-}
+      CYPHRNEX_BACKUP_HOURS: ${CYPHRNEX_BACKUP_HOURS:-24}
+      CYPHRNEX_BACKUP_KEEP: ${CYPHRNEX_BACKUP_KEEP:-14}
       CYPHRNEX_DATABASE_URL: postgres://cyphrnex:${POSTGRES_PASSWORD:?run setup first, see docs/operations/docker.md}@postgres/cyphrnex
     ports:
       - 127.0.0.1:${CYPHRNEX_PORT:-8088}:8080
     volumes:
       # Holds the server secret. Without it no master password works: back it up.
       - data:/data
+      # Encrypted backups. Set a directory on another disk, see docs/operations/backup.md.
+      - ${CYPHRNEX_BACKUP_DIRECTORY:-backups}:/backups
     networks: [frontend, database]
     read_only: true
     tmpfs:
@@ -52,5 +57,6 @@ networks:
     internal: true
 
 volumes:
+  backups:
   data:
   postgres:

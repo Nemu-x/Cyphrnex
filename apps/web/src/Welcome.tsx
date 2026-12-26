@@ -4,11 +4,14 @@ import {
   type ErrorCode,
   type OpenVault,
   type PendingRecoveryCode,
+  type SecondFactor,
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { Icon } from '@cyphrnex/ui';
-import { SecretInput, useCopy } from '@cyphrnex/vault-ui';
+import { SecondFactorForm, SecretInput } from '@cyphrnex/vault-ui';
 import { useEffect, useId, useState, type ReactNode } from 'react';
+import { NewPassword, newPasswordProblem } from './NewPassword.tsx';
+import { SaveCode } from './SaveCode.tsx';
 
 type Mode = 'signIn' | 'register' | 'recover';
 const modes: Mode[] = ['signIn', 'register', 'recover'];
@@ -25,6 +28,8 @@ export function Welcome({ accounts, onOpen }: Props) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [repeated, setRepeated] = useState('');
+  const [minLength, setMinLength] = useState(12);
+  const [secondFactor, setSecondFactor] = useState<SecondFactor | null>(null);
   const [code, setCode] = useState('');
   const [pending, setPending] = useState<PendingRecoveryCode | null>(null);
   const [notice, setNotice] = useState<'registered' | 'recovered' | null>(null);
@@ -34,9 +39,11 @@ export function Welcome({ accounts, onOpen }: Props) {
 
   useEffect(() => {
     let current = true;
-    accounts.setupNeeded().then(
-      (needed) => {
-        if (!current || !needed) return;
+    accounts.setup().then(
+      ({ needed, minPasswordLength }) => {
+        if (!current) return;
+        setMinLength(minPasswordLength);
+        if (!needed) return;
         setIsSetup(true);
         setMode('register');
       },
@@ -62,7 +69,9 @@ export function Welcome({ accounts, onOpen }: Props) {
 
   async function submit() {
     if (mode === 'signIn') {
-      onOpen(await accounts.signIn(email, password));
+      const result = await accounts.signIn(email, password);
+      if ('vault' in result) onOpen(result.vault);
+      else setSecondFactor(result.secondFactor);
     } else if (mode === 'register') {
       const vaultName = t('vault.personal');
       setPending(await accounts.register({ email, password, registrationCode: code, vaultName }));
@@ -111,14 +120,32 @@ export function Welcome({ accounts, onOpen }: Props) {
     );
   }
 
+  if (secondFactor) {
+    return (
+      <Frame>
+        <SecondFactorForm
+          factor={secondFactor}
+          onOpen={onOpen}
+          onCancel={() => {
+            secondFactor.cancel();
+            setSecondFactor(null);
+            leave('signIn');
+          }}
+        />
+      </Frame>
+    );
+  }
+
   return (
     <Frame>
       <form
         className="form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (mode !== 'signIn' && password !== repeated) {
-            setError('passwordsDiffer');
+          const problem =
+            mode === 'signIn' ? null : newPasswordProblem({ password, repeated }, minLength);
+          if (problem) {
+            setError(problem);
             return;
           }
           void run(submit);
@@ -149,23 +176,24 @@ export function Welcome({ accounts, onOpen }: Props) {
         {mode !== 'signIn' && (
           <SecretInput key={mode} label={t(codeLabel)} value={code} onChange={setCode} required />
         )}
-        <SecretInput
-          key={`password-${mode}`}
-          label={t(mode === 'recover' ? 'welcome.newPassword' : 'welcome.password')}
-          value={password}
-          onChange={setPassword}
-          required
-          autoComplete={mode === 'signIn' ? 'current-password' : 'new-password'}
-          {...(mode === 'signIn' ? {} : { hint: t('welcome.passwordHint') })}
-        />
-        {mode !== 'signIn' && (
+        {mode === 'signIn' ? (
           <SecretInput
-            key={`repeated-${mode}`}
-            label={t('welcome.repeatPassword')}
-            value={repeated}
-            onChange={setRepeated}
+            label={t('welcome.password')}
+            value={password}
+            onChange={setPassword}
             required
-            autoComplete="new-password"
+            autoComplete="current-password"
+          />
+        ) : (
+          <NewPassword
+            key={`new-password-${mode}`}
+            label={t(mode === 'recover' ? 'welcome.newPassword' : 'welcome.password')}
+            value={{ password, repeated }}
+            minLength={minLength}
+            onChange={(next) => {
+              setPassword(next.password);
+              setRepeated(next.repeated);
+            }}
           />
         )}
         <p className="error" role="alert">
@@ -206,77 +234,5 @@ function Frame({ children }: { children: ReactNode }) {
       </div>
       {children}
     </main>
-  );
-}
-
-interface SaveCodeProps {
-  pending: PendingRecoveryCode;
-  busy: boolean;
-  error: ErrorCode | null;
-  onConfirm: () => void;
-  onCancel: () => void;
-}
-
-/** Nothing is stored until the person proves that the code was saved. */
-function SaveCode({ pending, busy, error, onConfirm, onCancel }: SaveCodeProps) {
-  const { t } = useTranslation();
-  const id = useId();
-  const { message, copy } = useCopy();
-  const [typed, setTyped] = useState('');
-  const [mismatch, setMismatch] = useState(false);
-  const lastGroup = pending.code.split('-').at(-1);
-
-  return (
-    <form
-      className="form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const matches = typed.trim().toUpperCase() === lastGroup;
-        setMismatch(!matches);
-        if (matches) onConfirm();
-      }}
-    >
-      <h1>{t('welcome.saveCode')}</h1>
-      <p>{t('welcome.saveCodeHint')}</p>
-      <output className="recovery-code mono">{pending.code}</output>
-      <button
-        type="button"
-        className="secondary"
-        onClick={() => {
-          void copy(t('welcome.recoveryCode'), pending.code);
-        }}
-      >
-        {t('field.copy', { field: t('welcome.recoveryCode') })}
-      </button>
-      <p className="message" role="status">
-        {message}
-      </p>
-      <div className="form-field">
-        <label htmlFor={`${id}-check`}>{t('welcome.lastGroup')}</label>
-        <input
-          id={`${id}-check`}
-          type="text"
-          className="mono"
-          autoComplete="off"
-          spellCheck={false}
-          required
-          value={typed}
-          onChange={(event) => {
-            setTyped(event.target.value);
-          }}
-        />
-      </div>
-      <p className="error" role="alert">
-        {mismatch ? t('error.codeMismatch') : error && t(`error.${error}`)}
-      </p>
-      <div className="form-actions">
-        <button type="submit" className="primary" disabled={busy}>
-          {t('welcome.codeSaved')}
-        </button>
-        <button type="button" className="secondary" onClick={onCancel}>
-          {t('common.cancel')}
-        </button>
-      </div>
-    </form>
   );
 }

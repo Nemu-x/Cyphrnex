@@ -3,6 +3,7 @@ import type { RecordKind, RecordSummary } from '@cyphrnex/api-client';
 export type View =
   | { by: 'all' }
   | { by: 'favorites' }
+  | { by: 'trash' }
   | { by: 'kind'; kind: RecordKind }
   | { by: 'tag'; tag: string };
 
@@ -11,13 +12,20 @@ export function subtitleOf(record: RecordSummary): string {
   return visible?.value ?? record.urls[0] ?? record.otps[0]?.account ?? '';
 }
 
+/** Everything that is not in the trash. */
+export function activeRecords(records: RecordSummary[]) {
+  return records.filter((record) => record.deletedAt === null);
+}
+
 /** Summaries contain no concealed values, so a query never matches them. */
 export function filterRecords(records: RecordSummary[], view: View, query: string) {
   const needle = query.trim().toLocaleLowerCase();
   return records
+    .filter((record) => (record.deletedAt !== null) === (view.by === 'trash'))
     .filter((record) => {
       switch (view.by) {
         case 'all':
+        case 'trash':
           return true;
         case 'favorites':
           return record.favorite;

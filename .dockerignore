@@ -14,6 +14,7 @@
 !scripts/npm-licenses.mjs
 !deploy/docker/rust-licenses.sh
 !deploy/docker/nginx
+!deploy/docker/backup.sh
 !deploy/docker/entrypoint.sh
 **/node_modules
 **/dist

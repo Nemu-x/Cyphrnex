@@ -7,10 +7,10 @@ Bitwarden documents its practices publicly. We adopt what fits, but **no code**:
 | Password hardening | PBKDF2 with 600,000 rounds, or Argon2id with 32 MiB, 6 passes, 4 lanes | Argon2id with at least 64 MiB, 3 passes, 1 lane |
 | What the server learns at sign-in | A hash of the master password | Nothing that can be replayed, through OPAQUE |
 | Administrators and vaults | Cannot see master passwords | Same, tested |
-| Two-step login | Recommended, can be required by policy | **Missing**, first in 0.2, required for administrators |
-| Check for leaked master passwords | Have I Been Pwned | Planned for 0.2, optional, because installations may be offline |
-| Session and vault timeout | Policy | Fixed at 10 minutes, session 1 hour. Policy in 0.2 |
-| Master password requirements | Policy | At least 12 characters. Policy in 0.2 |
+| Two-step login | Recommended, can be required by policy | Authenticator apps and passkeys. Always required for administrators, for others by rule |
+| Check for leaked master passwords | Have I Been Pwned | Left out: installations may be offline, and no part of a password may leave the device. Easily guessed ones are refused |
+| Session and vault timeout | Policy | Choice of the person, limited by a rule |
+| Master password requirements | Policy | At least 12 characters, more by rule, and not easy to guess |
 | Event log | Paid plans | Planned for 0.3, for everyone |
 | Required single sign-on | Policy | Planned with identity providers |
 | Account recovery by the organization | Optional enrolment, visible to members | Same principle, decided in ADR 0005, not built |

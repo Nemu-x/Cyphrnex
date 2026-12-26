@@ -2,13 +2,13 @@
 
 use axum::{
     extract::{FromRequestParts, Request, State},
-    http::{HeaderMap, HeaderValue, Method, header, request::Parts},
+    http::{HeaderMap, HeaderName, HeaderValue, Method, header, request::Parts},
     middleware::Next,
-    response::Response,
+    response::{IntoResponseParts, Response, ResponseParts},
 };
 use data_encoding::BASE64URL_NOPAD;
 use sha2::{Digest, Sha256};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
 
 use crate::{AppState, error::ApiError};
@@ -18,11 +18,47 @@ const COOKIE: &str = "__Host-cyphrnex";
 /// Sent by clients that cannot use cookies. Other websites cannot set it without
 /// permission, which this server never gives.
 const CLIENT_HEADER: &str = "x-cyphrnex-client";
+/// The account a client has unlocked. Tabs share their cookie, so without it a tab
+/// could change an account that somebody else signed in to in the meantime.
+const ACCOUNT_HEADER: &str = "x-cyphrnex-account";
+/// Carries a replaced token to clients that cannot use cookies.
+const TOKEN_HEADER: HeaderName = HeaderName::from_static("x-cyphrnex-token");
 
 /// Proof that a request belongs to a signed-in account.
 pub(crate) struct CurrentAccount {
     pub(crate) id: Uuid,
-    token_hash: Vec<u8>,
+    /// Identifies the session. Not its token.
+    pub(crate) session: Uuid,
+    wants_token: bool,
+}
+
+/// The account also proved recently that it knows the master password. Needed for
+/// every change of how the account is opened.
+pub(crate) struct ConfirmedAccount {
+    pub(crate) id: Uuid,
+    pub(crate) session: Uuid,
+    wants_token: bool,
+}
+
+/// A replaced session token, to be added to the response.
+pub(crate) struct NewToken {
+    token: String,
+    wants_token: bool,
+}
+
+impl IntoResponseParts for NewToken {
+    type Error = ApiError;
+
+    fn into_response_parts(self, mut parts: ResponseParts) -> Result<ResponseParts, ApiError> {
+        let (name, value) = if self.wants_token {
+            let token = HeaderValue::from_str(&self.token).map_err(|_| ApiError::Internal)?;
+            (TOKEN_HEADER, token)
+        } else {
+            (header::SET_COOKIE, set_cookie(&self.token)?)
+        };
+        parts.headers_mut().insert(name, value);
+        Ok(parts)
+    }
 }
 
 fn hash(token: &str) -> Vec<u8> {
@@ -51,21 +87,74 @@ pub(crate) fn wants_token(headers: &HeaderMap) -> bool {
     headers.contains_key(CLIENT_HEADER)
 }
 
-/// Creates a session and returns its token, which is not stored.
-pub(crate) async fn create(pool: &PgPool, account: Uuid) -> Result<String, ApiError> {
+/// Recognizes the browser roughly, so that people can tell their sessions apart.
+/// The header itself is not kept: it would identify a device rather precisely.
+fn describe(headers: &HeaderMap) -> String {
+    let agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    let find = |known: &[(&str, &'static str)]| {
+        known
+            .iter()
+            .find(|(mark, _)| agent.contains(mark))
+            .map(|(_, name)| *name)
+    };
+    // Order matters: most browsers also claim to be older ones.
+    let browser = find(&[
+        ("Edg", "Edge"),
+        ("OPR/", "Opera"),
+        ("Firefox/", "Firefox"),
+        ("Chrome/", "Chrome"),
+        ("Safari/", "Safari"),
+    ]);
+    let system = find(&[
+        ("Android", "Android"),
+        ("iPhone", "iOS"),
+        ("iPad", "iPadOS"),
+        ("Windows", "Windows"),
+        ("Mac OS X", "macOS"),
+        ("Linux", "Linux"),
+    ]);
+    let extension = wants_token(headers).then_some("Extension");
+    let parts: Vec<_> = [extension, browser, system].into_iter().flatten().collect();
+    parts.join(", ")
+}
+
+fn random_token() -> Result<String, ApiError> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).map_err(|_| ApiError::Internal)?;
-    let token = BASE64URL_NOPAD.encode(&bytes);
-    sqlx::query(
-        "DELETE FROM sessions
-         WHERE last_used_at < now() - interval '1 hour' OR created_at < now() - interval '12 hours'",
-    )
-    .execute(pool)
-    .await?;
-    sqlx::query("INSERT INTO sessions (token_hash, account_id) VALUES ($1, $2)")
+    Ok(BASE64URL_NOPAD.encode(&bytes))
+}
+
+/// Replaces the token of a session, so that a stolen copy never gains the rights that
+/// the session is about to get.
+async fn replace_token(
+    connection: &mut PgConnection,
+    session: Uuid,
+    wants_token: bool,
+) -> Result<NewToken, ApiError> {
+    let token = random_token()?;
+    sqlx::query("UPDATE sessions SET token_hash = $2 WHERE id = $1")
+        .bind(session)
+        .bind(hash(&token))
+        .execute(connection)
+        .await?;
+    Ok(NewToken { token, wants_token })
+}
+
+/// Creates a session and returns its token, which is not stored.
+pub(crate) async fn create(
+    connection: &mut PgConnection,
+    account: Uuid,
+    headers: &HeaderMap,
+) -> Result<String, ApiError> {
+    let token = random_token()?;
+    sqlx::query("INSERT INTO sessions (token_hash, account_id, client) VALUES ($1, $2, $3)")
         .bind(hash(&token))
         .bind(account)
-        .execute(pool)
+        .bind(describe(headers))
+        .execute(connection)
         .await?;
     Ok(token)
 }
@@ -84,10 +173,28 @@ pub(crate) fn clear_cookie() -> HeaderValue {
     )
 }
 
+impl ConfirmedAccount {
+    /// See [`replace_token`].
+    pub(crate) async fn replace_token(
+        &self,
+        connection: &mut PgConnection,
+    ) -> Result<NewToken, ApiError> {
+        replace_token(connection, self.session, self.wants_token).await
+    }
+}
+
 impl CurrentAccount {
+    /// See [`replace_token`].
+    pub(crate) async fn replace_token(
+        &self,
+        connection: &mut PgConnection,
+    ) -> Result<NewToken, ApiError> {
+        replace_token(connection, self.session, self.wants_token).await
+    }
+
     pub(crate) async fn end_session(&self, pool: &PgPool) -> Result<(), ApiError> {
-        sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
-            .bind(&self.token_hash)
+        sqlx::query("DELETE FROM sessions WHERE id = $1")
+            .bind(self.session)
             .execute(pool)
             .await?;
         Ok(())
@@ -105,19 +212,62 @@ impl FromRequestParts<AppState> for CurrentAccount {
             .or_else(|| cookie(&parts.headers))
             .ok_or(ApiError::Unauthenticated)?;
         let token_hash = hash(token);
-        let id = sqlx::query_scalar(
+        // Clients that may stay open longer than an hour need a session as long.
+        let row = sqlx::query(
             "UPDATE sessions SET last_used_at = now()
              WHERE token_hash = $1
-               AND last_used_at > now() - interval '1 hour'
+               AND last_used_at > now() - make_interval(mins =>
+                   (SELECT greatest(60, max_lock_minutes) FROM policies))
                AND created_at > now() - interval '12 hours'
                AND NOT (SELECT disabled FROM accounts WHERE id = account_id)
-             RETURNING account_id",
+             RETURNING account_id, id",
         )
         .bind(&token_hash)
         .fetch_optional(&state.pool)
         .await?
         .ok_or(ApiError::Unauthenticated)?;
-        Ok(Self { id, token_hash })
+        let id: Uuid = row.try_get("account_id")?;
+        if let Some(expected) = parts.headers.get(ACCOUNT_HEADER)
+            && expected.as_bytes() != id.to_string().as_bytes()
+        {
+            return Err(ApiError::Unauthenticated);
+        }
+        Ok(Self {
+            id,
+            session: row.try_get("id")?,
+            wants_token: wants_token(&parts.headers),
+        })
+    }
+}
+
+impl FromRequestParts<AppState> for ConfirmedAccount {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let CurrentAccount {
+            id,
+            session,
+            wants_token,
+        } = CurrentAccount::from_request_parts(parts, state).await?;
+        let recent: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM sessions
+             WHERE id = $1 AND confirmed_at > now() - interval '10 minutes')",
+        )
+        .bind(session)
+        .fetch_one(&state.pool)
+        .await?;
+        if recent {
+            Ok(Self {
+                id,
+                session,
+                wants_token,
+            })
+        } else {
+            Err(ApiError::ConfirmationRequired)
+        }
     }
 }
 
@@ -137,5 +287,38 @@ pub(crate) async fn check_origin(
         Ok(next.run(request).await)
     } else {
         Err(ApiError::ForeignOrigin)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn describes_browsers_without_details() {
+        let describe = |agent: &'static str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::USER_AGENT, HeaderValue::from_static(agent));
+            describe(&headers)
+        };
+        for (agent, expected) in [
+            (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) \
+                 Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0",
+                "Edge, Windows",
+            ),
+            (
+                "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
+                "Firefox, Linux",
+            ),
+            (
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 \
+                 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+                "Safari, iOS",
+            ),
+            ("<script>", ""),
+        ] {
+            assert_eq!(describe(agent), expected);
+        }
     }
 }

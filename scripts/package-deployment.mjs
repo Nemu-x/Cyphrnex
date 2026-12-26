@@ -23,4 +23,5 @@ for (const file of ['compose.server.yaml', 'setup.sh', 'setup.ps1']) {
   copyFileSync(join(source, file), join(output, file));
 }
 copyFileSync('docs/operations/docker.md', join(output, 'README.md'));
+copyFileSync('docs/operations/backup.md', join(output, 'backup.md'));
 copyFileSync('LICENSE', join(output, 'LICENSE'));

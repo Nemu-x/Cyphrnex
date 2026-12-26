@@ -10,3 +10,5 @@ An ADR records one decision, the evidence behind it and its consequences. *Propo
 | [0004](0004-toolchain-and-dependencies.md) | Toolchain, dependency and version policy | Accepted |
 | [0005](0005-cryptographic-design.md) | OPAQUE, per-collection keys, recovery and sharing | Accepted, external review pending |
 | [0006](0006-administrators.md) | First administrator at setup, invitations, identity providers | Accepted |
+| [0007](0007-second-factors-and-sessions.md) | Second factors, sessions, sensitive changes | Accepted within the roadmap |
+| [0008](0008-backups.md) | Encrypted backups to a public key | Accepted within the roadmap |

@@ -1,6 +1,6 @@
 use cyphrnex_crypto::CryptoError;
 use cyphrnex_protocol::password::PasswordError;
-use cyphrnex_vault::{DocumentError, OtpError};
+use cyphrnex_vault::{DocumentError, GeneratorError, OtpError};
 
 /// Why an operation of the client core failed. Never contains secrets.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
@@ -14,6 +14,15 @@ pub enum ClientError {
     /// The new master password is unreasonably long.
     #[error("the master password is too long")]
     PasswordTooLong,
+    /// The new master password is easy to guess.
+    #[error("the master password is easy to guess")]
+    PasswordTooWeak,
+    /// The rules for a generated password are invalid.
+    #[error("the rules for the password are invalid")]
+    InvalidRules,
+    /// The device provides no secure random data.
+    #[error("secure random data is unavailable")]
+    RandomUnavailable,
     /// Wrong email address or master password.
     #[error("the email address or master password is wrong")]
     WrongPassword,
@@ -53,8 +62,18 @@ impl From<CryptoError> for ClientError {
     fn from(error: CryptoError) -> Self {
         match error {
             CryptoError::InvalidRecoveryCode => Self::InvalidRecoveryCode,
+            CryptoError::RandomUnavailable => Self::RandomUnavailable,
             CryptoError::TooLarge => Self::TooLarge,
             _ => Self::UntrustedServer,
+        }
+    }
+}
+
+impl From<GeneratorError> for ClientError {
+    fn from(error: GeneratorError) -> Self {
+        match error {
+            GeneratorError::InvalidRules => Self::InvalidRules,
+            GeneratorError::Random => Self::RandomUnavailable,
         }
     }
 }

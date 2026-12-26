@@ -1,5 +1,17 @@
-import { CodedError, type OpenVault, type RecordDraft } from '@cyphrnex/api-client';
-import { createFakeAccounts, createFakeVault, fakeRecoveryCode } from '@cyphrnex/api-client/fake';
+import {
+  CodedError,
+  type Administration,
+  type OpenVault,
+  type RecordDraft,
+} from '@cyphrnex/api-client';
+import {
+  createFakeAccounts,
+  createFakeVault,
+  fakeBackupCodes,
+  fakeCode,
+  fakePolicies,
+  fakeRecoveryCode,
+} from '@cyphrnex/api-client/fake';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
@@ -132,6 +144,170 @@ describe('account', () => {
   });
 });
 
+describe('second factor', () => {
+  it('is asked for after the password', async () => {
+    const user = userEvent.setup();
+    render(<App accounts={createFakeAccounts(sampleVault(), PASSWORD, { secondFactor: true })} />);
+    await user.type(screen.getByLabelText('Email'), 'alice@example.com');
+    await user.type(screen.getByLabelText('Master password'), PASSWORD);
+    await user.click(button('Sign in and unlock'));
+    const code = await screen.findByLabelText('Code from your authenticator app');
+    expect(screen.queryByRole('navigation')).toBeNull();
+    await user.type(code, '000000');
+    await user.click(button('Continue'));
+    expect((await screen.findByRole('alert')).textContent).toContain('code is wrong');
+    await user.clear(code);
+    await user.type(code, fakeCode);
+    await user.click(button('Continue'));
+    await screen.findByRole('navigation');
+    expect(titles()).toHaveLength(2);
+  });
+
+  it('has to be set up first if the server requires it', async () => {
+    const user = userEvent.setup();
+    const vault = createFakeVault([login('GitHub', 'dev-team')], { enrolmentRequired: true });
+    render(<App accounts={createFakeAccounts(vault, PASSWORD)} />);
+    await user.type(screen.getByLabelText('Email'), 'alice@example.com');
+    await user.type(screen.getByLabelText('Master password'), PASSWORD);
+    await user.click(button('Sign in and unlock'));
+    await screen.findByRole('heading', { name: 'Set up a second factor' });
+    await user.click(await screen.findByRole('button', { name: 'Set up' }));
+
+    // The server wants the master password again, then the same step continues.
+    await user.type(await screen.findByLabelText('Master password'), 'wrong');
+    await user.click(button('Confirm it is you'));
+    expect((await screen.findByText(/master password is wrong/)).textContent).toBeTruthy();
+    await user.clear(screen.getByLabelText('Master password'));
+    await user.type(screen.getByLabelText('Master password'), PASSWORD);
+    await user.click(button('Confirm it is you'));
+    await user.type(await screen.findByLabelText('Code shown by the app'), fakeCode);
+    await user.click(button('Activate'));
+    for (const code of fakeBackupCodes) expect(await screen.findByText(code)).toBeTruthy();
+    expect(screen.queryByRole('navigation')).toBeNull();
+    await user.click(button('I saved the codes'));
+    await screen.findByRole('navigation');
+    expect(document.body.innerHTML).not.toContain(fakeBackupCodes[0]);
+  });
+});
+
+describe('security settings', () => {
+  it('lists sessions and ends others', async () => {
+    const user = await unlock();
+    await user.click(button('Settings'));
+    expect(await screen.findByText(/Firefox, Windows · this session/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Sign out: Firefox, Windows' })).toBeNull();
+    await user.click(button('Sign out: Chrome, Android'));
+    await waitFor(() => {
+      expect(screen.queryByText('Chrome, Android')).toBeNull();
+    });
+  });
+
+  it('changes the master password and renews the recovery code', async () => {
+    const vault = sampleVault();
+    const change = vi.spyOn(vault.security, 'changePassword');
+    const user = await unlock(vault);
+    await user.click(button('Settings'));
+    await user.type(await screen.findByLabelText('Current master password'), PASSWORD);
+    await user.type(screen.getByLabelText('New master password'), 'short');
+    await user.type(screen.getByLabelText('Repeat the master password'), 'short');
+    await user.click(button('Change master password'));
+    expect(screen.getByText('The master password is too short.')).toBeTruthy();
+    expect(change).not.toHaveBeenCalled();
+    for (const label of ['New master password', 'Repeat the master password']) {
+      await user.clear(screen.getByLabelText(label));
+      await user.type(screen.getByLabelText(label), 'another synthetic password');
+    }
+    await user.click(button('Change master password'));
+    expect(await screen.findByText('The master password was changed.')).toBeTruthy();
+    expect(change).toHaveBeenCalledWith('another synthetic password');
+
+    await user.click(button('Create a new recovery code'));
+    await user.type(screen.getByLabelText(/last five characters/), 'hhhhh');
+    await user.click(button('I saved the code'));
+    expect(await screen.findByText('The new recovery code is active.')).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain(fakeRecoveryCode);
+  });
+
+  it('limits the time until locking to the rules of the server', async () => {
+    localStorage.setItem('cyphrnex.lockMinutes', '480');
+    const vault = createFakeVault([], { policies: { maxLockMinutes: 5 } });
+    const user = await unlock(vault);
+    await user.click(button('Settings'));
+    const select = screen.getByLabelText('Lock without input after');
+    expect([...select.querySelectorAll('option')].map((option) => option.textContent)).toEqual([
+      '1 minute',
+      '5 minutes',
+    ]);
+    expect(select).toHaveProperty('value', '5');
+  });
+});
+
+it('lets administrators set rules and reset second factors', async () => {
+  const administration = {
+    people: vi.fn<Administration['people']>().mockResolvedValue({
+      accounts: [
+        {
+          id: '1',
+          email: 'bob@example.com',
+          administrator: false,
+          disabled: false,
+          secondFactor: true,
+        },
+      ],
+      invitations: [],
+    }),
+    invite: vi.fn<Administration['invite']>(),
+    withdraw: vi.fn<Administration['withdraw']>(),
+    change: vi.fn<Administration['change']>(),
+    resetSecondFactor: vi.fn<Administration['resetSecondFactor']>().mockResolvedValue(),
+    policies: vi.fn<Administration['policies']>().mockResolvedValue(fakePolicies),
+    backups: vi
+      .fn<Administration['backups']>()
+      .mockResolvedValue({ enabled: true, latestAt: 1_700_000_000, count: 3, failed: true }),
+    setPolicies: vi
+      .fn<Administration['setPolicies']>()
+      .mockRejectedValueOnce(new Error('confirmationRequired'))
+      .mockResolvedValue(),
+  };
+  const user = await unlock(createFakeVault([], { administration }));
+  await user.click(button('Admin'));
+  await user.click(
+    await screen.findByRole('button', { name: 'Reset second factor: bob@example.com' }),
+  );
+  expect(administration.resetSecondFactor).toHaveBeenCalledWith('1');
+  expect(await screen.findByText(/failed or is overdue/)).toBeTruthy();
+  expect(screen.getByText(/3 backups/)).toBeTruthy();
+  await user.click(await screen.findByLabelText(/Require a second factor/));
+  await user.clear(screen.getByLabelText(/Days until records/));
+  await user.type(screen.getByLabelText(/Days until records/), '7');
+  await user.click(button('Save'));
+  await user.type(await screen.findByLabelText('Master password'), 'synthetic');
+  await user.click(button('Confirm it is you'));
+  expect(await screen.findByText(/Saved|saved/)).toBeTruthy();
+  expect(administration.setPolicies).toHaveBeenCalledWith({
+    ...fakePolicies,
+    secondFactorRequired: true,
+    trashDays: 7,
+  });
+});
+
+it('clears the clipboard after a while', async () => {
+  const user = await unlock();
+  await user.click(button(/GitHub/));
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  act(() => {
+    button('Copy Password').click();
+  });
+  await vi.advanceTimersByTimeAsync(61_000);
+  // Browsers refuse to clear it while another window is active.
+  expect(write.mock.calls).toEqual([[SECRET]]);
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  window.dispatchEvent(new Event('focus'));
+  expect(write).toHaveBeenLastCalledWith('');
+});
+
 describe('vault', () => {
   it('filters by search text, tag and kind', async () => {
     const user = await unlock();
@@ -205,23 +381,96 @@ describe('vault', () => {
     expect(vault.revealNotes(id)).toBe('synthetic-note');
   });
 
-  it('deletes only after confirmation and reports failures', async () => {
+  it('moves records to the trash, restores them and erases only after confirmation', async () => {
     const vault = sampleVault();
     const user = await unlock(vault);
     await user.click(button(/Grafana/));
-    await user.click(button('Delete'));
-    await user.click(button('Cancel'));
-    expect(titles()).toHaveLength(2);
-
     vi.spyOn(vault, 'remove').mockRejectedValueOnce(new CodedError('network'));
-    await user.click(button('Delete'));
-    await user.click(button('Delete permanently'));
+    await user.click(button('Move to trash'));
     expect((await screen.findByRole('alert')).textContent).toContain('cannot be reached');
-    await user.click(button('Delete'));
-    await user.click(button('Delete permanently'));
+    await user.click(button('Move to trash'));
     await waitFor(() => {
       expect(titles()).toEqual(['GitHub']);
     });
+
+    await user.click(button('Trash'));
+    await user.click(button(/Grafana/));
+    expect(screen.getByText(/Deleted for good after 30 days/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    await user.click(button('Restore'));
+    expect(await screen.findByText('The trash is empty.')).toBeTruthy();
+    await user.click(button('All items'));
+    expect(titles()).toEqual(['GitHub', 'Grafana']);
+
+    await user.click(button(/Grafana/));
+    await user.click(button('Move to trash'));
+    await user.click(button('Trash'));
+    await user.click(button(/Grafana/));
+    await user.click(button('Delete now'));
+    await user.click(button('Cancel'));
+    expect(vault.records()).toHaveLength(2);
+    await user.click(button('Delete now'));
+    await user.click(button('Delete permanently'));
+    await waitFor(() => {
+      expect(vault.records()).toHaveLength(1);
+    });
+  });
+
+  it('shows and restores earlier versions', async () => {
+    const vault = sampleVault();
+    const user = await unlock(vault);
+    await user.click(button(/Grafana/));
+    await user.click(button('Edit'));
+    await user.type(screen.getByLabelText('Password'), 'changed');
+    await user.click(button('Save'));
+    await user.click(await screen.findByRole('button', { name: 'Show earlier versions' }));
+    await user.click(await screen.findByText(/^Version from/));
+    expect(document.body.innerHTML).not.toContain(SECRET);
+    const history = within(screen.getByRole('region', { name: 'Earlier versions' }));
+    await user.click(history.getByRole('button', { name: 'Show Password' }));
+    expect(history.getByText(SECRET)).toBeTruthy();
+    await user.click(history.getByRole('button', { name: 'Restore this version' }));
+    await screen.findByRole('button', { name: 'Show earlier versions' });
+    const id = vault.records().find((record) => record.title === 'Grafana')?.id ?? '';
+    expect(vault.revealField(id, 1)).toBe(SECRET);
+  });
+
+  it('generates passwords and passphrases', async () => {
+    const vault = createFakeVault();
+    const user = await unlock(vault);
+    await user.click(button('Add record'));
+    await user.type(screen.getByLabelText('Title'), 'New service');
+    await user.click(button('Generate'));
+    for (const name of ['a–z', 'A–Z', '0–9']) await user.click(screen.getByLabelText(name));
+    // The last set cannot be switched off.
+    await user.click(screen.getByLabelText('Symbols'));
+    expect(screen.getByLabelText('Symbols')).toHaveProperty('checked', true);
+    await user.click(screen.getByRole('radio', { name: 'Passphrase' }));
+    await user.click(button('Use'));
+    await user.click(button('Save'));
+    await screen.findByRole('heading', { level: 1, name: 'New service' });
+    expect(vault.revealField(vault.records()[0]?.id ?? '', 1)).toBe('word-word-word-word-word');
+  });
+
+  it('reports problems and leads to the record', async () => {
+    const vault = createFakeVault([login('GitHub', 'dev-team')], {
+      findings: (records) =>
+        records.map(({ id }) => ({
+          record: id,
+          weak: true,
+          reused: 0,
+          duplicate: false,
+          withoutOtp: false,
+          insecureUrl: false,
+          old: false,
+        })),
+    });
+    const user = await unlock(vault);
+    await user.click(button('Security report'));
+    expect(screen.getByRole('heading', { name: 'Weak passwords: 1' })).toBeTruthy();
+    expect(screen.queryByText(/Reused/)).toBeNull();
+    await user.click(within(screen.getByRole('main')).getByRole('button', { name: 'GitHub' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'GitHub' })).toBeTruthy();
   });
 
   it('warns about data that failed verification', async () => {
@@ -264,12 +513,14 @@ describe('preferences', () => {
     const user = await unlock();
     await user.click(button('Settings'));
     await user.click(screen.getByRole('radio', { name: 'Midnight' }));
-    await user.selectOptions(screen.getByRole('combobox'), 'ru');
+    await user.selectOptions(screen.getByLabelText('Language'), 'ru');
     expect(document.documentElement.dataset.theme).toBe('midnight');
     expect(document.documentElement.lang).toBe('ru');
     expect(JSON.parse(JSON.stringify(localStorage))).toEqual({
       'cyphrnex.theme': 'midnight',
       'cyphrnex.language': 'ru',
+      'cyphrnex.lockMinutes': '10',
+      'cyphrnex.clipboardSeconds': '60',
     });
     expect(screen.getByRole('link', { name: 'Исходный код' })).toBeTruthy();
   });
@@ -293,12 +544,14 @@ it('has no detectable accessibility violations', async () => {
 
   const user = await unlock();
   await user.click(button(/GitHub/));
-  await user.click(button('Delete'));
+  await user.click(button('Show earlier versions'));
   await check();
   await user.click(button('Edit'));
+  await user.click(button('Generate'));
   await check();
   await user.click(button('Authenticator'));
   await check();
   await user.click(button('Settings'));
+  await screen.findByText(/this session/);
   await check();
 });

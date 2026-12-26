@@ -1,95 +1,85 @@
-import { loadClientCore, Recovery, Registration, SignIn, type Vault } from '@cyphrnex/client-core';
-import { CodedError, errorCode } from './errors.ts';
-import type { Accounts, Administration, OpenVault, RecordDraft, RecordSummary } from './types.ts';
+import { loadClientCore, Recovery, Registration, SignIn } from '@cyphrnex/client-core';
+import { CodedError } from './errors.ts';
+import { passkeysSupported, getPasskey } from './passkeys.ts';
+import { createSender, nextFrame, type Options } from './send.ts';
+import type { Accounts, SetupState } from './types.ts';
+import { openVault, type Session } from './vault.ts';
 
 export * from './errors.ts';
+export { passkeysSupported } from './passkeys.ts';
 export { readOtpImage } from './qr.ts';
 export * from './types.ts';
 
-interface Options {
-  /** Origin of the server. Empty for the web vault, which the server itself delivers. */
-  server?: string;
-  /** Use a bearer token kept in memory. For clients that cannot use cookies. */
-  useToken?: boolean;
-}
-
-type Send = (method: string, path: string, body?: string) => Promise<string>;
-
-function createSender({ server = '', useToken = false }: Options) {
-  let token: string | undefined;
-  const send: Send = async (method, path, body) => {
-    const headers: Record<string, string> = {};
-    if (body !== undefined) headers['content-type'] = 'application/json';
-    if (useToken) headers['x-cyphrnex-client'] = 'extension';
-    if (token) headers['authorization'] = `Bearer ${token}`;
-    let response: Response;
-    let text: string;
-    try {
-      response = await fetch(server + path, {
-        method,
-        headers,
-        body: body ?? null,
-        cache: 'no-store',
-        credentials: useToken ? 'omit' : 'same-origin',
-        redirect: 'error',
-        referrerPolicy: 'no-referrer',
-      });
-      text = await response.text();
-    } catch {
-      throw new CodedError('network');
-    }
-    if (!response.ok) throw new CodedError(serverError(response.status, text));
-    return text;
-  };
-  return {
-    send,
-    setToken: (value: string | undefined) => {
-      token = value;
-    },
-  };
-}
-
-function serverError(status: number, text: string) {
-  try {
-    const body = JSON.parse(text) as { error?: unknown };
-    if (typeof body.error === 'string') return errorCode(new Error(body.error));
-  } catch {
-    // Nginx answers with HTML.
-  }
-  if (status === 429) return 'tooManyAttempts';
-  return status >= 502 && status <= 504 ? 'network' : 'internal';
-}
-
-/** Lets the browser show a busy state before a computation blocks the page. */
-async function nextFrame() {
-  await new Promise((resolve) => setTimeout(resolve, 30));
+/** Exactly one of the two is set. */
+interface LoginResult {
+  session?: Session | null;
+  secondFactor?: { attempt: string; totp: boolean; passkey?: unknown } | null;
 }
 
 export function connect(options: Options = {}): Accounts {
   return {
-    async setupNeeded() {
-      const state = await createSender(options).send('GET', '/api/setup');
-      return (JSON.parse(state) as { needed: boolean }).needed;
+    async setup() {
+      return JSON.parse(await createSender(options).send('GET', '/api/setup')) as SetupState;
     },
 
     async signIn(email, password) {
       await loadClientCore();
-      const { send, setToken } = createSender(options);
+      const { send, setToken, setAccount } = createSender(options);
       const signIn = SignIn.start(email, password);
+      let released = false;
+      function release() {
+        if (!released) signIn.free();
+        released = true;
+      }
+
+      async function open(answer: string) {
+        const { session } = JSON.parse(answer) as LoginResult;
+        if (!session) throw new CodedError('untrustedServer');
+        if (options.useToken) setToken(session.token);
+        const opened = signIn.open(JSON.stringify(session));
+        setAccount(opened.account);
+        const vault = openVault(opened, send, session);
+        release();
+        try {
+          // Without a required second factor, the server hands out no records yet.
+          if (!session.enrolmentRequired) await vault.reload();
+        } catch (error) {
+          await vault.lock().catch(() => undefined);
+          throw error;
+        }
+        return vault;
+      }
+
       try {
         const challenge = await send('POST', '/api/auth/login/start', signIn.message);
         await nextFrame();
-        const session = await send('POST', '/api/auth/login/finish', signIn.finish(challenge));
-        const { administrator, token } = JSON.parse(session) as {
-          administrator: boolean;
-          token?: string;
+        const answer = await send('POST', '/api/auth/login/finish', signIn.finish(challenge));
+        const { secondFactor } = JSON.parse(answer) as LoginResult;
+        if (!secondFactor) return { vault: await open(answer) };
+
+        const { attempt, totp, passkey } = secondFactor;
+        const prove = async (proof: { code: string } | { passkey: unknown }) =>
+          open(
+            await send(
+              'POST',
+              '/api/auth/login/second-factor',
+              JSON.stringify({ attempt, ...proof }),
+            ),
+          );
+        return {
+          secondFactor: {
+            totp,
+            hasPasskey: Boolean(passkey),
+            // Passkeys belong to the address of the web vault, not to an extension.
+            canUsePasskey: Boolean(passkey) && !options.useToken && passkeysSupported(),
+            withCode: (code) => prove({ code }),
+            withPasskey: async () => prove({ passkey: await getPasskey(passkey) }),
+            cancel: release,
+          },
         };
-        if (options.useToken) setToken(token);
-        const vault = openVault(signIn.open(session), send, administrator);
-        await vault.reload();
-        return vault;
-      } finally {
-        signIn.free();
+      } catch (error) {
+        release();
+        throw error;
       }
     },
 
@@ -134,70 +124,6 @@ function pendingCode(code: string | undefined, store: () => Promise<string>) {
     code,
     async confirm() {
       await store();
-    },
-  };
-}
-
-function administration(send: Send): Administration {
-  return {
-    async people() {
-      return JSON.parse(await send('GET', '/api/admin/people')) as Awaited<
-        ReturnType<Administration['people']>
-      >;
-    },
-    async invite(email, administrator) {
-      const body = JSON.stringify({ email, administrator });
-      return (JSON.parse(await send('POST', '/api/admin/invitations', body)) as { code: string })
-        .code;
-    },
-    async withdraw(invitation) {
-      await send('DELETE', `/api/admin/invitations/${invitation}`);
-    },
-    async change(account, state) {
-      await send('PUT', `/api/admin/accounts/${account}`, JSON.stringify(state));
-    },
-  };
-}
-
-function openVault(vault: Vault, send: Send, administrator: boolean): OpenVault {
-  let rejected = 0;
-  let locked = false;
-  return {
-    email: vault.email,
-    administration: administrator ? administration(send) : null,
-    get rejected() {
-      return rejected;
-    },
-    records: () => JSON.parse(vault.summaries()) as RecordSummary[],
-    revealField: (record, index) => vault.revealField(record, index),
-    revealNotes: (record) => vault.revealNotes(record),
-    otpCode: (record, index, now) => ({
-      code: vault.otpCode(record, index, now),
-      remaining: vault.otpSecondsRemaining(record, index, now),
-    }),
-    async reload() {
-      rejected = vault.load(await send('GET', '/api/vault'));
-    },
-    async save(draft: RecordDraft) {
-      const { collection, record, body } = JSON.parse(vault.prepare(JSON.stringify(draft))) as {
-        collection: string;
-        record: string;
-        body: unknown;
-      };
-      const path = `/api/collections/${collection}/records/${record}`;
-      await send('PUT', path, JSON.stringify(body));
-      vault.commit(record);
-      return record;
-    },
-    async remove(record) {
-      await send('DELETE', vault.deletionPath(record));
-      vault.remove(record);
-    },
-    async lock() {
-      if (locked) return;
-      locked = true;
-      vault.free();
-      await send('POST', '/api/auth/logout');
     },
   };
 }
