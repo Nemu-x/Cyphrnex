@@ -2,7 +2,7 @@ import { Invitation, loadClientCore, Recovery, Registration, SignIn } from '@cyp
 import { CodedError } from './errors.ts';
 import { passkeysSupported, getPasskey } from './passkeys.ts';
 import { createSender, nextFrame, type Options } from './send.ts';
-import type { Accounts, InvitationDetails, SetupState } from './types.ts';
+import type { Accounts, InvitationDetails, ProvenIdentity, SetupState } from './types.ts';
 import { openVault, type Session } from './vault.ts';
 
 export * from './errors.ts';
@@ -20,6 +20,23 @@ export function connect(options: Options = {}): Accounts {
   return {
     async setup() {
       return JSON.parse(await createSender(options).send('GET', '/api/setup')) as SetupState;
+    },
+
+    async startCompany(provider) {
+      const answer = await createSender(options).send(
+        'POST',
+        `/api/auth/company/${provider}/start`,
+      );
+      const { url } = JSON.parse(answer) as { url: string };
+      // Never something like `javascript:`, whatever the server says.
+      if (!/^https?:\/\//.test(url)) throw new CodedError('untrustedServer');
+      return url;
+    },
+
+    async provenIdentity() {
+      return JSON.parse(
+        await createSender(options).send('GET', '/api/auth/company'),
+      ) as ProvenIdentity;
     },
 
     async openInvitation(link) {

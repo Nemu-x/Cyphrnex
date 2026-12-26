@@ -5,7 +5,9 @@ import {
   type InvitationDetails,
   type OpenVault,
   type PendingRecoveryCode,
+  type ProvenIdentity,
   type SecondFactor,
+  type SetupState,
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { Icon } from '@cyphrnex/ui';
@@ -13,6 +15,9 @@ import { SecondFactorForm, SecretInput } from '@cyphrnex/vault-ui';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { NewPassword, newPasswordProblem } from './NewPassword.tsx';
 import { SaveCode } from './SaveCode.tsx';
+
+/** What the server appends to the address after the visit at the company. */
+const returned = '#company=';
 
 type Mode = 'signIn' | 'register' | 'recover';
 const modes: Mode[] = ['signIn', 'register', 'recover'];
@@ -39,6 +44,12 @@ export function Welcome({ accounts, link, onOpen }: Props) {
   const [error, setError] = useState<ErrorCode | 'passwordsDiffer' | null>(null);
   const [busy, setBusy] = useState(false);
   const [isSetup, setIsSetup] = useState(false);
+  const [company, setCompany] = useState<Pick<
+    SetupState,
+    'companySignInRequired' | 'providers'
+  > | null>(null);
+  const [identity, setIdentity] = useState<ProvenIdentity | null>(null);
+  const [companyFailed, setCompanyFailed] = useState(false);
   const [invitation, setInvitation] = useState<
     (InvitationDetails & { registrationCode: string }) | null
   >(null);
@@ -46,9 +57,10 @@ export function Welcome({ accounts, link, onOpen }: Props) {
   useEffect(() => {
     let current = true;
     accounts.setup().then(
-      ({ needed, minPasswordLength }) => {
+      ({ needed, minPasswordLength, ...rest }) => {
         if (!current) return;
         setMinLength(minPasswordLength);
+        setCompany(rest);
         if (!needed) return;
         setIsSetup(true);
         setMode('register');
@@ -59,6 +71,23 @@ export function Welcome({ accounts, link, onOpen }: Props) {
     return () => {
       current = false;
     };
+  }, [accounts]);
+
+  useEffect(() => {
+    const { hash, pathname, search } = window.location;
+    if (!hash.startsWith(returned)) return;
+    window.history.replaceState(null, '', pathname + search);
+    // Not cancelled when unmounting: the address tells it only once.
+    accounts.provenIdentity().then(
+      (found) => {
+        setIdentity(found);
+        setEmail(found.email);
+        setMode(found.registers ? 'register' : 'signIn');
+      },
+      () => {
+        setCompanyFailed(true);
+      },
+    );
   }, [accounts]);
 
   useEffect(() => {
@@ -86,6 +115,7 @@ export function Welcome({ accounts, link, onOpen }: Props) {
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError(null);
+    setCompanyFailed(false);
     setNotice(null);
     try {
       await action();
@@ -117,12 +147,41 @@ export function Welcome({ accounts, link, onOpen }: Props) {
     setError(null);
   }
 
+  async function visitCompany(provider: string) {
+    window.location.assign(await accounts.startCompany(provider));
+  }
+
+  // The company vouches for this address, so no code is needed.
+  const needsNoCode = identity?.registers === true && mode === 'register';
   const creatingAdministrator = isSetup && mode === 'register';
   const codeLabel = creatingAdministrator
     ? 'welcome.setupCode'
     : mode === 'register'
       ? 'welcome.invitationCode'
       : 'welcome.recoveryCode';
+
+  const companyChoice = mode === 'signIn' &&
+    !identity &&
+    company !== null &&
+    company.providers.length > 0 && (
+      <div className="company">
+        <p>
+          {t(company.companySignInRequired ? 'welcome.companyRequired' : 'welcome.companyOptional')}
+          {invitation && ` ${t('welcome.companyKeepLink')}`}
+        </p>
+        {company.providers.map(({ id: provider, name }) => (
+          <button
+            key={provider}
+            type="button"
+            className="secondary wide"
+            disabled={busy}
+            onClick={() => void run(() => visitCompany(provider))}
+          >
+            {t('welcome.companyWith', { name })}
+          </button>
+        ))}
+      </div>
+    );
 
   if (pending) {
     return (
@@ -137,6 +196,7 @@ export function Welcome({ accounts, link, onOpen }: Props) {
               setPending(null);
               setIsSetup(false);
               setInvitation(invitation && { ...invitation, registered: true });
+              setIdentity(identity && { ...identity, registered: true, registers: false });
               leave('signIn');
               setNotice(mode === 'register' ? 'registered' : 'recovered');
             });
@@ -182,16 +242,29 @@ export function Welcome({ accounts, link, onOpen }: Props) {
         }}
       >
         <h1>{t(creatingAdministrator ? 'welcome.setup' : `welcome.${mode}`)}</h1>
-        {mode !== 'signIn' && (
+        {mode !== 'signIn' && !needsNoCode && (
           <p className="hint">
             {t(creatingAdministrator ? 'welcome.setupHint' : `welcome.${mode}Hint`)}
           </p>
         )}
+        {company?.companySignInRequired && companyChoice}
         {invitation && (
           <p role="note">
             {t(
               invitation.registered ? 'organization.invitedSignIn' : 'organization.invitedRegister',
               { name: invitation.name },
+            )}
+          </p>
+        )}
+        {identity && (
+          <p role="note">
+            {t(
+              identity.registered
+                ? 'welcome.companyProven'
+                : identity.registers
+                  ? 'welcome.companyRegister'
+                  : 'welcome.companyUnknown',
+              { name: identity.provider, email: identity.email },
             )}
           </p>
         )}
@@ -205,13 +278,14 @@ export function Welcome({ accounts, link, onOpen }: Props) {
             type="email"
             autoComplete="username"
             required
+            readOnly={needsNoCode}
             value={email}
             onChange={(event) => {
               setEmail(event.target.value);
             }}
           />
         </div>
-        {mode !== 'signIn' && !(mode === 'register' && invitation) && (
+        {mode !== 'signIn' && !(mode === 'register' && invitation) && !needsNoCode && (
           <SecretInput key={mode} label={t(codeLabel)} value={code} onChange={setCode} required />
         )}
         {mode === 'signIn' ? (
@@ -235,12 +309,13 @@ export function Welcome({ accounts, link, onOpen }: Props) {
           />
         )}
         <p className="error" role="alert">
-          {error && t(`error.${error}`)}
+          {error ? t(`error.${error}`) : companyFailed && t('welcome.companyFailed')}
         </p>
         <button type="submit" className="primary wide" disabled={busy}>
           {t(busy ? 'common.working' : `welcome.${mode}Submit`)}
         </button>
       </form>
+      {!company?.companySignInRequired && companyChoice}
       <div className="welcome-links">
         {modes
           .filter((other) => other !== mode)

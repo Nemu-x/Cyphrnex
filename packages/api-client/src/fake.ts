@@ -11,6 +11,7 @@ import type {
   Organization,
   OrganizationSummary,
   Policies,
+  ProvenIdentity,
   RecordDraft,
   RecordSummary,
   SecurityOverview,
@@ -38,6 +39,7 @@ export const fakePolicies: Policies = {
   trashDays: 30,
   historyLimit: 20,
   eventDays: 365,
+  companySignInRequired: false,
 };
 export const fakePersonal: CollectionSummary = {
   id: 'personal',
@@ -314,12 +316,14 @@ interface FakeAccountOptions {
   /** Ask for a code after the password. */
   secondFactor?: boolean;
   invitation?: InvitationDetails;
+  /** Requires a company sign-in, which returned this identity. */
+  company?: ProvenIdentity;
 }
 
 export function createFakeAccounts(
   vault: OpenVault,
   password: string,
-  { setupNeeded = false, secondFactor = false, invitation }: FakeAccountOptions = {},
+  { setupNeeded = false, secondFactor = false, invitation, company }: FakeAccountOptions = {},
 ): Accounts {
   let current = password;
   const pending = (next: string) =>
@@ -331,7 +335,16 @@ export function createFakeAccounts(
       },
     });
   return {
-    setup: () => Promise.resolve({ needed: setupNeeded, minPasswordLength: 12 }),
+    setup: () =>
+      Promise.resolve({
+        needed: setupNeeded,
+        minPasswordLength: 12,
+        companySignInRequired: company !== undefined,
+        providers: company ? [{ id: 'company', name: company.provider }] : [],
+      }),
+    startCompany: () => Promise.reject(new CodedError('providerUnavailable')),
+    provenIdentity: () =>
+      company ? Promise.resolve(company) : Promise.reject(new CodedError('attemptExpired')),
     openInvitation: () =>
       invitation
         ? Promise.resolve({ ...invitation, registrationCode: 'code' })
