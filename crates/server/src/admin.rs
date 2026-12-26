@@ -52,6 +52,11 @@ async fn has_administrator(connection: &mut PgConnection) -> Result<bool, sqlx::
         .await
 }
 
+pub(crate) async fn needs_setup(state: &AppState) -> Result<bool, ApiError> {
+    let mut connection = state.pool.acquire().await?;
+    Ok(!has_administrator(&mut connection).await?)
+}
+
 /// Makes changes to administrators wait for each other.
 async fn lock_administration(connection: &mut PgConnection) -> Result<(), sqlx::Error> {
     sqlx::query("SELECT 1 FROM installation FOR UPDATE")

@@ -178,7 +178,11 @@ pub(crate) async fn register_start(
     Json(body): Json<RegisterStart>,
 ) -> Result<Json<RegistrationChallenge>, ApiError> {
     let email = normalize_email(&body.email).ok_or(ApiError::BadRequest)?;
-    let keys = state.auth.limit("register", "", &headers)?;
+    // A person chose the setup code, so all guesses count together. Invitations have long
+    // random codes. There, strangers must not use up the attempts of others.
+    let needs_setup = admin::needs_setup(&state).await?;
+    let subject = if needs_setup { "" } else { email.as_str() };
+    let keys = state.auth.limit("register", subject, &headers)?;
     let proven = company::proven(&state, &headers);
     let admission = admin::check_code(&state, &email, &body.registration_code, proven).await?;
     state.auth.succeeded(&keys);
