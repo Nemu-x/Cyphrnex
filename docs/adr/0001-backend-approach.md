@@ -1,6 +1,6 @@
 # ADR 0001: Backend approach
 
-- Status: **Proposed**, needs the project owner's approval
+- Status: **Accepted** by the project owner on 2026-12-26
 - Date: 2026-12-26
 - Evidence: source review of Vaultwarden 1.38.0 (`7a10c27`), psono-server (`72cb250`) and psono-client (`631d36e`)
 
@@ -32,7 +32,7 @@ Cyphrnex needs a Rust backend for personal and corporate vaults. It must import 
 | License | AGPL-3.0-only | That of each component | Free choice |
 | Long-term independence | Weak | Strong | Strong |
 
-## Proposed decision
+## Decision
 
 Build an **independent backend with Axum, Tokio and PostgreSQL**, and take every security-sensitive primitive from maintained libraries (the second option applied inside the third). Copy no Vaultwarden code; use its public advisories as a list of cases our authorization tests must cover.
 

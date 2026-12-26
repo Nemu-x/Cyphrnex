@@ -2,6 +2,8 @@
 
 Based on psono-client `631d36e` and psono-server `72cb250` (November and December 2026). Older deployments may differ. Psono stays untouched and in operation until the result has been verified.
 
+Only the public Community sources were reviewed. The Enterprise server is not public, so its rights calculation and its LDAP- or SSO-managed groups must be verified against a test installation with synthetic data before any migration.
+
 ## What a Psono export contains
 
 | Data | In the JSON export? |

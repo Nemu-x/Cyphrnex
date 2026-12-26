@@ -19,7 +19,7 @@ Updated 2026-12-26. Everything is experimental. **Do not store real secrets.**
 - [ ] **1. Foundation**
   - [x] Rust and TypeScript workspaces, pinned dependencies, CI
   - [x] Theme tokens, first shared components, responsive vault shell, i18n
-  - [ ] Owner decisions on ADR 0001 to 0003
+  - [ ] Owner decisions on ADR 0002 and 0003 (0001 is accepted)
   - [ ] Remaining components: dialog, menu, form controls, toast, item editor
   - [ ] WebAssembly build of the client core; authenticator view using it
 - [ ] **2. Secure vault**: approved cryptographic design, accounts and sessions, central authorization, PostgreSQL schema, integration tests
@@ -33,7 +33,6 @@ Updated 2026-12-26. Everything is experimental. **Do not store real secrets.**
 
 | Decision | Blocks |
 | --- | --- |
-| [ADR 0001](adr/0001-backend-approach.md): independent backend | Stage 2 |
 | [ADR 0002](adr/0002-license.md): license | Publication, outside contributions |
 | [ADR 0003](adr/0003-client-core-and-encryption-boundary.md): Rust client core | WebAssembly work in Stage 1 |
 | Open questions in the [security architecture](architecture/security-architecture.md) | Encryption and sharing |
