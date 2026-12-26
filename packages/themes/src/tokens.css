@@ -1,0 +1,70 @@
+/* Colour tokens. index.test.ts checks every theme for WCAG AA text contrast. */
+:root,
+:root[data-theme='graphite'] {
+  color-scheme: dark;
+  --bg: #15171d;
+  --sidebar: #1b1d24;
+  --panel: #1e2028;
+  --raised: #282a34;
+  --field: #191b22;
+  --line: #343640;
+  --text: #eeeff3;
+  --muted: #a2a5b2;
+  --accent: #edaac5;
+  --on-accent: #251a24;
+  --selection: #362b38;
+  --success: #7bd4ac;
+  --warning: #e5c17b;
+  --danger: #ec8d91;
+}
+:root[data-theme='oled'] {
+  color-scheme: dark;
+  --bg: #000000;
+  --sidebar: #0c0c0e;
+  --panel: #101012;
+  --raised: #19191c;
+  --field: #09090a;
+  --line: #2e2e32;
+  --text: #f2f2f3;
+  --muted: #a4a4ab;
+  --accent: #edaac5;
+  --on-accent: #251a24;
+  --selection: #2b2029;
+  --success: #7bd4ac;
+  --warning: #e5c17b;
+  --danger: #ec8d91;
+}
+:root[data-theme='snow'] {
+  color-scheme: light;
+  --bg: #f5f5f8;
+  --sidebar: #ffffff;
+  --panel: #ffffff;
+  --raised: #eeedf2;
+  --field: #f7f7fa;
+  --line: #dedde4;
+  --text: #24252d;
+  --muted: #636574;
+  --accent: #a94570;
+  --on-accent: #ffffff;
+  --selection: #f6e7ef;
+  --success: #187b53;
+  --warning: #8f6815;
+  --danger: #b83d4b;
+}
+:root[data-theme='midnight'] {
+  color-scheme: dark;
+  --bg: #101726;
+  --sidebar: #171f30;
+  --panel: #1a2335;
+  --raised: #242f46;
+  --field: #141d2e;
+  --line: #35425b;
+  --text: #edf2fb;
+  --muted: #a4b1cb;
+  --accent: #a0a4ff;
+  --on-accent: #171b32;
+  --selection: #292e50;
+  --success: #7bd4ac;
+  --warning: #e5c17b;
+  --danger: #ec8d91;
+}

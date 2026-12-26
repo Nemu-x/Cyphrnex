@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Refuse releases younger than a day: most malicious publishes are caught by then.
+minimumReleaseAge: 1440
+# Dependency install scripts stay disabled unless listed here after review.
+onlyBuiltDependencies: []
+savePrefix: ''
+strictPeerDependencies: true

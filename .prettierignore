@@ -1,0 +1,6 @@
+design/
+target/
+**/dist/
+pnpm-lock.yaml
+*.md
+crates/**/fixtures/
