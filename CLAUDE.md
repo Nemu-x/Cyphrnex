@@ -20,7 +20,7 @@ Decide routine, reversible matters independently.
 ## Security rules
 
 - No custom cryptographic primitives or protocols. No cryptographic code before its design is approved.
-- `crates/server` must never depend on `crates/vault` or `crates/migration`: they handle plaintext.
+- `crates/server` must never depend on `crates/vault`, `crates/migration` or `crates/client-wasm`: they handle plaintext.
 - No secrets in logs, errors, URLs, browser storage, caches or telemetry. In Rust, wrap them in `SecretString`.
 - In the browser, only `apps/web/src/preferences.ts` may use persistent storage, for non-sensitive preferences.
 - Authorization denies by default. Unknown or ambiguous access never grants rights. Test the denied case.

@@ -50,7 +50,7 @@ Properties this gives us: changing the master password rewraps one key; a collec
 
 ## Web security baseline
 
-Server-set `HttpOnly`, `Secure`, `SameSite=Strict` session cookies; origin checks on writes; `no-store` on API responses; CSP without inline scripts; no cross-origin access. The API already sends restrictive headers; the rest arrives with authentication and Nginx.
+Server-set `HttpOnly`, `Secure`, `SameSite=Strict` session cookies; origin checks on writes; `no-store` on API responses; CSP without inline scripts, with `'wasm-unsafe-eval'` for the client core; no cross-origin access. The API already sends restrictive headers; the rest arrives with authentication and Nginx.
 
 ## Testing strategy
 

@@ -3,6 +3,7 @@ name = "cyphrnex-vault"
 description = "Vault item model and one-time password handling"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true

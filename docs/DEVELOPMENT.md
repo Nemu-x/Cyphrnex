@@ -4,6 +4,7 @@
 
 - Rust through rustup. The version in `rust-toolchain.toml` is installed automatically.
 - Node.js 24 and pnpm 10.
+- wasm-bindgen CLI, exactly the version in `Cargo.toml`: `cargo install wasm-bindgen-cli --version 0.2.131 --locked`
 
 On Windows, use the MSVC toolchain. If rustup's default host is `gnu`, builds fail with `dlltool.exe: program not found`. Select MSVC for the current shell:
 
@@ -15,6 +16,7 @@ $env:RUSTUP_TOOLCHAIN = '1.101.0-x86_64-pc-windows-msvc'
 
 ```sh
 pnpm install
+pnpm build:wasm                   # once, and after changes to the client crates
 pnpm dev                          # web interface with synthetic data
 cargo run -p cyphrnex-server      # API on 127.0.0.1:8080
 ```
@@ -40,6 +42,7 @@ CI also runs `cargo deny check`, `pnpm audit`, `pnpm run licenses` and gitleaks.
 | `packages/ui`, `themes`, `i18n` | Shared components, colour tokens, translations |
 | `crates/server` | API server; handles ciphertext only |
 | `crates/vault` | Client-side record model and TOTP |
+| `crates/client-wasm`, `packages/client-core` | Client core for browsers: WebAssembly interface and its TypeScript wrapper |
 | `crates/migration` | Client-side import planning |
 | `design/prototype` | Original design reference, not production code |
 

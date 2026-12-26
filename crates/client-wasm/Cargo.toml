@@ -1,0 +1,27 @@
+[package]
+name = "cyphrnex-client-wasm"
+description = "WebAssembly interface of the client core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cyphrnex-vault.workspace = true
+wasm-bindgen.workspace = true
+
+# Not inherited: wasm-bindgen generates unsafe glue code, which `forbid` rejects.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+expect_used = "warn"
+panic = "warn"
+unwrap_used = "warn"

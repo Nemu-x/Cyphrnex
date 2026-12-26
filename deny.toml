@@ -14,10 +14,8 @@ targets = [
 yanked = "deny"
 
 [licenses]
-# Compatible with AGPL-3.0, the licence proposed in ADR 0002.
-allow = ["Apache-2.0", "BSD-3-Clause", "MIT", "Unicode-3.0"]
-# Workspace crates stay unlicensed until ADR 0002 is accepted.
-private = { ignore = true }
+# Compatible with this project's licence, see ADR 0002.
+allow = ["AGPL-3.0-only", "Apache-2.0", "BSD-3-Clause", "MIT", "Unicode-3.0"]
 
 [bans]
 multiple-versions = "warn"
@@ -26,6 +24,9 @@ allow-wildcard-paths = true
 deny = [
   # rustls is the only TLS stack in this project.
   { crate = "openssl-sys" },
+  # Plaintext crates are for clients only: the server must never depend on them (ADR 0003).
+  { crate = "cyphrnex-vault", wrappers = ["cyphrnex-client-wasm", "cyphrnex-migration"] },
+  { crate = "cyphrnex-migration", wrappers = ["cyphrnex-client-wasm"] },
 ]
 
 [sources]

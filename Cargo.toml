@@ -5,6 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
+license = "AGPL-3.0-only"
 rust-version = "1.101"
 repository = "https://github.com/Nemu-x/Cyphrnex"
 publish = false
@@ -28,6 +29,8 @@ tower-http = { version = "0.7.1", features = ["set-header", "timeout"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 url = "2.5.9"
+# Must match the wasm-bindgen CLI version, see scripts/build-wasm.mjs.
+wasm-bindgen = "=0.2.131"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

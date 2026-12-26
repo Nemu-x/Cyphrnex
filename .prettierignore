@@ -1,6 +1,7 @@
 design/
 target/
 **/dist/
+packages/client-core/generated/
 pnpm-lock.yaml
 *.md
 crates/**/fixtures/

@@ -16,6 +16,7 @@ Open-source, self-hosted password and access management for individuals and IT t
 
 ```sh
 pnpm install
+pnpm build:wasm
 pnpm dev
 ```
 
@@ -32,4 +33,4 @@ See [development](docs/DEVELOPMENT.md) for requirements, the API server and all 
 
 ## License
 
-Not decided yet, see [ADR 0002](docs/adr/0002-license.md). Until a license is added, no rights are granted.
+[AGPL-3.0-only](LICENSE). Anyone who offers a modified version over a network must provide its source code to the users.
