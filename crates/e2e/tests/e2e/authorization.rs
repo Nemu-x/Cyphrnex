@@ -88,13 +88,13 @@ impl Fixture {
                 "change member",
                 Method::PUT,
                 format!("{organization}/members/{}", self.victim),
-                json!({"role": "readOnly", "suspended": true}),
+                json!({"role": "readOnly", "suspended": true, "confirmed": true}),
             ),
             (
                 "promote",
                 Method::PUT,
                 format!("{organization}/members/{}", self.victim),
-                json!({"role": "administrator", "suspended": false}),
+                json!({"role": "administrator", "suspended": false, "confirmed": true}),
             ),
             (
                 "remove member",
@@ -144,7 +144,7 @@ impl Fixture {
                 format!("{collection}/access"),
                 json!({
                     "parent": null, "inherits": false, "confirmed": true,
-                    "grants": [to_account(self.victim, false, true)],
+                    "grants": [to_account(self.victim, true, true)],
                 }),
             ),
             (
@@ -152,6 +152,33 @@ impl Fixture {
                 Method::POST,
                 format!("{collection}/keys"),
                 json!({"keyVersion": 1, "keys": [sealed]}),
+            ),
+            (
+                "replace key",
+                Method::PUT,
+                format!("{collection}/keys"),
+                json!({
+                    "keyVersion": 2, "previous": bytes(73), "name": bytes(50),
+                    "nameRevision": 2, "keys": [sealed],
+                }),
+            ),
+            (
+                "hand over management",
+                Method::POST,
+                format!("{organization}/management-key"),
+                sealed.clone(),
+            ),
+            (
+                "report management key",
+                Method::POST,
+                format!("{organization}/management-key/unusable"),
+                nothing.clone(),
+            ),
+            (
+                "report key",
+                Method::POST,
+                format!("{collection}/keys/unusable"),
+                json!({"keyVersion": 1}),
             ),
             (
                 "read history",
@@ -196,7 +223,7 @@ async fn fixture(owner: &mut Person, name: &str, domain: &str) -> (Fixture, Pers
     let email = format!("victim@{domain}");
     let victim = owner.add(organization, &email, Role::Member).await;
     let collection = owner.create_collection(organization, None, false).await;
-    owner.grant(collection, &[(&victim, false, true)]).await;
+    owner.grant(collection, &[(&victim, true, true)]).await;
     let record = owner.write(collection, "Router").await;
     let open = owner.create_collection(organization, None, false).await;
     let open_record = owner.write(open, "Printer").await;
@@ -274,7 +301,7 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
         ("readonly", Role::ReadOnly, Some((true, true))),
         ("reader", Role::Member, Some((false, false))),
         ("writer", Role::Member, Some((true, false))),
-        ("sharer", Role::Member, Some((false, true))),
+        ("sharer", Role::Member, Some((true, true))),
         ("suspended", Role::Owner, Some((true, true))),
     ];
     // What each may do. Everything that is not listed must be denied.
@@ -287,6 +314,7 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
                 "rename",
                 "invite",
                 "withdraw",
+                "report management key",
                 "change member",
                 "remove member",
                 "save group",
@@ -296,12 +324,13 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
         ),
         ("manager", vec!["create collection"]),
         ("member", vec![]),
-        ("readonly", vec!["read history"]),
-        ("reader", vec!["read history"]),
+        ("readonly", vec!["read history", "report key"]),
+        ("reader", vec!["read history", "report key"]),
         (
             "writer",
             vec![
                 "read history",
+                "report key",
                 "create record",
                 "delete record",
                 "move record",
@@ -313,6 +342,11 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
             vec![
                 "details",
                 "read history",
+                "report key",
+                "create record",
+                "delete record",
+                "move record",
+                "move record here",
                 "create below",
                 "rename collection",
                 "change access",
@@ -329,7 +363,7 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
     let mut open_grants = vec![to_account(owner.vault.account(), true, true)];
     let mut grants = vec![
         to_account(owner.vault.account(), true, true),
-        to_account(fixture.victim, false, true),
+        to_account(fixture.victim, true, true),
     ];
     for (name, role, rights) in people {
         let email = format!("{name}@first.example.com");
@@ -350,7 +384,7 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
         "/api/organizations/{organization}/members/{}",
         askers["suspended"].vault.account()
     );
-    let body = json!({"role": "owner", "suspended": true});
+    let body = json!({"role": "owner", "suspended": true, "confirmed": true});
     done(&owner.call(Method::PUT, &path, &body).await);
     let code = owner.browser.invite("stranger@example.com", false).await;
     let mut browser = crate::Browser::new(&app);
@@ -372,6 +406,16 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
                 continue;
             }
             let status = outcome(person, (method, &path, &body)).await;
+            // They have the right, but the request does not fit: the recipient is not an
+            // administrator, or the sender would lose the key. Other tests cover success.
+            let unfit = [
+                ("administrator", "hand over management"),
+                ("sharer", "replace key"),
+            ];
+            if unfit.contains(&(*name, action)) {
+                assert_eq!(status, StatusCode::CONFLICT, "{name}: {action}");
+                continue;
+            }
             let expected = [StatusCode::FORBIDDEN, StatusCode::NOT_FOUND];
             assert!(
                 expected.contains(&status),
@@ -380,7 +424,7 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
             denied += 1;
         }
     }
-    assert!(denied > 120, "{denied}");
+    assert!(denied > 130, "{denied}");
     assert_eq!(state(&pool).await, before);
 
     // Then what must work, each on its own copy of the data.
@@ -523,7 +567,7 @@ async fn organizations_cannot_reach_each_other(pool: PgPool) {
         (
             Method::PUT,
             format!("{base}/members/{victim}"),
-            json!({"role": "member", "suspended": false}),
+            json!({"role": "member", "suspended": false, "confirmed": true}),
         ),
         (
             Method::DELETE,
@@ -671,29 +715,12 @@ async fn changes_show_who_gains_access_before_they_happen(pool: PgPool) {
         .unwrap();
     assert_eq!((reason.group, reason.source), (Some(group), child));
 
-    // Nobody passes on more than they hold.
-    let list = json!([own, to_account(c, false, true)]);
-    done(
-        &alice
-            .set_access(parent, access(json!(null), false, list, true))
-            .await,
-    );
-    let list = json!([own, to_account(c, false, true), to_account(b, true, false)]);
+    // Whoever only changes records passes on nothing.
+    let list = json!([own, to_account(c, true, false), to_account(b, false, false)]);
     carol
         .set_access(parent, access(json!(null), false, list, true))
         .await
         .fails(StatusCode::FORBIDDEN, "forbidden");
-    let list = json!([own, to_account(c, true, true)]);
-    carol
-        .set_access(parent, access(json!(null), false, list, true))
-        .await
-        .fails(StatusCode::FORBIDDEN, "forbidden");
-    let list = json!([own, to_account(c, false, true), to_account(b, false, false)]);
-    done(
-        &carol
-            .set_access(parent, access(json!(null), false, list, true))
-            .await,
-    );
 
     // A collection keeps someone who can share it, and is never below itself.
     let list = json!([to_account(a, true, false)]);
@@ -710,8 +737,8 @@ async fn changes_show_who_gains_access_before_they_happen(pool: PgPool) {
     // The last owner stays.
     let me = format!("/api/organizations/{organization}/members/{a}");
     for body in [
-        json!({"role": "member", "suspended": false}),
-        json!({"role": "owner", "suspended": true}),
+        json!({"role": "member", "suspended": false, "confirmed": true}),
+        json!({"role": "owner", "suspended": true, "confirmed": true}),
     ] {
         alice
             .call(Method::PUT, &me, &body)
@@ -750,6 +777,7 @@ async fn events_are_complete_and_only_for_administrators(pool: PgPool) {
         [
             "recordCreated",
             "keyShared",
+            "collectionAccessChanged",
             "accessGained",
             "collectionCreated",
             "memberConfirmed",
@@ -772,7 +800,7 @@ async fn events_are_complete_and_only_for_administrators(pool: PgPool) {
     let older = alice
         .get(&format!("{path}?before={}", page.events[1].id))
         .await;
-    assert_eq!(older.json::<Events>().events.len(), 5);
+    assert_eq!(older.json::<Events>().events.len(), 6);
     bob.get(&path)
         .await
         .fails(StatusCode::FORBIDDEN, "forbidden");
@@ -866,22 +894,14 @@ async fn the_view_agrees_with_a_simple_model(pool: PgPool) {
             if !inherits {
                 for person in &people {
                     if random.below(4) == 0 {
-                        list.push((
-                            Some(person.0),
-                            None,
-                            random.below(2) == 0,
-                            random.below(2) == 0,
-                        ));
+                        let writes = random.below(2) == 0;
+                        list.push((Some(person.0), None, writes, writes && random.below(2) == 0));
                     }
                 }
                 for group in 0..groups.len() {
                     if random.below(3) == 0 {
-                        list.push((
-                            None,
-                            Some(group),
-                            random.below(2) == 0,
-                            random.below(2) == 0,
-                        ));
+                        let writes = random.below(2) == 0;
+                        list.push((None, Some(group), writes, writes && random.below(2) == 0));
                     }
                 }
             }

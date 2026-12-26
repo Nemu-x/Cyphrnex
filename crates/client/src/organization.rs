@@ -12,7 +12,7 @@ use cyphrnex_crypto::{
 use cyphrnex_protocol::{
     self as protocol, AcceptInvitation, Bytes, ConfirmMember, CreateCollection, CreateOrganization,
     GiveKeys, InvitationDetails, InviteMember, Joining, KeyFor, OpenInvitation, RenameCollection,
-    ReplaceKey, Role, SealedKey, SharedCollection, normalize_email,
+    ReplaceKey, ReportKey, Role, SealedKey, SharedCollection, normalize_email,
 };
 use cyphrnex_vault::{ExposeSecret, SecretString};
 use data_encoding::BASE64URL_NOPAD;
@@ -35,6 +35,8 @@ pub(crate) struct OpenOrganization {
     identities: HashMap<Uuid, Vec<Identity>>,
     waiting: u32,
     administration: Option<Administration>,
+    /// The key of the administrators was sealed for this account, but does not open.
+    unusable: bool,
 }
 
 /// What only administrators can open.
@@ -74,6 +76,9 @@ pub struct OrganizationSummary {
     pub waiting: u32,
     /// Everyone with certified keys, also former members.
     pub people: Vec<Person>,
+    /// Administrators without the key that they share. Whether they really are
+    /// administrators is only claimed by the server, so a person has to decide.
+    pub lacking: Vec<Person>,
 }
 
 /// Someone whose keys were certified.
@@ -263,13 +268,17 @@ impl Vault {
             identities,
             waiting: organization.waiting,
             administration: None,
+            unusable: false,
         };
         if let Some(keys) = &organization.administration
             && let Some(sealed) = &keys.management_key
         {
             match self.open_administration(organization.id, &open, keys, sealed) {
                 Ok(administration) => open.administration = Some(administration),
-                Err(_) => rejected += 1,
+                Err(_) => {
+                    open.unusable = true;
+                    rejected += 1;
+                }
             }
         }
         Ok((open, rejected))
@@ -325,10 +334,12 @@ impl Vault {
             .ok_or(ClientError::UntrustedServer)
     }
 
+    /// Only fails if the present key cannot be opened. Anything else that is broken must
+    /// not hide the collection: whoever manages it could not repair it any more.
     pub(crate) fn open_shared(
         &self,
         collection: &SharedCollection,
-    ) -> Result<OpenCollection, ClientError> {
+    ) -> Result<(OpenCollection, usize), ClientError> {
         let organization = self
             .organizations
             .get(&collection.organization)
@@ -337,30 +348,38 @@ impl Vault {
         let at = |version| shared_context(collection.organization, collection.id, version);
         let context = at(collection.key_version);
         let present = self.open_sealed(organization, &context, &collection.key)?;
+        let mut rejected = 0;
         let name = decrypt_collection_name(
             collection.name.as_ref(),
             &present,
             &context,
             collection.name_revision,
-        )?;
-        let name = String::from_utf8(name.expose_secret().to_vec())
-            .map_err(|_| ClientError::UntrustedServer)?;
+        )
+        .ok()
+        .and_then(|name| String::from_utf8(name.expose_secret().to_vec()).ok())
+        .unwrap_or_else(|| {
+            rejected += 1;
+            String::new()
+        });
 
         let mut keys = BTreeMap::from([(collection.key_version, present)]);
         let mut successor = collection.key_version;
         for previous in &collection.previous {
-            if previous.key_version.checked_add(1) != Some(successor) {
-                return Err(ClientError::UntrustedServer);
-            }
-            let key = unwrap_previous_key(
-                previous.wrapped_key.as_ref(),
-                &keys[&successor],
-                &at(successor),
-            )?;
+            let key = (previous.key_version.checked_add(1) == Some(successor))
+                .then(|| {
+                    let wrapped = previous.wrapped_key.as_ref();
+                    unwrap_previous_key(wrapped, &keys[&successor], &at(successor)).ok()
+                })
+                .flatten();
+            // Records with older keys are rejected later, the others stay readable.
+            let Some(key) = key else {
+                rejected += 1;
+                break;
+            };
             successor = previous.key_version;
             keys.insert(successor, key);
         }
-        Ok(OpenCollection {
+        let open = OpenCollection {
             keys,
             context,
             name,
@@ -373,7 +392,8 @@ impl Vault {
                 readers: collection.readers.clone(),
                 outdated: collection.outdated,
             }),
-        })
+        };
+        Ok((open, rejected))
     }
 
     /// All organizations of the account.
@@ -381,21 +401,26 @@ impl Vault {
         self.organizations
             .iter()
             .map(|(&id, open)| {
-                let mut people: Vec<_> = open
-                    .identities
-                    .iter()
-                    .filter_map(|(&account, identities)| {
-                        let email = identities.last()?.email.clone();
-                        Some(Person { account, email })
+                let describe = |account: &Uuid| {
+                    Some(Person {
+                        account: *account,
+                        email: open.recipient(*account)?.email.clone(),
                     })
-                    .collect();
+                };
+                let mut people: Vec<_> = open.identities.keys().filter_map(describe).collect();
                 people.sort_by(|a, b| a.email.cmp(&b.email));
+                let administration = open.administration.iter();
+                let lacking = administration
+                    .flat_map(|administration| &administration.lacking)
+                    .filter_map(describe)
+                    .collect();
                 OrganizationSummary {
                     id,
                     name: open.name.clone(),
                     role: open.role,
                     waiting: open.waiting,
                     people,
+                    lacking,
                 }
             })
             .collect()
@@ -560,9 +585,18 @@ impl Vault {
     pub fn upkeep(&self) -> Result<Upkeep, ClientError> {
         let mut upkeep = Upkeep::default();
         for (organization, open) in &self.organizations {
+            if open.unusable {
+                let path = format!("/api/organizations/{organization}/management-key/unusable");
+                upkeep.requests.push(request("POST", path, &())?);
+            }
             if let Some(administration) = &open.administration {
                 self.confirm_members(*organization, open, administration, &mut upkeep)?;
             }
+        }
+        for &(collection, key_version) in &self.unusable {
+            let path = format!("/api/collections/{collection}/keys/unusable");
+            let body = ReportKey { key_version };
+            upkeep.requests.push(request("POST", path, &body)?);
         }
         for (collection, open) in &self.collections {
             if let Some(shared) = open.shared.as_ref().filter(|shared| shared.shares) {
@@ -597,17 +631,21 @@ impl Vault {
             );
             upkeep.requests.push(request("POST", path, &body)?);
         }
-        let context = management_context(id(organization));
-        for account in &administration.lacking {
-            // Nobody else can be trusted with the key, whatever the server says.
-            let Some(recipient) = open.recipient(*account) else {
-                continue;
-            };
-            let body = self.seal_for(&administration.management_key, &context, recipient)?;
-            let path = format!("/api/organizations/{organization}/management-key");
-            upkeep.requests.push(request("POST", path, &body)?);
-        }
         Ok(())
+    }
+
+    /// Hands the key of the administrators to someone. With it they decide whose keys
+    /// everyone trusts, for ever. A certificate proves whose keys these are, but not that
+    /// the person is an administrator, so never do this because the server says so.
+    pub fn hand_over(&self, organization: Uuid, account: Uuid) -> Result<Request, ClientError> {
+        let open = self.organization(organization)?;
+        let administration = open.administration.as_ref();
+        let administration = administration.ok_or(ClientError::NotAllowed)?;
+        let recipient = open.recipient(account).ok_or(ClientError::NotAllowed)?;
+        let context = management_context(id(organization));
+        let body = self.seal_for(&administration.management_key, &context, recipient)?;
+        let path = format!("/api/organizations/{organization}/management-key");
+        request("POST", path, &body)
     }
 
     /// Replaces the key after someone lost access, or hands it to those who lack it.

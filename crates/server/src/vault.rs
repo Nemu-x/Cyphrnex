@@ -66,7 +66,7 @@ pub(crate) async fn read(
     let shared = teams::shared_collections(&mut transaction, account.id).await?;
     let organizations = teams::organizations(&mut transaction, account.id).await?;
     let joining = sqlx::query_scalar(
-        "SELECT o.name FROM organization_invitations i
+        "SELECT o.name FROM valid_invitations i
          JOIN organizations o ON o.id = i.organization_id WHERE i.account_id = $1 ORDER BY o.name",
     )
     .bind(account.id)

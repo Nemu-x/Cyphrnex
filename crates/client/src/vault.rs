@@ -209,8 +209,10 @@ pub struct CollectionSummary {
     pub organization: Option<Uuid>,
     /// The collection above it, if it is known.
     pub parent: Option<Uuid>,
-    /// Its name.
+    /// Its name, or empty if it could not be decrypted.
     pub name: String,
+    /// Someone who lost access still knows the key, because it was not replaced yet.
+    pub outdated: bool,
     /// Whether records can be changed.
     pub writes: bool,
     /// Whether access can be managed.
@@ -239,6 +241,8 @@ pub struct Vault {
     pub(crate) organizations: BTreeMap<Uuid, OpenOrganization>,
     pub(crate) joining: Vec<String>,
     pub(crate) collections: BTreeMap<Uuid, OpenCollection>,
+    /// Collections with a key that was sealed for this account, but does not open.
+    pub(crate) unusable: Vec<(Uuid, u32)>,
     /// Highest key version seen of each collection.
     seen_keys: HashMap<Uuid, u32>,
     entries: BTreeMap<Uuid, Entry>,
@@ -270,6 +274,7 @@ impl Vault {
             organizations: BTreeMap::new(),
             joining: Vec::new(),
             collections: BTreeMap::new(),
+            unusable: Vec::new(),
             seen_keys: HashMap::new(),
             entries: BTreeMap::new(),
             seen: HashMap::new(),
@@ -307,6 +312,10 @@ impl Vault {
                 Err(_) => report.rejected += 1,
             }
         }
+        // Otherwise new records would have no place but a shared one.
+        if vault.collections.is_empty() {
+            report.rejected += 1;
+        }
         self.organizations.clear();
         self.joining.clone_from(&vault.joining);
         for organization in &vault.organizations {
@@ -318,15 +327,24 @@ impl Vault {
                 Err(_) => report.rejected += 1,
             }
         }
+        self.unusable.clear();
         for collection in &vault.shared {
             let seen = self.seen_keys.get(&collection.id).copied().unwrap_or(0);
             match self.open_shared(collection) {
                 // Going back to an old key would let a former member read along.
-                Ok(open) if collection.key_version >= seen => {
+                Ok((open, rejected)) if collection.key_version >= seen => {
+                    report.rejected += rejected;
                     self.seen_keys.insert(collection.id, collection.key_version);
                     self.collections.insert(collection.id, open);
                 }
-                _ => report.rejected += 1,
+                Ok(_) => report.rejected += 1,
+                Err(_) => {
+                    report.rejected += 1;
+                    // Without the organization, nobody can tell whether the key is good.
+                    if self.organizations.contains_key(&collection.organization) {
+                        self.unusable.push((collection.id, collection.key_version));
+                    }
+                }
             }
         }
         for record in &vault.records {
@@ -438,6 +456,7 @@ impl Vault {
                     .and_then(|shared| shared.parent)
                     .filter(|parent| self.collections.contains_key(parent)),
                 name: open.name.clone(),
+                outdated: open.shared.as_ref().is_some_and(|shared| shared.outdated),
                 writes: open.writes,
                 shares: open.shared.as_ref().is_some_and(|shared| shared.shares),
             })

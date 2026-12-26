@@ -97,8 +97,21 @@ impl Person {
         let mut person = Person { browser, vault };
         person.accept(&invitation).await;
         self.sync().await;
+        self.hand_over(organization).await;
         person.sync().await;
         person
+    }
+
+    /// Hands the key of the administrators to everyone the server names, as a person
+    /// does who has checked the addresses.
+    pub(crate) async fn hand_over(&mut self, organization: Uuid) {
+        let lacking = self.vault.organizations();
+        let lacking = lacking.into_iter().find(|known| known.id == organization);
+        for person in lacking.unwrap().lacking {
+            let request = self.vault.hand_over(organization, person.account).unwrap();
+            done(&self.call(Method::POST, &request.path, &request.body).await);
+        }
+        self.sync().await;
     }
 
     pub(crate) async fn create_collection(
@@ -486,7 +499,7 @@ async fn a_new_administrator_can_invite_others(pool: PgPool) {
             .call(
                 Method::PUT,
                 &path,
-                &json!({"role": "member", "suspended": false}),
+                &json!({"role": "member", "suspended": false, "confirmed": false}),
             )
             .await,
     );

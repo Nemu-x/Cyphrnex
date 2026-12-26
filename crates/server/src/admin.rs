@@ -103,9 +103,8 @@ pub(crate) async fn check_code(
     }
     let access = access.map_err(|_| ApiError::RegistrationClosed)?;
     sqlx::query_scalar(
-        "SELECT id FROM organization_invitations
-         WHERE email = $1 AND access_hash = $2 AND account_id IS NULL
-            AND created_at > now() - interval '7 days'",
+        "SELECT id FROM valid_invitations
+         WHERE email = $1 AND access_hash = $2 AND account_id IS NULL",
     )
     .bind(email)
     .bind(Sha256::digest(access).as_slice())

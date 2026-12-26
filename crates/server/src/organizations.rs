@@ -61,7 +61,9 @@ pub(crate) async fn create(
     let account = administrator.id();
     let mut transaction = state.pool.begin().await?;
     let created = sqlx::query(
-        "INSERT INTO organizations (id, name, wrapped_signing_key) VALUES ($1, $2, $3)
+        // Not the identifier of a deleted one either: its events are still there.
+        "INSERT INTO organizations (id, name, wrapped_signing_key) SELECT $1, $2, $3
+         WHERE NOT EXISTS (SELECT 1 FROM events WHERE organization_id = $1)
          ON CONFLICT DO NOTHING",
     )
     .bind(body.id)
@@ -176,6 +178,7 @@ pub(crate) async fn delete(
 pub(crate) async fn invite(
     State(state): State<AppState>,
     member: Member,
+    _: ConfirmedAccount,
     Path(organization): Path<Uuid>,
     Json(body): Json<InviteMember>,
 ) -> Result<StatusCode, ApiError> {
@@ -190,9 +193,8 @@ pub(crate) async fn invite(
     ])?;
     let mut transaction = state.pool.begin().await?;
     lock_organization(&mut transaction, organization).await?;
-    Membership::load(&mut transaction, &member, organization)
-        .await?
-        .manages(body.role)?;
+    let membership = Membership::load(&mut transaction, &member, organization).await?;
+    membership.manages(body.role)?;
     let belongs: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM members JOIN accounts ON id = account_id
          WHERE organization_id = $1 AND email = $2)",
@@ -204,15 +206,21 @@ pub(crate) async fn invite(
     if belongs {
         return Err(ApiError::EmailTaken);
     }
-    sqlx::query("DELETE FROM organization_invitations WHERE organization_id = $1 AND email = $2")
-        .bind(organization)
-        .bind(&email)
-        .execute(&mut *transaction)
-        .await?;
+    let replaced: Option<String> = sqlx::query_scalar(
+        "DELETE FROM organization_invitations WHERE organization_id = $1 AND email = $2
+         RETURNING role",
+    )
+    .bind(organization)
+    .bind(&email)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if let Some(role) = replaced {
+        membership.manages(role_from(&role)?)?;
+    }
     let created = sqlx::query(
         "INSERT INTO organization_invitations
-            (id, organization_id, email, role, access_hash, wrapped_secret)
-         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING",
+            (id, organization_id, email, role, access_hash, wrapped_secret, inviter_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING",
     )
     .bind(body.id)
     .bind(organization)
@@ -220,6 +228,7 @@ pub(crate) async fn invite(
     .bind(role_name(body.role))
     .bind(body.access_hash.0)
     .bind(body.wrapped_secret.0)
+    .bind(member.id)
     .execute(&mut *transaction)
     .await?;
     if created.rows_affected() == 0 {
@@ -269,9 +278,8 @@ pub(crate) async fn find_invitation(
 ) -> Result<PgRow, ApiError> {
     sqlx::query(
         "SELECT i.organization_id, o.name, i.email, i.role
-         FROM organization_invitations i JOIN organizations o ON o.id = i.organization_id
-         WHERE i.id = $1 AND i.access_hash = $2 AND i.account_id IS NULL
-           AND i.created_at > now() - interval '7 days'",
+         FROM valid_invitations i JOIN organizations o ON o.id = i.organization_id
+         WHERE i.id = $1 AND i.access_hash = $2 AND i.account_id IS NULL",
     )
     .bind(invitation)
     .bind(Sha256::digest(access).as_slice())
@@ -351,6 +359,7 @@ pub(crate) async fn confirm(
     let row = sqlx::query(
         "DELETE FROM organization_invitations i USING accounts a
          WHERE i.id = $1 AND i.organization_id = $2 AND a.id = i.account_id AND a.key_version = $3
+            AND i.id IN (SELECT id FROM valid_invitations)
          RETURNING i.account_id, i.role, i.pin",
     )
     .bind(invitation)
@@ -393,45 +402,82 @@ pub(crate) async fn give_management_key(
     Json(body): Json<KeyFor>,
 ) -> Result<StatusCode, ApiError> {
     check_lengths(&[(&body.sealed_key.0, SEALED_KEY_LEN)])?;
-    let mut connection = state.pool.acquire().await?;
-    Membership::load(&mut connection, &member, organization)
+    let mut transaction = state.pool.begin().await?;
+    Membership::load(&mut transaction, &member, organization)
         .await?
         .administers()?;
-    // Never replaces a key that works.
+    // Only replaces a key if the recipient could not open it.
     let stored = sqlx::query(
-        "INSERT INTO management_keys (organization_id, account_id, sender_id, sealed_key)
+        "INSERT INTO management_keys AS k (organization_id, account_id, sender_id, sealed_key)
          SELECT organization_id, account_id, $3, $4 FROM members
          WHERE organization_id = $1 AND account_id = $2 AND NOT suspended
             AND role IN ('owner', 'administrator')
-         ON CONFLICT DO NOTHING",
+         ON CONFLICT (organization_id, account_id) DO UPDATE
+            SET sender_id = excluded.sender_id, sealed_key = excluded.sealed_key, unusable = false
+            WHERE k.unusable",
     )
     .bind(organization)
     .bind(body.account)
     .bind(member.id)
     .bind(body.sealed_key.0)
-    .execute(&mut *connection)
+    .execute(&mut *transaction)
     .await?;
-    if stored.rows_affected() == 1 {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::Conflict)
+    if stored.rows_affected() == 0 {
+        return Err(ApiError::Conflict);
     }
+    Event::by(member.id, Kind::ManagementKeyShared)
+        .organization(organization)
+        .subject(body.account)
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
-async fn role_of(
+/// Lets an administrator who cannot open the shared key wait for another one.
+pub(crate) async fn report_management_key(
+    State(state): State<AppState>,
+    member: Member,
+    Path(organization): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let mut transaction = state.pool.begin().await?;
+    Membership::load(&mut transaction, &member, organization)
+        .await?
+        .administers()?;
+    let reported = sqlx::query(
+        "UPDATE management_keys SET unusable = true
+         WHERE organization_id = $1 AND account_id = $2 AND NOT unusable",
+    )
+    .bind(organization)
+    .bind(member.id)
+    .execute(&mut *transaction)
+    .await?;
+    if reported.rows_affected() == 0 {
+        return Err(ApiError::Conflict);
+    }
+    Event::by(member.id, Kind::KeyUnusable)
+        .organization(organization)
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The role of a member, and whether they are suspended.
+async fn standing(
     connection: &mut PgConnection,
     organization: Uuid,
     account: Uuid,
-) -> Result<Role, ApiError> {
-    let role: String = sqlx::query_scalar(
-        "SELECT role FROM members WHERE organization_id = $1 AND account_id = $2",
+) -> Result<(Role, bool), ApiError> {
+    let row = sqlx::query(
+        "SELECT role, suspended FROM members WHERE organization_id = $1 AND account_id = $2",
     )
     .bind(organization)
     .bind(account)
     .fetch_optional(connection)
     .await?
     .ok_or(ApiError::NotFound)?;
-    role_from(&role)
+    Ok((role_from(row.try_get("role")?)?, row.try_get("suspended")?))
 }
 
 /// Fails if nobody could manage the organization any more.
@@ -451,18 +497,24 @@ async fn keep_owner(connection: &mut PgConnection, organization: Uuid) -> Result
 }
 
 /// Suspending always works, also for the last manager of a collection: ending access
-/// must not wait. The collection keeps its list, so the rights can be given back.
+/// must not wait. The collection keeps its list, so the rights can be given back. Then
+/// the lists take effect again, so whoever gains access is shown first.
 pub(crate) async fn change_member(
     State(state): State<AppState>,
     member: Member,
+    password: Result<ConfirmedAccount, ApiError>,
     Path((organization, account)): Path<(Uuid, Uuid)>,
     Json(body): Json<ChangeMember>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<Json<AccessChange>, ApiError> {
     let mut transaction = state.pool.begin().await?;
-    lock_organization(&mut transaction, organization).await?;
+    let change = Change::begin(&mut transaction, organization).await?;
     let membership = Membership::load(&mut transaction, &member, organization).await?;
-    membership.manages(role_of(&mut transaction, organization, account).await?)?;
+    let (role, suspended) = standing(&mut transaction, organization, account).await?;
+    membership.manages(role)?;
     membership.manages(body.role)?;
+    if body.role > role || (suspended && !body.suspended) {
+        password?;
+    }
     sqlx::query(
         "UPDATE members SET role = $3, suspended = $4
          WHERE organization_id = $1 AND account_id = $2",
@@ -481,6 +533,16 @@ pub(crate) async fn change_member(
             .await?;
     }
     keep_owner(&mut transaction, organization).await?;
+    let result = change
+        .finish(
+            &mut transaction,
+            Approval::ManagingPeople(member.id),
+            body.confirmed,
+        )
+        .await?;
+    if !result.applied {
+        return Ok(Json(result));
+    }
     let state_name = if body.suspended {
         "suspended"
     } else {
@@ -493,7 +555,7 @@ pub(crate) async fn change_member(
         .record(&mut transaction)
         .await?;
     transaction.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Json(result))
 }
 
 /// Removes someone, or lets a member leave.
@@ -505,7 +567,7 @@ pub(crate) async fn remove_member(
     let mut transaction = state.pool.begin().await?;
     let change = Change::begin(&mut transaction, organization).await?;
     let membership = Membership::load(&mut transaction, &member, organization).await?;
-    let role = role_of(&mut transaction, organization, account).await?;
+    let (role, _) = standing(&mut transaction, organization, account).await?;
     if account != member.id {
         membership.manages(role)?;
     }
@@ -571,7 +633,7 @@ pub(crate) async fn details(
     .await?;
     let invitations = sqlx::query(
         "SELECT id, email, role, account_id IS NOT NULL AS accepted,
-            account_id IS NULL AND created_at <= now() - interval '7 days' AS expired
+            id NOT IN (SELECT id FROM valid_invitations) AS expired
          FROM organization_invitations WHERE organization_id = $1 AND $2 ORDER BY email",
     )
     .bind(organization)

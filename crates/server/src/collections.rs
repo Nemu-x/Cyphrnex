@@ -9,7 +9,7 @@ use axum::{
 };
 use cyphrnex_protocol::{
     AccessChange, ChangeAccess, CreateCollection, GiveKeys, Grant, KeyFor, RenameCollection,
-    ReplaceKey, Role,
+    ReplaceKey, ReportKey, Role,
 };
 use serde::Deserialize;
 use sqlx::PgConnection;
@@ -131,6 +131,9 @@ async fn insert_grants(
     collection: Uuid,
     grants: &[Grant],
 ) -> Result<(), ApiError> {
+    if grants.iter().any(|grant| grant.shares && !grant.writes) {
+        return Err(ApiError::BadRequest);
+    }
     for grant in grants {
         // Members and groups are looked up, so that strangers are an error instead of
         // a violated constraint.
@@ -159,18 +162,24 @@ async fn insert_grants(
     Ok(())
 }
 
+/// Returns who received a key that they did not have.
 async fn insert_keys(
     connection: &mut PgConnection,
     collection: Uuid,
     sender: Uuid,
     keys: &[KeyFor],
-) -> Result<(), ApiError> {
+) -> Result<Vec<Uuid>, ApiError> {
+    let mut recipients = Vec::new();
     for key in keys {
         check_lengths(&[(&key.sealed_key.0, SEALED_KEY_LEN)])?;
-        // Never replaces a key that works.
-        sqlx::query(
-            "INSERT INTO collection_keys (collection_id, account_id, sender_id, sealed_key)
-             VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+        // Only replaces a key if the recipient could not open it.
+        let stored = sqlx::query(
+            "INSERT INTO collection_keys AS k (collection_id, account_id, sender_id, sealed_key)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (collection_id, account_id) DO UPDATE
+                SET sender_id = excluded.sender_id, sealed_key = excluded.sealed_key,
+                    unusable = false
+                WHERE k.unusable",
         )
         .bind(collection)
         .bind(key.account)
@@ -178,8 +187,11 @@ async fn insert_keys(
         .bind(&key.sealed_key.0)
         .execute(&mut *connection)
         .await?;
+        if stored.rows_affected() == 1 {
+            recipients.push(key.account);
+        }
     }
-    Ok(())
+    Ok(recipients)
 }
 
 /// Moves a collection and replaces its list. Without a confirmation, nothing changes if
@@ -209,6 +221,12 @@ pub(crate) async fn change_access(
             return Err(ApiError::NotFound);
         }
     }
+    // The same role as for creating one there.
+    if body.parent.is_none() && present.is_some() {
+        Membership::load(&mut transaction, &member, organization)
+            .await?
+            .at_least(Role::Manager)?;
+    }
     sqlx::query("UPDATE collections SET parent_id = $2, inherits = $3 WHERE id = $1")
         .bind(collection)
         .bind(body.parent)
@@ -229,6 +247,12 @@ pub(crate) async fn change_access(
         )
         .await?;
     if result.applied {
+        // Also if nobody is affected yet, for example because a group is empty.
+        Event::by(member.id, Kind::CollectionAccessChanged)
+            .organization(organization)
+            .collection(collection)
+            .record(&mut transaction)
+            .await?;
         transaction.commit().await?;
     }
     Ok(Json(result))
@@ -355,15 +379,47 @@ pub(crate) async fn give_keys(
     if !allowed || i64::from(body.key_version) != access.key_version() {
         return Err(ApiError::Conflict);
     }
-    insert_keys(&mut transaction, collection, member.id, &body.keys).await?;
-    for key in &body.keys {
+    for recipient in insert_keys(&mut transaction, collection, member.id, &body.keys).await? {
         Event::by(member.id, Kind::KeyShared)
             .organization(organization)
             .collection(collection)
-            .subject(key.account)
+            .subject(recipient)
             .record(&mut transaction)
             .await?;
     }
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Lets a reader who cannot open their key wait for another one. The row stays, because
+/// it also tells who had the key.
+pub(crate) async fn report_key(
+    State(state): State<AppState>,
+    member: Member,
+    Path(collection): Path<Uuid>,
+    Json(body): Json<ReportKey>,
+) -> Result<StatusCode, ApiError> {
+    let mut transaction = state.pool.begin().await?;
+    let access = Collection::to_read(&mut transaction, &member, collection).await?;
+    let organization = access.organization().ok_or(ApiError::NotFound)?;
+    let reported = sqlx::query(
+        "UPDATE collection_keys k SET unusable = true FROM collections c
+         WHERE c.id = k.collection_id AND c.id = $1 AND c.key_version = $2
+            AND k.account_id = $3 AND NOT k.unusable",
+    )
+    .bind(collection)
+    .bind(i64::from(body.key_version))
+    .bind(member.id)
+    .execute(&mut *transaction)
+    .await?;
+    if reported.rows_affected() == 0 {
+        return Err(ApiError::Conflict);
+    }
+    Event::by(member.id, Kind::KeyUnusable)
+        .organization(organization)
+        .collection(collection)
+        .record(&mut transaction)
+        .await?;
     transaction.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -383,11 +439,14 @@ pub(crate) async fn replace_key(
     lock_organization(&mut transaction, organization).await?;
     let (access, _) = Collection::to_share(&mut transaction, &member, collection).await?;
     let recipients: BTreeSet<_> = body.keys.iter().map(|key| key.account).collect();
-    let complete = recipients.len() == body.keys.len()
-        && recipients == readers(&mut transaction, collection).await?;
+    // Readers whose keys are not certified must not keep the others from getting a new
+    // key. They wait, as after gaining access.
+    let valid = recipients.len() == body.keys.len()
+        && recipients.contains(&member.id)
+        && recipients.is_subset(&readers(&mut transaction, collection).await?);
     let version = i64::from(body.key_version);
     let revision = i64::try_from(body.name_revision).map_err(|_| ApiError::BadRequest)?;
-    if !complete || version != access.key_version() + 1 {
+    if !valid || version != access.key_version() + 1 {
         return Err(ApiError::Conflict);
     }
     let changed = sqlx::query(

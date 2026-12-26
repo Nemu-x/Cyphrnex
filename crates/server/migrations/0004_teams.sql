@@ -45,6 +45,8 @@ CREATE TABLE organization_invitations (
     role text NOT NULL
         CHECK (role IN ('owner', 'administrator', 'manager', 'member', 'readOnly')),
     access_hash bytea NOT NULL CHECK (octet_length(access_hash) = 32),
+    -- The invitation is only as good as the rights of whoever sent it.
+    inviter_id uuid NOT NULL,
     -- Only administrators can open it, to check who accepted.
     wrapped_secret bytea NOT NULL CHECK (octet_length(wrapped_secret) = 73),
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -53,8 +55,20 @@ CREATE TABLE organization_invitations (
     vouch bytea CHECK (octet_length(vouch) = 32),
     pin bytea CHECK (octet_length(pin) = 73),
     UNIQUE (organization_id, email),
+    FOREIGN KEY (organization_id, inviter_id) REFERENCES members ON DELETE CASCADE,
     CHECK ((account_id IS NULL) = (vouch IS NULL) AND (vouch IS NULL) = (pin IS NULL))
 );
+
+-- Invitations that still count: not too old, and sent by someone who may still do so.
+CREATE VIEW valid_invitations AS
+SELECT i.* FROM organization_invitations i
+JOIN members m ON m.organization_id = i.organization_id AND m.account_id = i.inviter_id
+JOIN accounts a ON a.id = i.inviter_id
+WHERE NOT m.suspended AND NOT a.disabled
+    AND (m.role = 'owner'
+        OR (m.role = 'administrator' AND i.role NOT IN ('owner', 'administrator')))
+    AND i.created_at > now()
+        - CASE WHEN i.account_id IS NULL THEN interval '7 days' ELSE interval '30 days' END;
 
 -- The key that administrators share, sealed to each of them.
 CREATE TABLE management_keys (
@@ -62,6 +76,8 @@ CREATE TABLE management_keys (
     account_id uuid NOT NULL,
     sender_id uuid NOT NULL,
     sealed_key bytea NOT NULL CHECK (octet_length(sealed_key) = 145),
+    -- The recipient could not open it, so it counts as missing.
+    unusable boolean NOT NULL DEFAULT false,
     PRIMARY KEY (organization_id, account_id),
     FOREIGN KEY (organization_id, account_id) REFERENCES members ON DELETE CASCADE
 );
@@ -110,6 +126,8 @@ CREATE TABLE collection_keys (
     account_id uuid NOT NULL,
     sender_id uuid NOT NULL,
     sealed_key bytea NOT NULL CHECK (octet_length(sealed_key) = 145),
+    -- The recipient could not open it, so somebody has to seal it again.
+    unusable boolean NOT NULL DEFAULT false,
     PRIMARY KEY (collection_id, account_id)
 );
 
@@ -130,6 +148,8 @@ CREATE TABLE grants (
     writes boolean NOT NULL,
     shares boolean NOT NULL,
     CHECK ((account_id IS NULL) <> (group_id IS NULL)),
+    -- Whoever manages access replaces keys, which is as powerful as changing records.
+    CHECK (writes OR NOT shares),
     UNIQUE (collection_id, account_id),
     UNIQUE (collection_id, group_id),
     FOREIGN KEY (organization_id, collection_id) REFERENCES collections (organization_id, id)

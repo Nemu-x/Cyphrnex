@@ -434,6 +434,15 @@ impl Vault {
         }))
     }
 
+    /// The request that hands the key of the administrators to someone.
+    #[wasm_bindgen(js_name = handOver)]
+    pub fn hand_over(&self, organization: &str, account: &str) -> Result<String> {
+        let request = self
+            .0
+            .hand_over(record_id(organization)?, record_id(account)?);
+        write(&request.map_err(to_js)?)
+    }
+
     /// Creates a collection.
     #[wasm_bindgen(js_name = createCollection)]
     pub fn create_collection(

@@ -190,6 +190,10 @@ pub fn router(state: AppState) -> Router {
             post(organizations::give_management_key),
         )
         .route(
+            "/api/organizations/{organization}/management-key/unusable",
+            post(organizations::report_management_key),
+        )
+        .route(
             "/api/organizations/{organization}/members/{account}",
             put(organizations::change_member).delete(organizations::remove_member),
         )
@@ -224,6 +228,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/collections/{collection}/keys",
             post(collections::give_keys).put(collections::replace_key),
+        )
+        .route(
+            "/api/collections/{collection}/keys/unusable",
+            post(collections::report_key),
         )
         .route("/api/vault", get(vault::read))
         .route(

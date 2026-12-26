@@ -214,6 +214,15 @@ impl Collection {
         account: &Member,
         collection: Uuid,
     ) -> Result<Self, ApiError> {
+        // Waits for changes of access and makes them wait, so that the rights are still
+        // the present ones when the transaction ends.
+        sqlx::query(
+            "SELECT 1 FROM organizations
+             WHERE id = (SELECT organization_id FROM collections WHERE id = $1) FOR SHARE",
+        )
+        .bind(collection)
+        .execute(&mut *connection)
+        .await?;
         let access = Self::to_read(connection, account, collection).await?;
         if access.writes {
             Ok(access)
@@ -270,6 +279,36 @@ impl Rights {
     }
 }
 
+/// Everyone who has the key of a collection and stands for sharing it in a list, and
+/// whether they can do so now. Others may be suspended, disabled or read-only.
+type Managers = BTreeMap<Uuid, BTreeMap<Uuid, bool>>;
+
+async fn managers(connection: &mut PgConnection, organization: Uuid) -> Result<Managers, ApiError> {
+    let rows = sqlx::query(
+        "SELECT DISTINCT c.id, m.account_id, NOT k.unusable AND EXISTS (
+            SELECT 1 FROM effective_access a
+            WHERE a.collection_id = c.id AND a.account_id = m.account_id AND a.shares) AS active
+         FROM collections c
+         JOIN grants g ON g.collection_id = access_source(c.id) AND g.shares
+         LEFT JOIN group_members gm ON gm.group_id = g.group_id
+         JOIN members m ON m.organization_id = c.organization_id
+            AND m.account_id = coalesce(g.account_id, gm.account_id)
+         JOIN collection_keys k ON k.collection_id = c.id AND k.account_id = m.account_id
+         WHERE c.organization_id = $1",
+    )
+    .bind(organization)
+    .fetch_all(connection)
+    .await?;
+    let mut managers = Managers::new();
+    for row in &rows {
+        managers
+            .entry(row.try_get("id")?)
+            .or_default()
+            .insert(row.try_get("account_id")?, row.try_get("active")?);
+    }
+    Ok(managers)
+}
+
 type Snapshot = BTreeMap<(Uuid, Uuid), Rights>;
 
 async fn snapshot(connection: &mut PgConnection, organization: Uuid) -> Result<Snapshot, ApiError> {
@@ -308,6 +347,7 @@ pub(crate) enum Approval {
 pub(crate) struct Change {
     organization: Uuid,
     before: Snapshot,
+    managers: Managers,
 }
 
 impl Change {
@@ -318,9 +358,11 @@ impl Change {
     ) -> Result<Self, ApiError> {
         lock_organization(connection, organization).await?;
         let before = snapshot(connection, organization).await?;
+        let managers = managers(connection, organization).await?;
         Ok(Self {
             organization,
             before,
+            managers,
         })
     }
 
@@ -362,7 +404,7 @@ impl Change {
                 lost.push(entry);
             }
         }
-        self.keep_managers(connection, &after).await?;
+        self.keep_managers(connection).await?;
         let applied = confirmed || gained.is_empty();
         if applied {
             let actor = match approval {
@@ -393,29 +435,18 @@ impl Change {
         })
     }
 
-    /// Without anyone who can share a collection, nobody could ever get its key again.
-    async fn keep_managers(
-        &self,
-        connection: &mut PgConnection,
-        after: &Snapshot,
-    ) -> Result<(), ApiError> {
-        let managed = |snapshot: &Snapshot| -> BTreeSet<Uuid> {
-            snapshot
-                .iter()
-                .filter(|(_, rights)| rights.shares)
-                .map(|((collection, _), _)| *collection)
-                .collect()
-        };
-        let orphaned: Vec<Uuid> = managed(&self.before)
-            .difference(&managed(after))
-            .copied()
-            .collect();
-        let exist: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM collections WHERE id = ANY($1))")
-                .bind(orphaned)
-                .fetch_one(connection)
-                .await?;
-        if exist {
+    /// Without anyone who has the key and can share it, nobody could ever get it again.
+    /// Pausing the last one is possible, because their rights can be given back. Taking
+    /// them out of the lists is not, also while they are paused.
+    async fn keep_managers(&self, connection: &mut PgConnection) -> Result<(), ApiError> {
+        let after = managers(connection, self.organization).await?;
+        let nobody = BTreeMap::new();
+        let orphaned = self.managers.iter().any(|(collection, before)| {
+            let after = after.get(collection).unwrap_or(&nobody);
+            !after.values().any(|active| *active)
+                && before.keys().any(|account| !after.contains_key(account))
+        });
+        if orphaned {
             Err(ApiError::LastManager)
         } else {
             Ok(())

@@ -20,6 +20,7 @@ pub(crate) async fn shared_collections(
          FROM effective_access a
          JOIN collections c ON c.id = a.collection_id
          JOIN collection_keys k ON k.collection_id = c.id AND k.account_id = a.account_id
+            AND NOT k.unusable
          WHERE a.account_id = $1 ORDER BY c.id",
     )
     .bind(account)
@@ -76,7 +77,7 @@ async fn key_holders(
     collection: Uuid,
 ) -> Result<(Vec<Reader>, bool), ApiError> {
     let readers = sqlx::query(
-        "SELECT a.account_id, k.account_id IS NOT NULL AS has_key
+        "SELECT a.account_id, coalesce(NOT k.unusable, false) AS has_key
          FROM effective_access a LEFT JOIN collection_keys k
             ON k.collection_id = a.collection_id AND k.account_id = a.account_id
          WHERE a.collection_id = $1 ORDER BY a.account_id",
@@ -112,7 +113,8 @@ pub(crate) async fn organizations(
             (SELECT count(*) FROM effective_access a
              WHERE a.organization_id = o.id AND a.account_id = $1 AND NOT EXISTS (
                 SELECT 1 FROM collection_keys k
-                WHERE k.collection_id = a.collection_id AND k.account_id = $1)) AS waiting
+                WHERE k.collection_id = a.collection_id AND k.account_id = $1
+                    AND NOT k.unusable)) AS waiting
          FROM members m JOIN organizations o ON o.id = m.organization_id
          WHERE m.account_id = $1 AND NOT m.suspended ORDER BY o.name, o.id",
     )
@@ -175,7 +177,7 @@ async fn administration(
 ) -> Result<OrganizationKeys, ApiError> {
     let management_key = sqlx::query(
         "SELECT sender_id, sealed_key FROM management_keys
-         WHERE organization_id = $1 AND account_id = $2",
+         WHERE organization_id = $1 AND account_id = $2 AND NOT unusable",
     )
     .bind(organization)
     .bind(account)
@@ -191,7 +193,7 @@ async fn administration(
     let joining = sqlx::query(
         "SELECT i.id, i.email, i.wrapped_secret, i.vouch, a.id AS account_id, a.key_version,
             a.sealing_public_key, a.signing_public_key
-         FROM organization_invitations i JOIN accounts a ON a.id = i.account_id
+         FROM valid_invitations i JOIN accounts a ON a.id = i.account_id
          WHERE i.organization_id = $1 AND NOT a.disabled ORDER BY i.email",
     )
     .bind(organization)
@@ -215,7 +217,8 @@ async fn administration(
         "SELECT account_id FROM members m WHERE organization_id = $1 AND NOT suspended
             AND role IN ('owner', 'administrator') AND NOT EXISTS (
                 SELECT 1 FROM management_keys k
-                WHERE k.organization_id = $1 AND k.account_id = m.account_id)
+                WHERE k.organization_id = $1 AND k.account_id = m.account_id
+                    AND NOT k.unusable)
          ORDER BY account_id",
     )
     .bind(organization)

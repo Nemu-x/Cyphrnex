@@ -680,6 +680,8 @@ messages! {
         role: Role,
         /// Whether all access is paused.
         suspended: bool,
+        /// Whether the person has seen who gains access.
+        confirmed: bool,
     }
 
     /// Creates a collection.
@@ -714,6 +716,12 @@ messages! {
         keys: Vec<KeyFor>,
     }
 
+    /// Tells that the own sealed key cannot be opened, so that somebody seals it again.
+    ReportKey {
+        /// Version of the key.
+        key_version: u32,
+    }
+
     /// Replaces the key of a collection.
     ReplaceKey {
         /// One more than the present version.
@@ -724,7 +732,8 @@ messages! {
         name: Bytes,
         /// One more than the stored revision.
         name_revision: u64,
-        /// Exactly one for each reader.
+        /// One for the sender and each other reader whose keys are certified. Readers
+        /// left out have to wait until somebody gives them the key.
         keys: Vec<KeyFor>,
     }
 
@@ -736,7 +745,7 @@ messages! {
         group: Option<Uuid>,
         /// May change records.
         writes: bool,
-        /// May manage access.
+        /// May manage access. Only together with `writes`.
         shares: bool,
     }
 
