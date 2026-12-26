@@ -29,6 +29,7 @@ Server settings are listed in `.env.example`. The server reads real environment 
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+node crates/crypto/tests/vectors/generate.mjs --check
 pnpm format:check && pnpm typecheck && pnpm lint && pnpm test && pnpm build
 ```
 
@@ -42,8 +43,9 @@ CI also runs `cargo deny check`, `pnpm audit`, `pnpm run licenses` and gitleaks.
 | `packages/ui`, `themes`, `i18n` | Shared components, colour tokens, translations |
 | `crates/server` | API server; handles ciphertext only |
 | `crates/vault` | Client-side record model and TOTP |
+| `crates/crypto` | Client-side key handling and encryption formats |
 | `crates/client-wasm`, `packages/client-core` | Client core for browsers: WebAssembly interface and its TypeScript wrapper |
 | `crates/migration` | Client-side import planning |
 | `design/prototype` | Original design reference, not production code |
 
-Planned, created together with their first real content: `apps/admin`, `apps/desktop`, `apps/browser-extension`, `apps/safari`, `crates/crypto`, `crates/identity`, `crates/sync`, `packages/api-client`, `deploy/docker`, `deploy/nginx`.
+Planned, created together with their first real content: `apps/admin`, `apps/desktop`, `apps/browser-extension`, `apps/safari`, `crates/identity`, `crates/sync`, `packages/api-client`, `deploy/docker`, `deploy/nginx`.

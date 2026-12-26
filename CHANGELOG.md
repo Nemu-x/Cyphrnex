@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- Client-side encryption library: key wrapping, signed records, shared collection keys and recovery codes. Not externally reviewed and not used by the interface yet
 - Authenticator view with live codes, search and manual entry, kept in memory only
 - WebAssembly build of the Rust client core
 - AGPL-3.0-only license

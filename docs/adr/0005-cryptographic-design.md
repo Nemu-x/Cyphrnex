@@ -1,6 +1,6 @@
 # ADR 0005: Cryptographic design
 
-- Status: **Proposed**, needs the project owner's approval, then an external review
+- Status: **Accepted** by the project owner on 2026-12-26. An external review is still required before real secrets are stored
 - Date: 2026-12-26
 - Design: [cryptography.md](../architecture/cryptography.md)
 
@@ -9,7 +9,7 @@
 - A personal recovery code is the default. Organization recovery is optional, enabled explicitly and visible to members.
 - A separate master password is required even when signing in through Microsoft 365 or LDAP.
 
-## Proposed decisions
+## Decisions
 
 | Question | Decision | Rejected alternative and reason |
 | --- | --- | --- |
@@ -27,9 +27,16 @@
 - opaque-ke 4.0.1 depends on an older generation of the RustCrypto crates, so two generations coexist for now.
 - The design combines published standards, but the combination is ours. That is why an external review is a release gate.
 
-## Implementation order after approval
+## Additions during implementation
 
-1. `crates/crypto`: formats, key wrapping, record encryption and test vectors, without network or storage.
+- **Shared collection keys are signed by the sender.** The approved text sealed them with HPKE base mode only, which does not show who sealed. A malicious server could have handed out a collection key of its own and read everything written with it.
+- **Every record revision gets a new record key.** Otherwise a removed member who kept a record key could read later changes despite the new collection key.
+
+Both only add protection.
+
+## Implementation order
+
+1. `crates/crypto`: formats, key wrapping, record encryption and test vectors, without network or storage. **Done.**
 2. PostgreSQL schema, registration, OPAQUE sign-in, sessions and MFA.
 3. Personal vault, end to end.
 4. Organizations, invitations, sharing and rotation.

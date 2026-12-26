@@ -3,7 +3,7 @@
 Open-source, self-hosted password and access management for individuals and IT teams.
 
 > [!WARNING]
-> **Early development. Do not store real secrets.** There are no accounts, no encryption and no storage yet. The web interface shows synthetic data.
+> **Early development. Do not store real secrets.** There are no accounts and no storage yet, and the encryption library is neither connected to the interface nor externally reviewed. The web interface shows synthetic data.
 
 ## Goals
 

@@ -9,9 +9,10 @@ Updated 2026-12-26. Everything is experimental. **Do not store real secrets.**
 | Authenticator: codes, countdown, copying, search, adding by secret or `otpauth://` link | Works in the web interface through WebAssembly, tested with RFC 6238 vectors. **Entries stay in memory only.** No QR import, editing or export |
 | Psono JSON import planning | Implemented as a Rust library. No interface, imports nothing |
 | Psono effective rights | Implemented as a Rust library. No data source |
+| Encryption formats: key wrapping, signed records, shared collection keys, recovery code | Implemented as a Rust library with official and independently generated vectors. **Not used by any interface yet, not externally reviewed** |
 | API server | Liveness endpoint, security headers, limits, graceful shutdown |
 | Web interface | Vault layout, search, themes, English and Russian, phone layout. **Synthetic data only** |
-| Accounts, encryption, storage, sharing, Docker, TLS, extensions, desktop | Not started |
+| Accounts, storage, sharing, Docker, TLS, extensions, desktop | Not started |
 
 ## Stages
 
@@ -22,7 +23,10 @@ Updated 2026-12-26. Everything is experimental. **Do not store real secrets.**
   - [x] Owner decisions on ADR 0001 to 0003
   - [ ] Remaining components: dialog, menu, form controls, toast, item editor
   - [x] WebAssembly build of the client core; authenticator view using it
-- [ ] **2. Secure vault**: approved cryptographic design, accounts and sessions, central authorization, PostgreSQL schema, integration tests
+- [ ] **2. Secure vault**
+  - [x] Approved cryptographic design, `crates/crypto`
+  - [ ] PostgreSQL schema, registration, OPAQUE sign-in, sessions, MFA
+  - [ ] Central authorization, personal vault end to end, integration tests
 - [ ] **3. Vault and organizations**: record editing, TOTP and QR import, sharing, groups, policies, audit events, tenant isolation tests
 - [ ] **4. Deployment and administration**: container, Nginx, three TLS modes, console, backup and restore
 - [ ] **5. Migration and identity**: complete Psono migration, OIDC and Entra ID, LDAP
@@ -33,6 +37,5 @@ Updated 2026-12-26. Everything is experimental. **Do not store real secrets.**
 
 | Decision | Blocks |
 | --- | --- |
-| [ADR 0005](adr/0005-cryptographic-design.md): cryptographic design | Stage 2 |
 | Who performs the external cryptographic review | Storing real secrets |
 | Psono version, edition and size, see [migration](migration/psono.md) | Stage 5 planning |

@@ -1,6 +1,6 @@
 # Cryptographic design, version 1
 
-Status: **proposed**, 2026-12-26. Not implemented. Decisions and alternatives: [ADR 0005](../adr/0005-cryptographic-design.md). An external cryptographic review is required before real secrets are stored.
+Status: **accepted**, 2026-12-26, not externally reviewed. `crates/crypto` implements the formats, key wrapping, records, sealing of collection keys and the recovery code. OPAQUE, Argon2id, invitations, membership certificates and organization recovery are not implemented. Decisions and alternatives: [ADR 0005](../adr/0005-cryptographic-design.md). An external cryptographic review is required before real secrets are stored.
 
 ## Building blocks
 
@@ -27,7 +27,7 @@ organization recovery public key (only if enrolled) ---------------------'
 account key (random) --wraps--> X25519 and Ed25519 private keys <---------+
                      '--wraps--> personal vault key
 
-collection key (random, versioned) --HPKE--> X25519 public key of each member
+collection key (random, versioned) --HPKE, signed by the sender--> X25519 public key of each member
 collection key --wraps--> record key (random) --encrypts--> record content
 ```
 
@@ -59,7 +59,7 @@ Backups must include it, encrypted, and a restore test must unlock a test accoun
 
 ## Recovery
 
-**Personal recovery code** (default). 160 random bits in Base32 with a checksum. It opens the account key and forces a new master password and a new code. The server stores a verifier, so it can require a valid code and limit attempts. Without the password and the code, a personal vault is lost.
+**Personal recovery code** (default). 160 random bits in Base32 with a checksum. It opens the account key and forces a new master password and a new code. The key and a separate proof are both derived from the code. The server stores only the SHA-256 hash of the proof, so it can require a valid code and limit attempts. Without the password and the code, a personal vault is lost.
 
 **Organization recovery** (off by default).
 
@@ -72,11 +72,12 @@ An officer who completes a recovery **can read the member's personal vault**, an
 
 ## Records
 
-- A record has a random 256-bit key, wrapped by the current collection key.
+- Every revision of a record has its own random 256-bit key, wrapped by the current collection key. Someone who kept an old record key cannot read later changes.
+- Content is limited to 256 KiB.
 - Encrypted together: type, title, URLs, fields, TOTP, notes and tags. Collection names are encrypted with the collection key.
 - Content is padded to multiples of 256 bytes, to hide exact lengths.
 - Associated data binds each ciphertext to its purpose, format version, organization, collection, record, revision and key version. It has one fixed binary encoding with test vectors.
-- The author signs a hash of ciphertext and associated data with Ed25519. Readers verify that a current or former member wrote it.
+- The author signs the associated data, their account and hashes of the wrapped key and the ciphertext with Ed25519. Readers verify that a current or former member wrote it.
 
 The signature stops the server from inventing or altering records. Whether that member *was allowed to write* at the time still depends on the server.
 
@@ -93,9 +94,26 @@ The signature stops the server from inventing or altering records. Whether that 
 
 If the server itself sends the link by email, this protection is lost. The two people must then compare a fingerprint, and until they do the member is shown as unverified. A web client delivered by a malicious server can defeat all of this; see the [threat model](threat-model.md).
 
+**Sharing a key.** The sender seals the collection key to the member's public key and signs the result together with the collection, its key version, both accounts and the recipient's public key. Sealing alone does not show who sealed, so without the signature the server could plant a collection key of its own. Recipients accept keys only from certified members. Whether that member was allowed to share still depends on the server.
+
 **Groups** have no keys of their own in version 1. The collection key is sealed to each member. When a group gains a member, for example through LDAP, the server lists a *pending* grant, which the client of any member allowed to share completes when online. Access through directory synchronization is therefore not instant. For organizations of the intended size this is simpler than keys for nested groups.
 
 **Removing someone** takes effect on the server immediately. The next client of a member allowed to share then creates a new collection key version for the remaining members. New and changed records use it. Old content must be treated as known to the removed member, so the interface offers a list of credentials to change.
+
+## Binary formats
+
+Each ciphertext starts with the format byte `1`, which selects all algorithms above. Integers are big-endian.
+
+| Data | Layout (bytes) |
+| --- | --- |
+| Encrypted value | format (1), nonce (24), ciphertext, tag (16) |
+| Shared collection key | format (1), HPKE encapsulated key (32), ciphertext and tag (48), signature (64) |
+| Record revision | encrypted record key (73), signature (64), encrypted content |
+| Recovery code | secret (20), checksum (5), as Base32 |
+
+The associated data, HPKE info, HKDF info and signed messages all start with `cyphrnex`, the format byte and a purpose byte. The purpose determines the following fields, whose lengths are fixed. The exact fields are defined in `crates/crypto/src/context.rs` and, independently, in `crates/crypto/tests/vectors/generate.mjs`, a second implementation in JavaScript whose output the Rust tests must open.
+
+Padding is `0x80` followed by zeros.
 
 ## On the device
 
@@ -116,7 +134,7 @@ If the server itself sends the link by email, this protection is lost. The two p
 1. Is OPAQUE's export key a sound basis for the unlock key, including for accounts that sign in through an identity provider?
 2. Is authenticating keys by a one-time secret in the invitation link sound, and is there an established protocol we should adopt instead?
 3. Is non-committing encryption acceptable here?
-4. Are the signature scope and the associated data complete?
+4. Are the signature scope and the associated data complete, for records and for shared collection keys?
 5. Are the current opaque-ke and hpke releases acceptable without a recent audit?
 
 ## Verification during implementation
