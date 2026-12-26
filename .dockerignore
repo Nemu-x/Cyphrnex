@@ -11,6 +11,8 @@
 !apps
 !crates
 !packages
+!scripts/npm-licenses.mjs
+!deploy/docker/rust-licenses.sh
 !deploy/docker/nginx
 !deploy/docker/entrypoint.sh
 **/node_modules

@@ -11,6 +11,7 @@ COPY rust-toolchain.toml ./
 RUN rustup toolchain install && rustup target add wasm32-unknown-unknown x86_64-unknown-linux-musl aarch64-unknown-linux-musl
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
+COPY deploy/docker/rust-licenses.sh /
 
 FROM rust AS server
 ARG TARGETARCH
@@ -25,7 +26,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
       *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac \
     && cargo build --locked --release --package cyphrnex-server --target "$target" \
-    && cp "target/$target/release/cyphrnex-server" /cyphrnex-server
+    && cp "target/$target/release/cyphrnex-server" /cyphrnex-server \
+    && sh /rust-licenses.sh > /rust-licenses.txt
 
 FROM rust AS wasm
 ARG BUILDARCH
@@ -33,7 +35,7 @@ RUN case "$BUILDARCH" in \
       amd64) arch=x86_64-unknown-linux-musl; sum=98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862 ;; \
       arm64) arch=aarch64-unknown-linux-gnu; sum=53f98cf62011e94bf073516921f15e48498a153677959921280a075797ca4709 ;; \
     esac \
-    && curl -fsSL --retry 3 -o /tmp/tool.tar.gz "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.131/wasm-bindgen-0.2.131-$arch.tar.gz" \
+    && curl -fsSL --retry 5 --retry-all-errors -o /tmp/tool.tar.gz "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.131/wasm-bindgen-0.2.131-$arch.tar.gz" \
     && echo "$sum  /tmp/tool.tar.gz" | sha256sum --check \
     && tar -xzf /tmp/tool.tar.gz -C /usr/local/bin --strip-components=1
 # The same steps as scripts/build-wasm.mjs, without Node.js.
@@ -41,15 +43,23 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target,id=wasm \
     CARGO_PROFILE_RELEASE_STRIP=debuginfo cargo build --locked --release --package cyphrnex-client-wasm --target wasm32-unknown-unknown \
     && wasm-bindgen --target web --out-name cyphrnex_client --remove-name-section --remove-producers-section \
-      --out-dir /generated target/wasm32-unknown-unknown/release/cyphrnex_client_wasm.wasm
+      --out-dir /generated target/wasm32-unknown-unknown/release/cyphrnex_client_wasm.wasm \
+    && sh /rust-licenses.sh > /generated/rust-licenses.txt
+
+# Exports the WebAssembly client for builds outside of Docker:
+#   docker buildx build -f deploy/docker/Dockerfile --target client-core --output packages/client-core/generated .
+FROM scratch AS client-core
+COPY --from=wasm /generated /
 
 FROM --platform=$BUILDPLATFORM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS web
 WORKDIR /src
-RUN npm install --global pnpm@10.34.6
+RUN npm install --global pnpm@10.34.6 && pnpm config set --global store-dir /pnpm
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps apps
 COPY packages packages
-RUN --mount=type=cache,target=/pnpm pnpm install --frozen-lockfile --store-dir /pnpm --filter "@cyphrnex/web..."
+COPY scripts/npm-licenses.mjs scripts/
+RUN --mount=type=cache,target=/pnpm pnpm install --frozen-lockfile --filter "@cyphrnex/web..." \
+    && node scripts/npm-licenses.mjs @cyphrnex/web > /npm-licenses.txt
 COPY --from=wasm /generated packages/client-core/generated
 RUN pnpm --filter @cyphrnex/web build
 
@@ -58,6 +68,8 @@ RUN rm -rf /etc/nginx/conf.d /etc/nginx/nginx.conf /docker-entrypoint.d /docker-
     && install -d -o nginx -g nginx -m 0700 /data
 COPY --from=server /cyphrnex-server /usr/local/bin/cyphrnex-server
 COPY --from=web /src/apps/web/dist /srv/web
+COPY --from=server /rust-licenses.txt /usr/share/doc/cyphrnex/
+COPY --from=web /npm-licenses.txt /usr/share/doc/cyphrnex/
 COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/cyphrnex/
 COPY deploy/docker/nginx /etc/cyphrnex
 COPY --chmod=0755 deploy/docker/entrypoint.sh /usr/local/bin/entrypoint

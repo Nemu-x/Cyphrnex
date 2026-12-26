@@ -1,0 +1,11 @@
+# Addition for a server with its own name and certificate. See docs/operations/docker.md.
+services:
+  cyphrnex:
+    environment:
+      CYPHRNEX_ORIGIN: ${CYPHRNEX_ORIGIN:?set it to the public address, for example https://vault.example.com}
+      CYPHRNEX_TLS: manual
+    ports: !override
+      - 80:8080
+      - 443:8443
+    volumes:
+      - ./certs:/certs:ro
