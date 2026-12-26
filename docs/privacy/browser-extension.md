@@ -14,6 +14,7 @@ Everything goes to the one server whose address you enter, and to no one else.
 | Proof of the master password | Signing in, unlocking | The password itself never leaves the device |
 | Code of an authenticator app, backup code or connection code | Signing in, if needed | Readable for the server, works once |
 | Records that you save, with title, website, username and password | When you choose to save | Encrypted on your device before sending |
+| Keys of shared collections, for people who gained access | After opening the vault, if somebody waits for them | Encrypted for these people on your device |
 | Technical data: network address, name of the browser, time | With every request | Readable for the server |
 
 The operator of the server decides how long it keeps this data and is responsible for it.
@@ -21,6 +22,8 @@ The operator of the server decides how long it keeps this data and is responsibl
 ## Access to web pages
 
 The extension can access the page in the current tab only after you click its icon. Then it reads the address of the page, to find matching records. It reads or changes the login form only when you choose to save, to fill in or to insert a new password. It does not record which pages you visit.
+
+The permission to contact your server lasts until you connect another server or remove the extension.
 
 ## What is stored on your device
 

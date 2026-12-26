@@ -11,7 +11,7 @@ People prove who they are at an OpenID Connect provider of the company, or with 
 2. Register an application at the provider with this redirect address, see below for Entra ID.
 3. Enter issuer, client ID, client secret and the email domains of your company. Saving checks that the provider answers.
 4. Sign out, choose **Continue with …** and then enter your master password. This links both accounts.
-5. When it works, you can require the company account under **Rules for everyone**. Tell people first: they have to use the web vault, as the browser extension cannot do this yet.
+5. When it works, you can require the company account under **Rules for everyone**. Tell people first: the browser extension then needs a [code from the web vault](browser-extension.md#sign-in).
 
 Administrators can always sign in without the provider, with their second factor.
 

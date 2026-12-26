@@ -1,6 +1,6 @@
 # Threat model
 
-Status: 2026-12-27, for the planned system. Controls for SAML and signed releases are requirements, not existing features. What was found: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md), [review of 0.4](architecture/audit-0.4.md), [review of 0.5](architecture/audit-0.5.md). Review it whenever a trust boundary changes.
+Status: 2026-12-27, for the planned system. Controls for SAML and signed releases are requirements, not existing features. What was found: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md), [review of 0.4](architecture/audit-0.4.md), [review of 0.5](architecture/audit-0.5.md), [review of 0.6](architecture/audit-0.6.md). Review it whenever a trust boundary changes.
 
 ## What we protect
 
@@ -40,7 +40,7 @@ Within the device, the extension crosses a further boundary: web pages and conte
 | Colleague with a stolen master password | Sign in as somebody else | With a required company account: the identity must belong to the account | Without that rule, only the second factor helps |
 | Script injection (XSS) | Steal an unlocked vault | Strict CSP with Trusted Types, no raw HTML, no third-party scripts, isolated page, short unlock time | Full access to an unlocked vault if it succeeds |
 | Malicious website | Trigger autofill, forge requests, get itself added to a record | Exact origin matching, user action before filling, a question with both addresses before a website is added, no permanent script in pages, SameSite cookies and CSRF checks, no framing | User deceived into copying manually or into confirming a wrong address |
-| Somebody who asks for a connection code | Sign in without the second factor or company account | The master password stays necessary, one use, five minutes, warning next to the code, event log | People who give away both, for up to twelve hours |
+| Somebody who asks for a connection code | Sign in without the second factor or company account | The master password stays necessary, one use, five minutes, warning next to the code, event log, notice by email | People who give away both, for up to twelve hours |
 | Malicious import file | Crash or exploit the parser | Size and depth limits, memory-safe parser, property tests, dry run before import | Plausible but false records |
 | Finder of an export file | Guess its passphrase offline | Standard format with memory-hard key derivation, weak passphrases refused | Offline guessing, without any limit and for as long as the file exists |
 | Finder of a file of another program | Read every password | Reminder to delete it after the import | The file itself, which is outside our control |

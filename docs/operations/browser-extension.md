@@ -1,6 +1,6 @@
 # Browser extension
 
-For Chrome, Edge and other Chromium browsers from version 120, and Firefox from version 140. It is not in any store yet.
+For Chrome, Edge and other Chromium browsers from version 121, and Firefox from version 140. It is not in any store yet.
 
 ## Install
 
@@ -21,7 +21,7 @@ If you only have passkeys, or your server requires a company account:
 2. Under **Connect the browser extension**, choose **Create code**.
 3. In the extension, choose **Use a code from the web vault** and enter it with your email and master password within five minutes.
 
-Never give such a code to anybody. A session lasts twelve hours at most, counted from the sign-in to the web vault, and ends after an hour without use.
+Never give such a code to anybody. A session lasts twelve hours at most, counted from the sign-in to the web vault, and ends after an hour without use, or later if the rules of the server let clients stay unlocked for longer. You get an email when a code was used, if the server sends email.
 
 After **Lock**, or ten minutes without input, the master password is enough to continue. Closing the panel means signing in again.
 
@@ -30,8 +30,8 @@ After **Lock**, or ten minutes without input, the master password is enough to c
 Click the icon in the toolbar on each page first. This gives the extension access to that page.
 
 - **Fill in** a login. You submit the page yourself.
-- **Save login of this page** takes over what you typed there. If a record of this website has the same username, its password is updated. The old one stays among the earlier versions in the web vault.
-- **Change password** in a record, or while saving: generate one, choose **Fill into the page**, then save it here and submit the page.
+- **Save login of this page** takes over what you typed there. If a record of this website has the same username, the extension suggests to update its password. It never suggests records that others can read: choose those yourself. The old password stays among the earlier versions in the web vault.
+- **Change password** in a record, or while saving: generate one, choose **Fill into …**, then save it here and submit the page. Filling in is offered only on the website of the record. A generated password that you did not save is lost when the panel locks or closes.
 - **Also use for …** in a record, if a website has a second address. Compare both addresses before you confirm.
 - Search records, copy fields and read one-time codes.
 
@@ -40,9 +40,9 @@ Everything else, such as notes, one-time codes and moving records, is edited in 
 ## Security
 
 - A record is offered only on exactly the saved origin: scheme, host and port. Subdomains and similar names do not match.
-- Only visible inputs of the main page are read and filled, never embedded frames.
+- Only visible inputs of one form in the main page are read and filled, never embedded frames or fields for payment cards. A page can still hide inputs in ways that the extension does not notice.
 - Keys exist only in the memory of the open, unlocked panel. Only the server address is stored.
-- The extension can access a page only after a click on its icon, and contact only the server that you allowed.
+- The extension can access a page only after a click on its icon, and contact only the server that you allowed. This permission lasts until you connect another server or remove the extension.
 - Closing the panel does not end the session on the server at once. **Sign out** does.
 
 What is processed and where it goes: [privacy](../privacy/browser-extension.md). Decisions behind it: [ADR 0016](../adr/0016-extension-sessions.md).

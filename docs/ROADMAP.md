@@ -22,7 +22,7 @@ Updated 2026-12-27. Everything is experimental. **Do not store real secrets.**
 | Effective rights of Psono | Rust library without a data source |
 | SAML, desktop, Safari | Not started |
 
-The encryption is **not externally reviewed**. Test coverage and untested platforms: [testing](TESTING.md). Known weaknesses: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md), [review of 0.4](architecture/audit-0.4.md), [review of 0.5](architecture/audit-0.5.md).
+The encryption is **not externally reviewed**. Test coverage and untested platforms: [testing](TESTING.md). Known weaknesses: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md), [review of 0.4](architecture/audit-0.4.md), [review of 0.5](architecture/audit-0.5.md), [review of 0.6](architecture/audit-0.6.md).
 
 ## Plan
 
@@ -35,7 +35,7 @@ Each milestone ends with something that can be started and tried locally in Dock
 | **0.3 Teams** | Organizations, collections, groups, rights and their inspection, key rotation, event log, isolation tests | Done |
 | **0.4 Company sign-in** | OpenID Connect, Entra ID, LDAP and Active Directory, then SAML 2.0. Identity providers and email in the administration. Certificates through ACME | Done except SAML, which waits for a [decision](#decisions-needed) |
 | **0.5 Migration** | Psono with dry run and comparison of rights, Bitwarden, CSV, KeePass, encrypted export. Camera and several QR codes at once, showing a QR code again | Done, except reading shares and rights from Psono, which needs [details](#decisions-needed) |
-| **0.6 Clients** | Extension saves and updates logins, generates passwords, is ready for the stores. Stricter web app | Implemented, review pending |
+| **0.6 Clients** | Extension saves and updates logins, generates passwords, is ready for the stores. Stricter web app | Done. Nothing submitted to a store |
 | **0.7 Desktop** | Windows, macOS, Linux with Tauri | |
 | **0.8 Completeness** | Encrypted attachments, bulk changes, templates, export rules, search. Designs for sending, emergency access, stored passkeys, command line, SCIM and webhooks | |
 | **0.9 Hardening** | Complete review, clean-room run of all functions, [release readiness](RELEASE-READINESS.md) | |
@@ -48,6 +48,7 @@ Safari and native mobile applications follow later. Phones use the installable w
 
 - Decisions: [ADR 0016](adr/0016-extension-sessions.md). Instructions: [browser extension](operations/browser-extension.md).
 - The extension never asks by itself whether to save a login. That needs permanent access to all pages, which it does not request.
+- The [internal review](architecture/audit-0.6.md) found nothing of high severity. Three findings of medium severity were fixed before the merge.
 - Texts, reasons for permissions and open steps for the stores: [publishing](operations/extension-stores.md). Nothing was submitted.
 - Web app: Trusted Types forbid markup and scripts from text, the page is isolated from others, and an open page keeps its files during an update.
 

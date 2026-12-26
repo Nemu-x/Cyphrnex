@@ -35,6 +35,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Changed
 
+- A record that changed while its form was open is no longer overwritten. The form reports it
+- Using a connection code is logged and announced by email
 - Locking the browser extension keeps the session. The master password is enough to continue
 - Deleting a record moves it to the trash
 - New master passwords must not be easy to guess
