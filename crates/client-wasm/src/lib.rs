@@ -7,9 +7,10 @@
 //! Every function throws an `Error` whose message is a stable code.
 
 use cyphrnex_client::{
-    ClientError, ExposeSecret, OtpError, PasswordChange as CorePasswordChange,
-    Recovery as CoreRecovery, Registration as CoreRegistration, SecretString, SignIn as CoreSignIn,
-    Unlock, Vault as CoreVault,
+    ClientError, ExposeSecret, Invitation as CoreInvitation, OtpError,
+    PasswordChange as CorePasswordChange, Recovery as CoreRecovery,
+    Registration as CoreRegistration, SecretString, SignIn as CoreSignIn, Unlock,
+    Vault as CoreVault,
 };
 
 use serde::{Serialize, de::DeserializeOwned};
@@ -391,6 +392,119 @@ impl Vault {
     }
 }
 
+/// Working with organizations. Each function returns a JSON message for the server.
+#[wasm_bindgen]
+impl Vault {
+    /// All collections, as JSON.
+    pub fn collections(&self) -> Result<String> {
+        write(&self.0.collections())
+    }
+
+    /// All organizations, as JSON.
+    pub fn organizations(&self) -> Result<String> {
+        write(&self.0.organizations())
+    }
+
+    /// Names of organizations that still have to confirm the account, as JSON.
+    pub fn joining(&self) -> Result<String> {
+        write(&self.0.joining())
+    }
+
+    /// What this client can do for others: `{ requests, suspicious }`.
+    pub fn upkeep(&self) -> Result<String> {
+        write(&self.0.upkeep().map_err(to_js)?)
+    }
+
+    /// Creates an organization.
+    #[wasm_bindgen(js_name = createOrganization)]
+    pub fn create_organization(&self, name: &str) -> Result<String> {
+        write(&self.0.create_organization(name).map_err(to_js)?)
+    }
+
+    /// Creates an invitation: `{ message, link }`. The link is not for the server.
+    pub fn invite(&self, organization: &str, email: &str, role: &str) -> Result<String> {
+        let role = serde_json::from_value(role.into()).map_err(|_| JsError::new("internal"))?;
+        let invitation = self
+            .0
+            .invite(record_id(organization)?, email, role)
+            .map_err(to_js)?;
+        write(&serde_json::json!({
+            "message": invitation.message,
+            "link": invitation.link.expose_secret(),
+        }))
+    }
+
+    /// The request that hands the key of the administrators to someone.
+    #[wasm_bindgen(js_name = handOver)]
+    pub fn hand_over(&self, organization: &str, account: &str) -> Result<String> {
+        let request = self
+            .0
+            .hand_over(record_id(organization)?, record_id(account)?);
+        write(&request.map_err(to_js)?)
+    }
+
+    /// Creates a collection.
+    #[wasm_bindgen(js_name = createCollection)]
+    pub fn create_collection(
+        &self,
+        organization: &str,
+        parent: Option<String>,
+        inherits: bool,
+        name: &str,
+    ) -> Result<String> {
+        let parent = parent.as_deref().map(record_id).transpose()?;
+        let organization = record_id(organization)?;
+        let message = self
+            .0
+            .create_collection(organization, parent, inherits, name);
+        write(&message.map_err(to_js)?)
+    }
+
+    /// Renames a collection.
+    #[wasm_bindgen(js_name = renameCollection)]
+    pub fn rename_collection(&self, collection: &str, name: &str) -> Result<String> {
+        let message = self.0.rename_collection(record_id(collection)?, name);
+        write(&message.map_err(to_js)?)
+    }
+
+    /// Encrypts a copy of a record for another collection.
+    #[wasm_bindgen(js_name = prepareMove)]
+    pub fn prepare_move(&self, record: &str, target: &str) -> Result<String> {
+        let message = self.0.prepare_move(record_id(record)?, record_id(target)?);
+        write(&message.map_err(to_js)?)
+    }
+}
+
+/// An invitation link that somebody received.
+#[wasm_bindgen]
+pub struct Invitation(CoreInvitation);
+
+#[wasm_bindgen]
+impl Invitation {
+    /// Reads a link, or the part behind its `#`.
+    pub fn parse(link: &str) -> Result<Self> {
+        CoreInvitation::parse(link).map(Self).map_err(to_js)
+    }
+
+    /// The message that asks the server what the invitation is for.
+    #[wasm_bindgen(getter)]
+    pub fn message(&self) -> Result<String> {
+        write(&self.0.open())
+    }
+
+    /// Allows the invited person to create an account.
+    #[wasm_bindgen(getter, js_name = registrationCode)]
+    pub fn registration_code(&self) -> String {
+        self.0.registration_code()
+    }
+
+    /// Accepts with an unlocked account. Takes the server's answer to `message` and
+    /// returns the request `{ method, path, body }`.
+    pub fn accept(&self, vault: &Vault, details: &str) -> Result<String> {
+        write(&self.0.accept(&vault.0, &read(details)?).map_err(to_js)?)
+    }
+}
+
 /// Creates a random password from rules given as JSON.
 #[wasm_bindgen(js_name = generatePassword)]
 pub fn generate_password(rules: &str) -> Result<String> {
@@ -457,6 +571,8 @@ const fn error_code(error: ClientError) -> &'static str {
         ClientError::InvalidRecoveryCode => "invalidRecoveryCode",
         ClientError::UntrustedServer => "untrustedServer",
         ClientError::UnknownRecord => "unknownRecord",
+        ClientError::NotAllowed => "forbidden",
+        ClientError::InvalidInvitation => "invalidInvitation",
         ClientError::MissingTitle => "missingTitle",
         ClientError::TooLarge => "tooLarge",
         ClientError::DuplicateOtp => "duplicateOtp",

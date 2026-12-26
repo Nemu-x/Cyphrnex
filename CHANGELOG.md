@@ -6,6 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- Organizations: roles, groups, nested collections, invitations by link, moving records between collections
+- Inspection of access with reasons, and a preview before anyone gains access
+- Collection keys are handed over and replaced automatically. The security report lists records that former readers may know
+- Event log for organizations and for the server, with filter and export as CSV or JSON. Events are deleted after a year unless the rules say otherwise
+- Button to refresh the vault
 - Second factors: authenticator apps, passkeys and backup codes. **Administrators have to set one up at the next sign-in**
 - Rules for everyone: required second factor, shortest master password, time until locking, trash, earlier versions
 - Settings for sessions, master password, recovery code, locking and clearing the clipboard

@@ -26,7 +26,8 @@ async fn records_survive_signing_in_again(pool: PgPool) {
         .sign_in("alice@example.com", PASSWORD)
         .await
         .unwrap();
-    assert_eq!(vault.collection_names().collect::<Vec<_>>(), ["Personal"]);
+    let names: Vec<_> = vault.collections().into_iter().map(|c| c.name).collect();
+    assert_eq!(names, ["Personal"]);
     let id = browser.save(&mut vault, draft(&json!({}))).await;
 
     // Authenticator entries are unique, whatever they are called.
@@ -429,6 +430,9 @@ async fn accounts_cannot_reach_each_other(pool: PgPool) {
 
     // Even if the server mixes them up, the client does not accept foreign data.
     let mixed = protocol::Vault {
+        organizations: Vec::new(),
+        shared: Vec::new(),
+        joining: Vec::new(),
         collections: alice.fetch().await.collections,
         records: hers,
     };

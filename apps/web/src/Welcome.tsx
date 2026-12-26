@@ -2,6 +2,7 @@ import {
   errorCode,
   type Accounts,
   type ErrorCode,
+  type InvitationDetails,
   type OpenVault,
   type PendingRecoveryCode,
   type SecondFactor,
@@ -18,10 +19,12 @@ const modes: Mode[] = ['signIn', 'register', 'recover'];
 
 interface Props {
   accounts: Accounts;
+  /** An invitation to an organization that was opened in the browser. */
+  link: string | null;
   onOpen: (vault: OpenVault) => void;
 }
 
-export function Welcome({ accounts, onOpen }: Props) {
+export function Welcome({ accounts, link, onOpen }: Props) {
   const { t } = useTranslation();
   const id = useId();
   const [mode, setMode] = useState<Mode>('signIn');
@@ -36,6 +39,9 @@ export function Welcome({ accounts, onOpen }: Props) {
   const [error, setError] = useState<ErrorCode | 'passwordsDiffer' | null>(null);
   const [busy, setBusy] = useState(false);
   const [isSetup, setIsSetup] = useState(false);
+  const [invitation, setInvitation] = useState<
+    (InvitationDetails & { registrationCode: string }) | null
+  >(null);
 
   useEffect(() => {
     let current = true;
@@ -54,6 +60,28 @@ export function Welcome({ accounts, onOpen }: Props) {
       current = false;
     };
   }, [accounts]);
+
+  useEffect(() => {
+    if (link === null) return undefined;
+    let current = true;
+    accounts.openInvitation(link).then(
+      (found) => {
+        if (!current) return;
+        setInvitation(found);
+        setEmail(found.email);
+        setMode(found.registered ? 'signIn' : 'register');
+        if (!found.registered) setCode(found.registrationCode);
+      },
+      (cause: unknown) => {
+        if (!current) return;
+        const reason = errorCode(cause);
+        setError(reason === 'notFound' ? 'invalidInvitation' : reason);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [accounts, link]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -84,7 +112,8 @@ export function Welcome({ accounts, onOpen }: Props) {
     setMode(next);
     setPassword('');
     setRepeated('');
-    setCode('');
+    // The invitation contains the code that people would otherwise type.
+    setCode(next === 'register' && invitation ? invitation.registrationCode : '');
     setError(null);
   }
 
@@ -107,6 +136,7 @@ export function Welcome({ accounts, onOpen }: Props) {
               await pending.confirm();
               setPending(null);
               setIsSetup(false);
+              setInvitation(invitation && { ...invitation, registered: true });
               leave('signIn');
               setNotice(mode === 'register' ? 'registered' : 'recovered');
             });
@@ -157,6 +187,14 @@ export function Welcome({ accounts, onOpen }: Props) {
             {t(creatingAdministrator ? 'welcome.setupHint' : `welcome.${mode}Hint`)}
           </p>
         )}
+        {invitation && (
+          <p role="note">
+            {t(
+              invitation.registered ? 'organization.invitedSignIn' : 'organization.invitedRegister',
+              { name: invitation.name },
+            )}
+          </p>
+        )}
         <p className="message" role="status">
           {notice && t(`welcome.${notice}`)}
         </p>
@@ -173,7 +211,7 @@ export function Welcome({ accounts, onOpen }: Props) {
             }}
           />
         </div>
-        {mode !== 'signIn' && (
+        {mode !== 'signIn' && !(mode === 'register' && invitation) && (
           <SecretInput key={mode} label={t(codeLabel)} value={code} onChange={setCode} required />
         )}
         {mode === 'signIn' ? (

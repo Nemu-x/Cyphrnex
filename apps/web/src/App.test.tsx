@@ -1,9 +1,4 @@
-import {
-  CodedError,
-  type Administration,
-  type OpenVault,
-  type RecordDraft,
-} from '@cyphrnex/api-client';
+import { CodedError, type Administration } from '@cyphrnex/api-client';
 import {
   createFakeAccounts,
   createFakeVault,
@@ -17,33 +12,7 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App.tsx';
-
-const SECRET = 'synthetic-value-not-a-secret';
-const PASSWORD = 'synthetic master password';
-
-function login(title: string, username: string, extra: Partial<RecordDraft> = {}) {
-  return {
-    kind: 'websiteLogin' as const,
-    title,
-    urls: [`https://${title.toLowerCase()}.example.com`],
-    tags: [],
-    favorite: false,
-    fields: [
-      { name: 'username', concealed: false, value: username },
-      { name: 'password', concealed: true, value: SECRET },
-    ],
-    otps: [],
-    notes: '',
-    ...extra,
-  };
-}
-
-function sampleVault() {
-  return createFakeVault([
-    login('GitHub', 'dev-team', { favorite: true, tags: ['work'], otps: [{ secret: 'MFRGG' }] }),
-    login('Grafana', 'monitor', { notes: 'synthetic-note' }),
-  ]);
-}
+import { button, login, PASSWORD, sampleVault, SECRET, titles, unlock } from './testing.tsx';
 
 beforeEach(() => {
   localStorage.clear();
@@ -54,26 +23,6 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
-
-async function unlock(vault: OpenVault = sampleVault()) {
-  const user = userEvent.setup();
-  render(<App accounts={createFakeAccounts(vault, PASSWORD)} />);
-  await user.type(screen.getByLabelText('Email'), 'alice@example.com');
-  await user.type(screen.getByLabelText('Master password'), PASSWORD);
-  await user.click(screen.getByRole('button', { name: 'Sign in and unlock' }));
-  await screen.findByRole('navigation');
-  return user;
-}
-
-function titles() {
-  return within(screen.getByRole('region', { name: 'Records' }))
-    .queryAllByRole('listitem')
-    .map((item) => item.querySelector('b')?.textContent);
-}
-
-function button(name: string | RegExp) {
-  return screen.getByRole('button', { name });
-}
 
 describe('account', () => {
   it('explains a wrong password and keeps the vault closed', async () => {
@@ -260,6 +209,7 @@ it('lets administrators set rules and reset second factors', async () => {
     withdraw: vi.fn<Administration['withdraw']>(),
     change: vi.fn<Administration['change']>(),
     resetSecondFactor: vi.fn<Administration['resetSecondFactor']>().mockResolvedValue(),
+    events: vi.fn<Administration['events']>().mockResolvedValue({ events: [], more: false }),
     policies: vi.fn<Administration['policies']>().mockResolvedValue(fakePolicies),
     backups: vi
       .fn<Administration['backups']>()
@@ -463,6 +413,7 @@ describe('vault', () => {
           withoutOtp: false,
           insecureUrl: false,
           old: false,
+          exposed: false,
         })),
     });
     const user = await unlock(vault);
@@ -486,8 +437,8 @@ describe('vault', () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(screen.getByRole('searchbox'));
     });
-    await user.tab();
-    await user.tab();
+    // Add record, refresh, first record.
+    for (let stop = 0; stop < 3; stop++) await user.tab();
     await user.keyboard('{ArrowDown}{Enter}');
     expect(screen.getByRole('heading', { level: 1, name: 'Grafana' })).toBeTruthy();
   });

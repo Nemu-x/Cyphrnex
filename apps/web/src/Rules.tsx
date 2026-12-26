@@ -14,6 +14,7 @@ const limits = {
   maxLockMinutes: [1, 480],
   trashDays: [1, 3650],
   historyLimit: [0, 100],
+  eventDays: [1, 3650],
 } as const;
 const limitNames = Object.keys(limits) as (keyof typeof limits)[];
 

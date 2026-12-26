@@ -21,7 +21,8 @@ test('administrators manage people', { timeout: 60_000 }, async (t) => {
   const admin = await open();
   const problems = collectProblems(admin);
   await administer(admin);
-  await admin.getByText(email).waitFor();
+  // The event log on the same page shows the address as well.
+  await admin.getByText(email, { exact: true }).waitFor();
   if (process.env.SCREENSHOTS) {
     await admin.screenshot({ path: `${process.env.SCREENSHOTS}/administration.png` });
     await admin.setViewportSize({ width: 390, height: 844 });

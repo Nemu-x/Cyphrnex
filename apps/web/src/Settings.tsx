@@ -19,11 +19,18 @@ export interface Preferences {
 interface Props {
   vault: OpenVault;
   preferences: Preferences;
+  onOpenOrganizations: () => void;
   onOpenReport: () => void;
   onOpenTrash: () => void;
 }
 
-export function Settings({ vault, preferences, onOpenReport, onOpenTrash }: Props) {
+export function Settings({
+  vault,
+  preferences,
+  onOpenOrganizations,
+  onOpenReport,
+  onOpenTrash,
+}: Props) {
   const { t, i18n } = useTranslation();
   const { maxLockMinutes } = vault.policies;
   const allowed = [
@@ -35,6 +42,9 @@ export function Settings({ vault, preferences, onOpenReport, onOpenTrash }: Prop
       <h1>{t('settings.title')}</h1>
       <p>{t('settings.signedInAs', { email: vault.email })}</p>
       <div className="form-actions">
+        <button type="button" className="secondary" onClick={onOpenOrganizations}>
+          {t('organization.title')}
+        </button>
         <button type="button" className="secondary" onClick={onOpenReport}>
           {t('report.title')}
         </button>

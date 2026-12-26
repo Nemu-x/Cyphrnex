@@ -31,6 +31,7 @@ use crate::{
     AppState,
     auth::Credentials,
     error::ApiError,
+    events::{Event, Kind},
     limits::Attempts,
     session::{ConfirmedAccount, NewToken},
 };
@@ -482,6 +483,9 @@ async fn factors_changed(
     account: &ConfirmedAccount,
 ) -> Result<(NewToken, Vec<String>), ApiError> {
     let token = credentials_changed(connection, account).await?;
+    Event::by(account.id, Kind::FactorsChanged)
+        .record(connection)
+        .await?;
     let (enrolled, required) = status(connection, account.id).await?;
     if required && !enrolled {
         return Err(ApiError::SecondFactorRequired);

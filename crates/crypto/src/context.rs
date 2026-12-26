@@ -72,6 +72,13 @@ pub(crate) enum Purpose {
     DeriveRecoveryKey = 13,
     DeriveRecoveryProof = 14,
     RecoveryCodeChecksum = 15,
+    OrganizationSigningKey = 16,
+    OrganizationPin = 17,
+    InvitationSecret = 18,
+    DeriveInvitationAccess = 19,
+    InvitationVouch = 20,
+    MembershipCertificate = 21,
+    PreviousCollectionKey = 22,
 }
 
 /// Builds an encoding field by field.

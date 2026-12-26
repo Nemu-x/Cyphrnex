@@ -124,7 +124,7 @@ impl SigningPublicKey {
 
 /// Key pair that signs records and shared keys.
 #[derive(Debug)]
-pub struct SigningKeyPair(SecretBox<[u8; KEY_LEN]>);
+pub struct SigningKeyPair(pub(crate) SecretBox<[u8; KEY_LEN]>);
 
 impl SigningKeyPair {
     /// Creates a new random key pair.

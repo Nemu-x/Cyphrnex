@@ -5,10 +5,11 @@ import {
   type Administration as Server,
   type ErrorCode,
 } from '@cyphrnex/api-client';
-import { useTranslation } from '@cyphrnex/i18n';
+import { serverEventKinds, useTranslation } from '@cyphrnex/i18n';
 import { useCopy } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Backups } from './Backups.tsx';
+import { EventLog } from './EventLog.tsx';
 import { Rules } from './Rules.tsx';
 import { useConfirmed } from './useConfirmed.tsx';
 
@@ -138,6 +139,7 @@ export function Administration({ server, security, email }: Props) {
       )}
       <Backups server={server} />
       <Rules server={server} security={security} />
+      <EventLog load={server.events} kinds={serverEventKinds} />
     </main>
   );
 }

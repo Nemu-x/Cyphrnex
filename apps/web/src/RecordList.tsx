@@ -1,7 +1,7 @@
-import type { RecordSummary } from '@cyphrnex/api-client';
+import type { CollectionSummary, RecordSummary } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { Icon, IconButton } from '@cyphrnex/ui';
-import { SearchField, subtitleOf, templates } from '@cyphrnex/vault-ui';
+import { SearchField, subtitleOf, templates, treeOf } from '@cyphrnex/vault-ui';
 import type { KeyboardEvent, RefObject } from 'react';
 
 interface Props {
@@ -14,6 +14,12 @@ interface Props {
   onQueryChange: (query: string) => void;
   onSelect: (id: string) => void;
   onAdd: () => void;
+  onRefresh: () => void;
+  /** Shared collections, to choose from where the sidebar has no room for them. */
+  collections: CollectionSummary[];
+  nameOf: (collection: CollectionSummary) => string;
+  collection: string;
+  onCollectionChange: (collection: string) => void;
 }
 
 function moveFocus(event: KeyboardEvent<HTMLUListElement>) {
@@ -34,6 +40,11 @@ export function RecordList({
   onQueryChange,
   onSelect,
   onAdd,
+  onRefresh,
+  collections,
+  nameOf,
+  collection,
+  onCollectionChange,
 }: Props) {
   const { t } = useTranslation();
   const count = records.length;
@@ -48,7 +59,25 @@ export function RecordList({
           onChange={onQueryChange}
         />
         <IconButton icon="plus" label={t('vault.add')} className="add" onClick={onAdd} />
+        <IconButton icon="refresh" label={t('vault.refresh')} onClick={onRefresh} />
       </div>
+      {collections.length > 1 && (
+        <select
+          className="collection-choice"
+          aria-label={t('vault.collection')}
+          value={collection}
+          onChange={(event) => {
+            onCollectionChange(event.target.value);
+          }}
+        >
+          <option value="">{t('vault.allCollections')}</option>
+          {treeOf(collections).map(({ item, depth }) => (
+            <option key={item.id} value={item.id}>
+              {`${'– '.repeat(depth)}${nameOf(item)}`}
+            </option>
+          ))}
+        </select>
+      )}
       <p className="count" role="status">
         {count > 0 ? t('vault.items', { count }) : t(`vault.${empty}`)}
       </p>

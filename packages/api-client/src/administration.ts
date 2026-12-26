@@ -1,8 +1,10 @@
+import { eventLog } from './organization.ts';
 import type { Send } from './send.ts';
 import type { Administration, BackupState, Policies } from './types.ts';
 
 export function administration(send: Send): Administration {
   return {
+    events: eventLog(send, '/api/admin/events'),
     async people() {
       return JSON.parse(await send('GET', '/api/admin/people')) as Awaited<
         ReturnType<Administration['people']>

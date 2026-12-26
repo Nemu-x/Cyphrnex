@@ -1,3 +1,5 @@
+import type { ErrorCode } from './errors.ts';
+
 export const recordKinds = [
   'websiteLogin',
   'applicationLogin',
@@ -17,6 +19,7 @@ export type RecordKind = (typeof recordKinds)[number];
 /** Everything a list may show. Concealed values are absent. */
 export interface RecordSummary {
   id: string;
+  collection: string;
   kind: RecordKind;
   title: string;
   urls: string[];
@@ -53,6 +56,8 @@ export interface Finding {
   withoutOtp: boolean;
   insecureUrl: boolean;
   old: boolean;
+  /** Someone who lost access may still know the content. */
+  exposed: boolean;
 }
 
 export interface PasswordRules {
@@ -74,6 +79,8 @@ export interface PassphraseRules {
 /** `keep` refers to a position in the stored record whose value stays unchanged. */
 export interface RecordDraft {
   id: string | null;
+  /** Where a new record goes. Without it, into the personal vault. */
+  collection?: string;
   kind: RecordKind;
   title: string;
   urls: string[];
@@ -112,6 +119,7 @@ export interface Policies {
   maxLockMinutes: number;
   trashDays: number;
   historyLimit: number;
+  eventDays: number;
 }
 
 /** Times are seconds since 1970. */
@@ -120,6 +128,177 @@ export interface BackupState {
   latestAt: number | null;
   count: number;
   failed: boolean;
+}
+
+export const roles = ['readOnly', 'member', 'manager', 'administrator', 'owner'] as const;
+export type Role = (typeof roles)[number];
+
+/** A collection whose key this account has. */
+export interface CollectionSummary {
+  id: string;
+  /** Null for the personal vault. */
+  organization: string | null;
+  /** The collection above it, if this account can see it. */
+  parent: string | null;
+  /** Empty if it cannot be decrypted. */
+  name: string;
+  writes: boolean;
+  /** Whether access can be managed. */
+  shares: boolean;
+  /** Someone who lost access still knows the key. Only known to those who share. */
+  outdated: boolean;
+}
+
+export interface OrganizationSummary {
+  id: string;
+  name: string;
+  role: Role;
+  /** Collections whose key somebody still has to hand over. */
+  waiting: number;
+  /** Everyone whose keys were certified, also former members. */
+  people: { account: string; email: string }[];
+  /** Administrators, according to the server, who lack the key of the administrators. */
+  lacking: { account: string; email: string }[];
+}
+
+/** Exactly one of `account` and `group` is set. Always includes reading. */
+export interface Grant {
+  account: string | null;
+  group: string | null;
+  writes: boolean;
+  /** Only together with `writes`. */
+  shares: boolean;
+}
+
+export interface MemberEntry {
+  account: string;
+  email: string;
+  role: Role;
+  suspended: boolean;
+  disabled: boolean;
+}
+
+export interface Group {
+  id: string;
+  name: string;
+  members: string[];
+}
+
+export interface AccessReason {
+  collection: string;
+  /** The collection whose list applies. */
+  source: string;
+  account: string;
+  /** Null for a direct grant. */
+  group: string | null;
+  writes: boolean;
+  shares: boolean;
+}
+
+/** People who only manage single collections see the access of those. */
+export interface OrganizationDetails {
+  members: MemberEntry[];
+  invitations: { id: string; email: string; role: Role; accepted: boolean; expired: boolean }[];
+  groups: Group[];
+  /** Without names: the server does not know them. */
+  collections: { id: string; parent: string | null; inherits: boolean }[];
+  grants: { collection: string; grant: Grant }[];
+  reasons: AccessReason[];
+}
+
+export interface AccessEntry {
+  collection: string;
+  account: string;
+  reads: boolean;
+  writes: boolean;
+  shares: boolean;
+}
+
+/** What a change means. Unless it was applied, it has to be confirmed. */
+export interface AccessChange {
+  gained: AccessEntry[];
+  lost: AccessEntry[];
+  applied: boolean;
+}
+
+export interface EventEntry {
+  id: number;
+  /** Seconds since 1970. */
+  at: number;
+  /** Address at that time. Empty for commands on the server itself. */
+  actor: string;
+  kind: string;
+  collection: string | null;
+  subjectId: string | null;
+  subject: string;
+  detail: string;
+}
+
+/** Everything is optional and combined. */
+export interface EventFilter {
+  /** Only events with a smaller number, for the next page. */
+  before?: number | undefined;
+  kind?: string | undefined;
+  person?: string | undefined;
+  /** Seconds since 1970, the second one exclusive. */
+  from?: number | undefined;
+  to?: number | undefined;
+  limit?: number | undefined;
+}
+
+export type LoadEvents = (filter: EventFilter) => Promise<{ events: EventEntry[]; more: boolean }>;
+
+/**
+ * One organization. Changes of access are first returned as a preview if someone gains
+ * rights, and carried out when called again with `confirmed`. The vault is up to date
+ * after every change.
+ */
+export interface Organization {
+  details(): Promise<OrganizationDetails>;
+  events: LoadEvents;
+  rename(name: string): Promise<void>;
+  /** Deletes all collections and records. Needs the master password again. */
+  remove(): Promise<void>;
+  /** Returns the link for the invited person. It cannot be shown again. */
+  invite(email: string, role: Role): Promise<string>;
+  withdraw(invitation: string): Promise<void>;
+  changeMember(
+    account: string,
+    state: { role: Role; suspended: boolean },
+    confirmed: boolean,
+  ): Promise<AccessChange>;
+  /** Gives an administrator the key that decides whose keys are trusted. */
+  handOver(account: string): Promise<void>;
+  /** With the own account, leaves the organization. */
+  removeMember(account: string): Promise<void>;
+  saveGroup(
+    group: { id: string | null; name: string; members: string[] },
+    confirmed: boolean,
+  ): Promise<AccessChange>;
+  removeGroup(group: string): Promise<void>;
+  createCollection(input: {
+    name: string;
+    parent: string | null;
+    inherits: boolean;
+  }): Promise<void>;
+  renameCollection(collection: string, name: string): Promise<void>;
+  changeAccess(
+    collection: string,
+    access: { parent: string | null; inherits: boolean; grants: Grant[] },
+    confirmed: boolean,
+  ): Promise<AccessChange>;
+  /** Deleting records as well is up to owners and needs the master password again. */
+  removeCollection(collection: string, withRecords: boolean): Promise<void>;
+}
+
+/** What an invitation link is for. */
+export interface InvitationDetails {
+  organization: string;
+  name: string;
+  email: string;
+  role: Role;
+  /** Whether the address already has an account. */
+  registered: boolean;
 }
 
 /** Managing the server. Gives no access to anyone's vault. */
@@ -134,6 +313,7 @@ export interface Administration {
   policies(): Promise<Policies>;
   setPolicies(policies: Policies): Promise<void>;
   backups(): Promise<BackupState>;
+  events: LoadEvents;
 }
 
 /** Times are seconds since 1970. */
@@ -185,6 +365,7 @@ export interface AccountSecurity {
 
 /** An unlocked vault. Secrets are handed out one at a time. */
 export interface OpenVault {
+  readonly account: string;
   readonly email: string;
   readonly policies: Policies;
   /** Null for people who do not manage the server. */
@@ -194,11 +375,29 @@ export interface OpenVault {
   readonly enrolmentRequired: boolean;
   /** Items that failed verification when the vault was last loaded. */
   readonly rejected: number;
+  /** Addresses of invited people whose keys do not match their invitation. */
+  readonly suspicious: string[];
+  /** Why keys could not be handed over or replaced when loading, or null. */
+  readonly upkeepError: ErrorCode | null;
+  /** Names of organizations that still have to confirm this account. */
+  readonly joining: string[];
+  /** The personal vault and all shared collections. */
+  collections(): CollectionSummary[];
+  organizations(): OrganizationSummary[];
+  organization(id: string): Organization;
+  /** Only for administrators of the server. */
+  createOrganization(name: string): Promise<void>;
+  openInvitation(link: string): Promise<InvitationDetails>;
+  /** Accepts an invitation link. An administrator then has to come online once. */
+  join(link: string): Promise<void>;
+  /** Copies a record into another collection. The original goes to the trash. */
+  move(record: string, collection: string): Promise<void>;
   /** Including those in the trash. */
   records(): RecordSummary[];
   revealField(record: string, index: number): string;
   revealNotes(record: string): string;
   otpCode(record: string, index: number, now: number): OtpCode;
+  /** Also hands keys to people who are waiting for them. */
   reload(): Promise<void>;
   save(draft: RecordDraft): Promise<string>;
   /** Moves a record to the trash. */
@@ -243,6 +442,8 @@ export interface SetupState {
 
 export interface Accounts {
   setup(): Promise<SetupState>;
+  /** Looks up an invitation link of an organization. */
+  openInvitation(link: string): Promise<InvitationDetails & { registrationCode: string }>;
   signIn(
     email: string,
     password: string,

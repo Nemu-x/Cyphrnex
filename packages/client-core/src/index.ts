@@ -4,6 +4,7 @@ export {
   drawQrCode,
   generatePassphrase,
   generatePassword,
+  Invitation,
   passwordStrength,
   readQrCode,
   Recovery,

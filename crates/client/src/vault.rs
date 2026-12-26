@@ -4,9 +4,10 @@ use std::collections::{BTreeMap, HashMap};
 
 use cyphrnex_crypto::{
     AccountContext, AccountKey, CollectionContext, CollectionKey, EncryptedRecord, RecordContext,
-    Scope, SigningKeyPair, SigningPublicKey, decrypt_collection_name, unwrap_personal_key,
+    Scope, SealingKeyPair, SigningKeyPair, SigningPublicKey, decrypt_collection_name,
+    unwrap_personal_key,
 };
-use cyphrnex_protocol::{self as protocol, SaveRecord};
+use cyphrnex_protocol::{self as protocol, MoveRecord, SaveRecord};
 use cyphrnex_vault::{ExposeSecret, Field, FieldKind, Item, ItemKind, SecretString, TotpConfig};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -15,6 +16,7 @@ use crate::{
     ClientError,
     account::id,
     health::{self, Finding},
+    organization::OpenOrganization,
 };
 
 /// What a list may show: nothing concealed, only whether it exists.
@@ -23,6 +25,8 @@ use crate::{
 pub struct Summary {
     /// The record.
     pub id: Uuid,
+    /// Its collection.
+    pub collection: Uuid,
     /// Record type.
     pub kind: ItemKind,
     /// Display name.
@@ -96,6 +100,9 @@ pub struct OtpSummary {
 pub struct Draft {
     /// The record to change, or none for a new one.
     pub id: Option<Uuid>,
+    /// Where a new record is created. The personal vault without it.
+    #[serde(default)]
+    pub collection: Option<Uuid>,
     /// Record type.
     pub kind: ItemKind,
     /// Display name.
@@ -163,14 +170,59 @@ pub struct LoadReport {
     pub rejected: usize,
 }
 
-struct OpenCollection {
-    key: CollectionKey,
-    context: CollectionContext,
-    name: String,
+/// A collection whose key is known.
+pub(crate) struct OpenCollection {
+    /// All versions of the key. The present one is in `context`.
+    pub(crate) keys: BTreeMap<u32, CollectionKey>,
+    pub(crate) context: CollectionContext,
+    pub(crate) name: String,
+    pub(crate) writes: bool,
+    /// Only for collections of organizations.
+    pub(crate) shared: Option<Shared>,
+}
+
+/// What is only known about collections of organizations.
+pub(crate) struct Shared {
+    pub(crate) organization: Uuid,
+    pub(crate) parent: Option<Uuid>,
+    pub(crate) name_revision: u64,
+    pub(crate) shares: bool,
+    pub(crate) readers: Vec<protocol::Reader>,
+    pub(crate) outdated: bool,
+}
+
+impl OpenCollection {
+    pub(crate) fn key(&self) -> Result<&CollectionKey, ClientError> {
+        self.keys
+            .get(&self.context.key_version)
+            .ok_or(ClientError::UntrustedServer)
+    }
+}
+
+/// A collection for display.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectionSummary {
+    /// The collection.
+    pub id: Uuid,
+    /// Its organization, or none for the personal vault.
+    pub organization: Option<Uuid>,
+    /// The collection above it, if it is known.
+    pub parent: Option<Uuid>,
+    /// Its name, or empty if it could not be decrypted.
+    pub name: String,
+    /// Someone who lost access still knows the key, because it was not replaced yet.
+    pub outdated: bool,
+    /// Whether records can be changed.
+    pub writes: bool,
+    /// Whether access can be managed.
+    pub shares: bool,
 }
 
 struct Entry {
     collection: Uuid,
+    /// Someone who lost access since then may know this content.
+    exposed: bool,
     revision: u64,
     item: Item,
     updated_at: i64,
@@ -179,13 +231,20 @@ struct Entry {
 
 /// An unlocked account. Dropping it locks the vault.
 pub struct Vault {
-    account: Uuid,
-    email: String,
-    context: AccountContext,
-    account_key: AccountKey,
-    signing: SigningKeyPair,
+    pub(crate) account: Uuid,
+    pub(crate) email: String,
+    pub(crate) context: AccountContext,
+    pub(crate) account_key: AccountKey,
+    pub(crate) sealing: SealingKeyPair,
+    pub(crate) signing: SigningKeyPair,
     signing_public: SigningPublicKey,
-    collections: BTreeMap<Uuid, OpenCollection>,
+    pub(crate) organizations: BTreeMap<Uuid, OpenOrganization>,
+    pub(crate) joining: Vec<String>,
+    pub(crate) collections: BTreeMap<Uuid, OpenCollection>,
+    /// Collections with a key that was sealed for this account, but does not open.
+    pub(crate) unusable: Vec<(Uuid, u32)>,
+    /// Highest key version seen of each collection.
+    seen_keys: HashMap<Uuid, u32>,
     entries: BTreeMap<Uuid, Entry>,
     /// Highest revision seen of each record, to notice when the server goes back.
     seen: HashMap<Uuid, u64>,
@@ -200,6 +259,7 @@ impl Vault {
         email: String,
         context: AccountContext,
         account_key: AccountKey,
+        sealing: SealingKeyPair,
         signing: SigningKeyPair,
     ) -> Self {
         Self {
@@ -210,7 +270,12 @@ impl Vault {
             // Derived from the private key, not taken from the server.
             signing_public: signing.public(),
             signing,
+            sealing,
+            organizations: BTreeMap::new(),
+            joining: Vec::new(),
             collections: BTreeMap::new(),
+            unusable: Vec::new(),
+            seen_keys: HashMap::new(),
             entries: BTreeMap::new(),
             seen: HashMap::new(),
             pending: HashMap::new(),
@@ -245,6 +310,41 @@ impl Vault {
                     self.collections.insert(collection.id, open);
                 }
                 Err(_) => report.rejected += 1,
+            }
+        }
+        // Otherwise new records would have no place but a shared one.
+        if vault.collections.is_empty() {
+            report.rejected += 1;
+        }
+        self.organizations.clear();
+        self.joining.clone_from(&vault.joining);
+        for organization in &vault.organizations {
+            match self.open_organization(organization) {
+                Ok((open, rejected)) => {
+                    report.rejected += rejected;
+                    self.organizations.insert(organization.id, open);
+                }
+                Err(_) => report.rejected += 1,
+            }
+        }
+        self.unusable.clear();
+        for collection in &vault.shared {
+            let seen = self.seen_keys.get(&collection.id).copied().unwrap_or(0);
+            match self.open_shared(collection) {
+                // Going back to an old key would let a former member read along.
+                Ok((open, rejected)) if collection.key_version >= seen => {
+                    report.rejected += rejected;
+                    self.seen_keys.insert(collection.id, collection.key_version);
+                    self.collections.insert(collection.id, open);
+                }
+                Ok(_) => report.rejected += 1,
+                Err(_) => {
+                    report.rejected += 1;
+                    // Without the organization, nobody can tell whether the key is good.
+                    if self.organizations.contains_key(&collection.organization) {
+                        self.unusable.push((collection.id, collection.key_version));
+                    }
+                }
             }
         }
         for record in &vault.records {
@@ -283,7 +383,13 @@ impl Vault {
         )?;
         let name = String::from_utf8(name.expose_secret().to_vec())
             .map_err(|_| ClientError::UntrustedServer)?;
-        Ok(OpenCollection { key, context, name })
+        Ok(OpenCollection {
+            keys: BTreeMap::from([(context.key_version, key)]),
+            context,
+            name,
+            writes: true,
+            shared: None,
+        })
     }
 
     fn open_record(&self, record: &protocol::Record) -> Result<Entry, ClientError> {
@@ -291,22 +397,31 @@ impl Vault {
             .collections
             .get(&record.collection)
             .ok_or(ClientError::UntrustedServer)?;
-        // A personal vault has a single author.
-        if record.author != self.account || record.key_version != collection.context.key_version {
-            return Err(ClientError::UntrustedServer);
-        }
-        let content = EncryptedRecord::from_bytes(record.data.as_ref())?.open(
-            &RecordContext {
-                collection: collection.context,
-                record: id(record.id),
-                revision: record.revision,
+        let key = collection
+            .keys
+            .get(&record.key_version)
+            .ok_or(ClientError::UntrustedServer)?;
+        let context = RecordContext {
+            collection: CollectionContext {
+                key_version: record.key_version,
+                ..collection.context
             },
-            &collection.key,
-            id(record.author),
-            &self.signing_public,
-        )?;
+            record: id(record.id),
+            revision: record.revision,
+        };
+        let encrypted = EncryptedRecord::from_bytes(record.data.as_ref())?;
+        let content = self
+            .author_keys(collection, record.author)
+            .into_iter()
+            .find_map(|author| {
+                encrypted
+                    .open(&context, key, id(record.author), author)
+                    .ok()
+            })
+            .ok_or(ClientError::UntrustedServer)?;
         Ok(Entry {
             collection: record.collection,
+            exposed: record.key_version < collection.context.key_version,
             revision: record.revision,
             item: Item::from_document(content.expose_secret())?,
             updated_at: record.updated_at,
@@ -314,11 +429,47 @@ impl Vault {
         })
     }
 
-    /// Names of all collections.
-    pub fn collection_names(&self) -> impl Iterator<Item = &str> {
+    /// Keys with which an author may have signed. In a personal vault, only the owner.
+    fn author_keys(&self, collection: &OpenCollection, author: Uuid) -> Vec<&SigningPublicKey> {
+        match &collection.shared {
+            None if author == self.account => vec![&self.signing_public],
+            None => Vec::new(),
+            Some(shared) => self
+                .organizations
+                .get(&shared.organization)
+                .map(|organization| organization.signing_keys(author))
+                .unwrap_or_default(),
+        }
+    }
+
+    /// All collections, the personal vault first.
+    pub fn collections(&self) -> Vec<CollectionSummary> {
+        let mut collections: Vec<_> = self
+            .collections
+            .iter()
+            .map(|(&id, open)| CollectionSummary {
+                id,
+                organization: open.shared.as_ref().map(|shared| shared.organization),
+                parent: open
+                    .shared
+                    .as_ref()
+                    .and_then(|shared| shared.parent)
+                    .filter(|parent| self.collections.contains_key(parent)),
+                name: open.name.clone(),
+                outdated: open.shared.as_ref().is_some_and(|shared| shared.outdated),
+                writes: open.writes,
+                shares: open.shared.as_ref().is_some_and(|shared| shared.shares),
+            })
+            .collect();
+        collections.sort_by(|a, b| (a.organization, &a.name).cmp(&(b.organization, &b.name)));
+        collections
+    }
+
+    fn personal_collection(&self) -> Option<Uuid> {
         self.collections
-            .values()
-            .map(|collection| collection.name.as_str())
+            .iter()
+            .find(|(_, collection)| collection.shared.is_none())
+            .map(|(id, _)| *id)
     }
 
     /// Describes all records without concealed values.
@@ -377,11 +528,9 @@ impl Vault {
         let revision = stored.map_or(1, |entry| entry.revision + 1);
         let collection_id = match stored {
             Some(entry) => entry.collection,
-            // An account has exactly one collection until there are organizations.
-            None => *self
-                .collections
-                .keys()
-                .next()
+            None => draft
+                .collection
+                .or_else(|| self.personal_collection())
                 .ok_or(ClientError::UntrustedServer)?,
         };
         let item = apply(draft, stored.map(|entry| &entry.item))?;
@@ -399,31 +548,12 @@ impl Vault {
         if self.has_duplicate_otp(record, &item) {
             return Err(ClientError::DuplicateOtp);
         }
-        let collection = self
-            .collections
-            .get(&collection_id)
-            .ok_or(ClientError::UntrustedServer)?;
-        let data = EncryptedRecord::seal(
-            &item.to_document()?,
-            &RecordContext {
-                collection: collection.context,
-                record: id(record),
-                revision,
-            },
-            &collection.key,
-            id(self.account),
-            &self.signing,
-        )?
-        .to_bytes();
-        let body = SaveRecord {
-            key_version: collection.context.key_version,
-            revision,
-            data: data.into(),
-        };
+        let body = self.encrypt(record, collection_id, revision, &item)?;
         self.pending.insert(
             record,
             Entry {
                 collection: collection_id,
+                exposed: false,
                 revision,
                 item,
                 updated_at: 0,
@@ -434,6 +564,56 @@ impl Vault {
             collection: collection_id,
             record,
             body,
+        })
+    }
+
+    fn encrypt(
+        &self,
+        record: Uuid,
+        collection: Uuid,
+        revision: u64,
+        item: &Item,
+    ) -> Result<SaveRecord, ClientError> {
+        let collection = self
+            .collections
+            .get(&collection)
+            .ok_or(ClientError::UnknownRecord)?;
+        if !collection.writes {
+            return Err(ClientError::NotAllowed);
+        }
+        let data = EncryptedRecord::seal(
+            &item.to_document()?,
+            &RecordContext {
+                collection: collection.context,
+                record: id(record),
+                revision,
+            },
+            collection.key()?,
+            id(self.account),
+            &self.signing,
+        )?
+        .to_bytes();
+        Ok(SaveRecord {
+            key_version: collection.context.key_version,
+            revision,
+            data: data.into(),
+        })
+    }
+
+    /// Encrypts a copy of a record for another collection. The original goes to the
+    /// trash of its own collection, with its history. Load the vault again afterwards.
+    pub fn prepare_move(&self, record: Uuid, target: Uuid) -> Result<MoveRecord, ClientError> {
+        let entry = self
+            .entries
+            .get(&record)
+            .filter(|entry| entry.deleted_at.is_none() && entry.collection != target)
+            .ok_or(ClientError::UnknownRecord)?;
+        let copy = Uuid::new_v4();
+        Ok(MoveRecord {
+            collection: target,
+            record: copy,
+            revision: entry.revision,
+            copy: self.encrypt(copy, target, 1, &entry.item)?,
         })
     }
 
@@ -539,7 +719,12 @@ impl Vault {
             .entries
             .iter()
             .filter(|(_, entry)| entry.deleted_at.is_none())
-            .map(|(id, entry)| (*id, &entry.item, entry.updated_at));
+            .map(|(id, entry)| health::Record {
+                id: *id,
+                item: &entry.item,
+                updated_at: entry.updated_at,
+                exposed: entry.exposed,
+            });
         health::check(records, now)
     }
 
@@ -584,6 +769,7 @@ fn summarize(id: Uuid, entry: &Entry) -> Summary {
     let item = &entry.item;
     Summary {
         id,
+        collection: entry.collection,
         kind: item.kind,
         title: item.title.clone(),
         urls: item.urls.clone(),

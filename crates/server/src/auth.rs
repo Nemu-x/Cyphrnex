@@ -24,6 +24,7 @@ use crate::{
     AppState,
     admin::{self, Admission},
     error::ApiError,
+    events::{Event, Kind},
     factors::{self, PendingFactor},
     limits::{Attempts, Limiter},
     policies,
@@ -276,6 +277,10 @@ pub(crate) async fn register_finish(
     if created.rows_affected() == 0 {
         return Err(ApiError::Conflict);
     }
+    Event::by(account, Kind::AccountCreated)
+        .detail(if administrator { "administrator" } else { "" })
+        .record(&mut transaction)
+        .await?;
     transaction.commit().await?;
     tracing::info!(%account, administrator, "account registered");
     Ok(StatusCode::CREATED)
@@ -398,6 +403,10 @@ pub(crate) async fn second_factor(
     check_credentials(&mut transaction, credentials).await?;
     if !factors::verify(&state, &mut transaction, &mut pending, &body).await? {
         tracing::warn!(account = %credentials.account, "wrong second factor");
+        Event::by(credentials.account, Kind::WrongSecondFactor)
+            .record(&mut transaction)
+            .await?;
+        transaction.commit().await?;
         if pending.may_try_again() {
             state.auth.second_factors.put_back(body.attempt, pending);
         }
@@ -446,7 +455,11 @@ async fn open_session(
     .fetch_one(&mut *connection)
     .await?;
     let policies = policies::load(&mut *connection).await?;
-    let token = session::create(connection, account, headers).await?;
+    let token = session::create(&mut *connection, account, headers).await?;
+    Event::by(account, Kind::SignedIn)
+        .detail(&session::describe(headers))
+        .record(connection)
+        .await?;
     let wants_token = session::wants_token(headers);
     let session = Session {
         administrator: row.try_get("administrator")?,
@@ -579,6 +592,9 @@ pub(crate) async fn recover_finish(
     sqlx::query("DELETE FROM sessions WHERE account_id = $1")
         .bind(account)
         .execute(&mut *transaction)
+        .await?;
+    Event::by(account, Kind::AccountRecovered)
+        .record(&mut transaction)
         .await?;
     transaction.commit().await?;
     tracing::warn!(%account, "account recovered, all sessions ended");

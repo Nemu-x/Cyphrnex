@@ -85,7 +85,8 @@ pub(crate) fn derive(secret: &[u8], purpose: Purpose, account: Id) -> Zeroizing<
     expand(secret, &Encoder::new(purpose).id(account).finish())
 }
 
-fn expand(secret: &[u8], info: &[u8]) -> Zeroizing<[u8; KEY_LEN]> {
+/// HKDF-SHA256 without a salt, for a complete encoding as the label.
+pub(crate) fn expand(secret: &[u8], info: &[u8]) -> Zeroizing<[u8; KEY_LEN]> {
     let mut key = Zeroizing::new([0; KEY_LEN]);
     let result = Hkdf::<Sha256>::new(None, secret).expand(info, key.as_mut_slice());
     // HKDF-SHA256 only fails above 8160 bytes of output.

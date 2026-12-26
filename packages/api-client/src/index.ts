@@ -1,8 +1,8 @@
-import { loadClientCore, Recovery, Registration, SignIn } from '@cyphrnex/client-core';
+import { Invitation, loadClientCore, Recovery, Registration, SignIn } from '@cyphrnex/client-core';
 import { CodedError } from './errors.ts';
 import { passkeysSupported, getPasskey } from './passkeys.ts';
 import { createSender, nextFrame, type Options } from './send.ts';
-import type { Accounts, SetupState } from './types.ts';
+import type { Accounts, InvitationDetails, SetupState } from './types.ts';
 import { openVault, type Session } from './vault.ts';
 
 export * from './errors.ts';
@@ -20,6 +20,22 @@ export function connect(options: Options = {}): Accounts {
   return {
     async setup() {
       return JSON.parse(await createSender(options).send('GET', '/api/setup')) as SetupState;
+    },
+
+    async openInvitation(link) {
+      await loadClientCore();
+      const invitation = Invitation.parse(link);
+      try {
+        const answer = await createSender(options).send(
+          'POST',
+          '/api/invitations/open',
+          invitation.message,
+        );
+        const details = JSON.parse(answer) as InvitationDetails;
+        return { ...details, registrationCode: invitation.registrationCode };
+      } finally {
+        invitation.free();
+      }
     },
 
     async signIn(email, password) {

@@ -6,11 +6,14 @@
 #![allow(clippy::unwrap_used)]
 
 mod attempts;
+mod authorization;
 mod basics;
 mod factors;
 mod history;
+mod hostile_members;
 mod password;
 mod review;
+mod teams;
 mod upgrade;
 
 use std::{

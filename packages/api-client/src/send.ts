@@ -7,6 +7,13 @@ export interface Options {
   useToken?: boolean;
 }
 
+/** Prepared by the client core. */
+export interface Request {
+  method: string;
+  path: string;
+  body: unknown;
+}
+
 /** Transports a JSON text and returns the answer. */
 export type Send = (method: string, path: string, body?: string) => Promise<string>;
 

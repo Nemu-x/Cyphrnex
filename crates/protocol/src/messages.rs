@@ -15,6 +15,22 @@ pub fn normalize_email(email: &str) -> Option<String> {
     valid.then_some(email)
 }
 
+/// What someone may do in an organization. This never includes a key.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Role {
+    /// Reads what is granted, never changes anything.
+    ReadOnly,
+    /// Uses what is granted.
+    Member,
+    /// Also creates collections.
+    Manager,
+    /// Also manages members and groups.
+    Administrator,
+    /// Manages everything, including other owners.
+    Owner,
+}
+
 macro_rules! messages {
     ($($(#[$doc:meta])* $name:ident { $($(#[$field_doc:meta])* $field:ident: $type:ty,)* })*) => {$(
         $(#[$doc])*
@@ -242,6 +258,8 @@ messages! {
         trash_days: u32,
         /// Earlier revisions kept for each record.
         history_limit: u32,
+        /// Days until events are erased.
+        event_days: u32,
     }
 
     /// The state of the scheduled backups.
@@ -440,10 +458,470 @@ messages! {
 
     /// All encrypted data the account may read.
     Vault {
-        /// Collections.
+        /// The personal vault.
         collections: Vec<Collection>,
+        /// Organizations the account belongs to.
+        organizations: Vec<Organization>,
+        /// Collections of organizations.
+        shared: Vec<SharedCollection>,
         /// Records.
         records: Vec<Record>,
+        /// Names of organizations that still have to confirm the account.
+        joining: Vec<String>,
+    }
+
+    /// An organization as one of its members sees it.
+    Organization {
+        /// The organization.
+        id: Uuid,
+        /// Its name. The server can read it.
+        name: String,
+        /// Role of this account.
+        role: Role,
+        /// Public key of the organization, encrypted by this account when it joined.
+        pin: Bytes,
+        /// Whose keys are whose, also of former members.
+        certificates: Vec<Certificate>,
+        /// Collections this account may read, but still lacks the key of.
+        waiting: u32,
+        /// Only for administrators.
+        administration: Option<OrganizationKeys>,
+    }
+
+    /// What the clients of administrators need to confirm members.
+    OrganizationKeys {
+        /// Signing key of the organization, encrypted with the shared key.
+        wrapped_signing_key: Bytes,
+        /// Key shared by all administrators. Missing until another one hands it over.
+        management_key: Option<SealedKey>,
+        /// People who accepted their invitation.
+        joining: Vec<Joining>,
+        /// Administrators who still lack the shared key.
+        lacking: Vec<Uuid>,
+    }
+
+    /// A key someone sealed for this account.
+    SealedKey {
+        /// Who sealed it.
+        sender: Uuid,
+        /// The sealed and signed key.
+        sealed_key: Bytes,
+    }
+
+    /// A key sealed for someone else.
+    KeyFor {
+        /// The recipient.
+        account: Uuid,
+        /// The sealed and signed key.
+        sealed_key: Bytes,
+    }
+
+    /// Whose keys these are, signed with the key of the organization.
+    Certificate {
+        /// The account.
+        account: Uuid,
+        /// Email address.
+        email: String,
+        /// Version of the account key.
+        key_version: u32,
+        /// X25519 public key.
+        sealing_public_key: Bytes,
+        /// Ed25519 public key.
+        signing_public_key: Bytes,
+        /// Ed25519 signature.
+        signature: Bytes,
+    }
+
+    /// Someone who accepted an invitation and waits for the certificate.
+    Joining {
+        /// The invitation.
+        invitation: Uuid,
+        /// Whom it was meant for.
+        email: String,
+        /// Its secret, encrypted with the shared key of the administrators.
+        wrapped_secret: Bytes,
+        /// Proves that the invited person has these keys.
+        vouch: Bytes,
+        /// The account.
+        account: Uuid,
+        /// Version of the account key.
+        key_version: u32,
+        /// X25519 public key.
+        sealing_public_key: Bytes,
+        /// Ed25519 public key.
+        signing_public_key: Bytes,
+    }
+
+    /// A collection of an organization.
+    SharedCollection {
+        /// The collection.
+        id: Uuid,
+        /// Its organization.
+        organization: Uuid,
+        /// The collection above it, which this account may not know.
+        parent: Option<Uuid>,
+        /// Version of its key.
+        key_version: u32,
+        /// Its key.
+        key: SealedKey,
+        /// Earlier keys, newest first, each encrypted with its successor.
+        previous: Vec<PreviousKey>,
+        /// Its encrypted name.
+        name: Bytes,
+        /// Revision of the name.
+        name_revision: u64,
+        /// Whether this account may change records.
+        writes: bool,
+        /// Whether this account may manage access.
+        shares: bool,
+        /// Everyone who may read. Only for accounts that manage access.
+        readers: Vec<Reader>,
+        /// Someone who may no longer read had the key, so it must be replaced.
+        outdated: bool,
+    }
+
+    /// An earlier collection key.
+    PreviousKey {
+        /// Its version.
+        key_version: u32,
+        /// The key, encrypted with the next version.
+        wrapped_key: Bytes,
+    }
+
+    /// Someone who may read a collection.
+    Reader {
+        /// The account.
+        account: Uuid,
+        /// Whether somebody already sealed the key for them.
+        has_key: bool,
+    }
+
+    /// Creates an organization with this account as its owner.
+    CreateOrganization {
+        /// Chosen by the client, because the signatures contain it.
+        id: Uuid,
+        /// Its name.
+        name: String,
+        /// Its signing key, encrypted with the management key.
+        wrapped_signing_key: Bytes,
+        /// The management key, sealed for this account.
+        management_key: Bytes,
+        /// Public key of the organization, encrypted with the account key.
+        pin: Bytes,
+        /// Signature that certifies the keys of this account.
+        certificate: Bytes,
+    }
+
+    /// Changes the name of an organization or a group.
+    Rename {
+        /// The new name.
+        name: String,
+    }
+
+    /// Invites someone to an organization.
+    InviteMember {
+        /// Chosen by the client, because the secret is bound to it.
+        id: Uuid,
+        /// Email address.
+        email: String,
+        /// Future role.
+        role: Role,
+        /// SHA-256 hash of what the invited person shows.
+        access_hash: Bytes,
+        /// The secret, encrypted with the shared key of the administrators.
+        wrapped_secret: Bytes,
+    }
+
+    /// Shows an invitation, before or after signing in.
+    OpenInvitation {
+        /// The invitation.
+        id: Uuid,
+        /// Derived from the secret in the link.
+        access: Bytes,
+    }
+
+    /// Answers [`OpenInvitation`].
+    InvitationDetails {
+        /// The organization.
+        organization: Uuid,
+        /// Its name.
+        name: String,
+        /// Whom the invitation is for.
+        email: String,
+        /// Future role.
+        role: Role,
+        /// Whether the address already has an account.
+        registered: bool,
+    }
+
+    /// Accepts an invitation with the signed-in account.
+    AcceptInvitation {
+        /// Derived from the secret in the link.
+        access: Bytes,
+        /// Proves that these are the keys of this account.
+        vouch: Bytes,
+        /// Public key of the organization, encrypted with the account key.
+        pin: Bytes,
+        /// Version of the account key.
+        key_version: u32,
+    }
+
+    /// Confirms someone who accepted an invitation.
+    ConfirmMember {
+        /// Version of the account key.
+        key_version: u32,
+        /// Signature that certifies the keys.
+        certificate: Bytes,
+    }
+
+    /// New state of a member.
+    ChangeMember {
+        /// The role.
+        role: Role,
+        /// Whether all access is paused.
+        suspended: bool,
+        /// Whether the person has seen who gains access.
+        confirmed: bool,
+    }
+
+    /// Creates a collection.
+    CreateCollection {
+        /// Chosen by the client, because the encryption is bound to it.
+        id: Uuid,
+        /// The collection above it.
+        parent: Option<Uuid>,
+        /// Whether the list of the parent applies. Otherwise only the creator has access.
+        inherits: bool,
+        /// The encrypted name, revision 1.
+        name: Bytes,
+        /// The key, sealed for the creator.
+        sealed_key: Bytes,
+    }
+
+    /// Renames a collection.
+    RenameCollection {
+        /// Version of the key used.
+        key_version: u32,
+        /// The encrypted name.
+        name: Bytes,
+        /// One more than the stored revision.
+        name_revision: u64,
+    }
+
+    /// Hands the present key of a collection to readers who lack it.
+    GiveKeys {
+        /// Version of the key.
+        key_version: u32,
+        /// One for each recipient.
+        keys: Vec<KeyFor>,
+    }
+
+    /// Tells that the own sealed key cannot be opened, so that somebody seals it again.
+    ReportKey {
+        /// Version of the key.
+        key_version: u32,
+    }
+
+    /// Replaces the key of a collection.
+    ReplaceKey {
+        /// One more than the present version.
+        key_version: u32,
+        /// The present key, encrypted with the new one.
+        previous: Bytes,
+        /// The name, encrypted with the new key.
+        name: Bytes,
+        /// One more than the stored revision.
+        name_revision: u64,
+        /// One for the sender and each other reader whose keys are certified. Readers
+        /// left out have to wait until somebody gives them the key.
+        keys: Vec<KeyFor>,
+    }
+
+    /// Who may use a collection: exactly one of account and group. Always includes reading.
+    Grant {
+        /// A member.
+        account: Option<Uuid>,
+        /// A group.
+        group: Option<Uuid>,
+        /// May change records.
+        writes: bool,
+        /// May manage access. Only together with `writes`.
+        shares: bool,
+    }
+
+    /// Changes where a collection is and who may use it.
+    ChangeAccess {
+        /// The collection above it.
+        parent: Option<Uuid>,
+        /// Whether the list of the parent applies.
+        inherits: bool,
+        /// The complete list, empty if it is inherited.
+        grants: Vec<Grant>,
+        /// Whether the person has seen who gains access.
+        confirmed: bool,
+    }
+
+    /// Creates or replaces a group.
+    SaveGroup {
+        /// Its name.
+        name: String,
+        /// All of its members.
+        members: Vec<Uuid>,
+        /// Whether the person has seen who gains access.
+        confirmed: bool,
+    }
+
+    /// What a change of access means.
+    AccessChange {
+        /// Who may do more than before, with everything they may do now.
+        gained: Vec<AccessEntry>,
+        /// Who may do less than before, with what is left.
+        lost: Vec<AccessEntry>,
+        /// Whether it was carried out. Otherwise it has to be confirmed.
+        applied: bool,
+    }
+
+    /// The rights of one account in one collection.
+    AccessEntry {
+        /// The collection.
+        collection: Uuid,
+        /// The account.
+        account: Uuid,
+        /// May read.
+        reads: bool,
+        /// May change records.
+        writes: bool,
+        /// May manage access.
+        shares: bool,
+    }
+
+    /// Everything about access within an organization. People who only manage single
+    /// collections see the grants of those.
+    OrganizationDetails {
+        /// Confirmed members.
+        members: Vec<MemberEntry>,
+        /// Invitations that are not completed.
+        invitations: Vec<MemberInvitation>,
+        /// Groups.
+        groups: Vec<Group>,
+        /// Collections, without names.
+        collections: Vec<CollectionEntry>,
+        /// Own lists of the collections.
+        grants: Vec<CollectionGrant>,
+        /// Why someone may use a collection.
+        reasons: Vec<AccessReason>,
+    }
+
+    /// A confirmed member.
+    MemberEntry {
+        /// The account.
+        account: Uuid,
+        /// Email address.
+        email: String,
+        /// The role.
+        role: Role,
+        /// Whether all access is paused.
+        suspended: bool,
+        /// Whether the account is disabled on the whole server.
+        disabled: bool,
+    }
+
+    /// An invitation that is not completed.
+    MemberInvitation {
+        /// The invitation.
+        id: Uuid,
+        /// Email address.
+        email: String,
+        /// Future role.
+        role: Role,
+        /// Whether the person accepted and only the confirmation is missing.
+        accepted: bool,
+        /// Whether the link no longer works.
+        expired: bool,
+    }
+
+    /// A group.
+    Group {
+        /// The group.
+        id: Uuid,
+        /// Its name.
+        name: String,
+        /// Its members.
+        members: Vec<Uuid>,
+    }
+
+    /// A collection without its content.
+    CollectionEntry {
+        /// The collection.
+        id: Uuid,
+        /// The collection above it.
+        parent: Option<Uuid>,
+        /// Whether the list of the parent applies.
+        inherits: bool,
+    }
+
+    /// One line of the list of a collection.
+    CollectionGrant {
+        /// The collection.
+        collection: Uuid,
+        /// The rights.
+        grant: Grant,
+    }
+
+    /// One reason why someone may use a collection.
+    AccessReason {
+        /// The collection.
+        collection: Uuid,
+        /// The collection whose list applies.
+        source: Uuid,
+        /// The account.
+        account: Uuid,
+        /// The group, or none for a direct grant.
+        group: Option<Uuid>,
+        /// May change records.
+        writes: bool,
+        /// May manage access.
+        shares: bool,
+    }
+
+    /// Copies a record into another collection and moves the original to the trash.
+    MoveRecord {
+        /// The target.
+        collection: Uuid,
+        /// Identifier of the copy.
+        record: Uuid,
+        /// Present revision of the original.
+        revision: u64,
+        /// The copy, encrypted for the target.
+        copy: SaveRecord,
+    }
+
+    /// A part of the event log, newest first.
+    Events {
+        /// The events.
+        events: Vec<Event>,
+        /// Whether there are older ones.
+        more: bool,
+    }
+
+    /// Something that happened. Never contains secrets.
+    Event {
+        /// Ascending number.
+        id: i64,
+        /// Unix time.
+        at: i64,
+        /// Email address at that time. Empty for commands on the server itself.
+        actor: String,
+        /// What happened.
+        kind: String,
+        /// The collection it happened in.
+        collection: Option<Uuid>,
+        /// Whom or what it happened to.
+        subject_id: Option<Uuid>,
+        /// Email address or name at that time.
+        subject: String,
+        /// Further detail, for example the new role.
+        detail: String,
     }
 
     /// Stores one revision of a record. The server adds the author.

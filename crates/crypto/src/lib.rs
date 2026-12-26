@@ -15,6 +15,7 @@ mod context;
 mod error;
 mod identity;
 mod keys;
+mod organization;
 mod record;
 mod recovery;
 
@@ -24,11 +25,15 @@ pub use account::{
 };
 pub use collection::{
     SealedCollectionKey, decrypt_collection_name, encrypt_collection_name, unwrap_personal_key,
-    wrap_personal_key,
+    unwrap_previous_key, wrap_personal_key, wrap_previous_key,
 };
 pub use context::{AccountContext, CollectionContext, Id, RecordContext, Scope};
 pub use error::CryptoError;
 pub use identity::{SealingKeyPair, SealingPublicKey, SigningKeyPair, SigningPublicKey};
 pub use keys::{AccountKey, CollectionKey, RecoveryKey, UnlockKey};
+pub use organization::{
+    Identity, InvitationSecret, management_context, pin_organization, pinned_organization,
+    unwrap_organization_key, wrap_organization_key,
+};
 pub use record::{EncryptedRecord, MAX_RECORD_LEN};
 pub use recovery::{RecoveryCode, RecoveryProof};

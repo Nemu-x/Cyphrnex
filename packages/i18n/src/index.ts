@@ -41,3 +41,10 @@ export function createI18n(language: LanguageId): i18n {
   });
   return instance;
 }
+
+export type EventKind = keyof typeof en.event;
+export const eventKinds = Object.keys(en.event) as EventKind[];
+/** Kinds up to this one belong to the log of the server, the others to organizations. */
+const firstOfOrganizations = eventKinds.indexOf('organizationRenamed');
+export const serverEventKinds = eventKinds.slice(0, firstOfOrganizations);
+export const organizationEventKinds = eventKinds.slice(firstOfOrganizations);

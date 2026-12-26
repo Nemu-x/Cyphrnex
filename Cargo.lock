@@ -698,6 +698,7 @@ dependencies = [
  "cyphrnex-crypto",
  "cyphrnex-protocol",
  "cyphrnex-vault",
+ "data-encoding",
  "qrcodegen",
  "rqrr",
  "secrecy",
@@ -737,6 +738,7 @@ dependencies = [
  "secrecy",
  "serde_json",
  "sha2 0.11.3",
+ "subtle",
  "thiserror 2.0.24",
  "zeroize",
 ]

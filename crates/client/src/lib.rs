@@ -7,6 +7,7 @@
 mod account;
 mod error;
 mod health;
+mod organization;
 mod qr;
 mod vault;
 
@@ -17,10 +18,11 @@ pub use cyphrnex_vault::{
 };
 pub use error::ClientError;
 pub use health::Finding;
+pub use organization::{Invitation, NewInvitation, OrganizationSummary, Person, Request, Upkeep};
 pub use qr::{QrDrawing, draw_qr_code, read_qr_code};
 pub use vault::{
-    Draft, DraftField, DraftOtp, FieldSummary, HistoryView, LoadReport, OtpSummary, PreparedSave,
-    Revision, Summary, Vault,
+    CollectionSummary, Draft, DraftField, DraftOtp, FieldSummary, HistoryView, LoadReport,
+    OtpSummary, PreparedSave, Revision, Summary, Vault,
 };
 
 /// Creates a random password.

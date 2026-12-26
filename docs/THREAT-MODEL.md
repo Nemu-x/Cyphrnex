@@ -1,6 +1,6 @@
 # Threat model
 
-Status: 2026-12-26, for the planned system. Controls for organizations, identity providers, imports and signed releases are requirements, not existing features. What exists and what was found: [internal review](architecture/audit-0.2.md). Review it whenever a trust boundary changes.
+Status: 2026-12-26, for the planned system. Controls for identity providers, imports and signed releases are requirements, not existing features. What was found: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md). Review it whenever a trust boundary changes.
 
 ## What we protect
 
@@ -33,6 +33,7 @@ Within the device, the extension crosses a further boundary: web pages and conte
 | Member of the same organization | Exceed their rights | Per-collection keys, server-enforced writes and sharing | Copying anything they may read |
 | Removed member | Keep access | Session revocation, key rotation for future data | Data already decrypted or copied |
 | Organization administrator | Read personal vaults | Separate personal keys, no implicit recovery, visible recovery enrolment | Actions within their documented rights, which are audited |
+| Holder of an invitation link | Join in place of the invited person | Works once, for seven days, only for the invited address, shown only once | Whoever has both the link and the server can join under a false key |
 | Compromised server or administrator | Read vaults | Ciphertext-only storage, authenticated public keys, signed desktop and extension releases | **Serving malicious web code that captures the master password** |
 | Script injection (XSS) | Steal an unlocked vault | Strict CSP, no raw HTML, no third-party scripts, short unlock time | Full access to an unlocked vault if it succeeds |
 | Malicious website | Trigger autofill, forge requests | Exact origin matching, user action before filling, SameSite cookies and CSRF checks, no framing | User deceived into copying manually |
