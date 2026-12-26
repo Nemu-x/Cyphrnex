@@ -1,6 +1,8 @@
 /** Parts of the interface that the web vault and the browser extension share. */
 export { setClipboardTimeout } from './clipboard.ts';
+export { draftOf } from './draft.ts';
 export * from './filter.ts';
+export { Generator } from './Generator.tsx';
 export { isMultiline, templates } from './kinds.ts';
 export { OtpRow } from './OtpRow.tsx';
 export { RecordFields } from './RecordFields.tsx';

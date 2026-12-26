@@ -1,19 +1,12 @@
-import {
-  connect,
-  errorCode,
-  type Accounts,
-  type ErrorCode,
-  type OpenVault,
-  type SecondFactor,
-} from '@cyphrnex/api-client';
+import { connect, type Accounts, type LockedVault, type OpenVault } from '@cyphrnex/api-client';
 import { createI18n, I18nextProvider, systemLanguage, useTranslation } from '@cyphrnex/i18n';
 import { defaultTheme } from '@cyphrnex/themes';
-import { Icon } from '@cyphrnex/ui';
-import { SecondFactorForm, SecretInput } from '@cyphrnex/vault-ui';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { Brand } from './Brand.tsx';
 import { Panel } from './Panel.tsx';
 import { permissionPattern, serverOrigin } from './origin.ts';
 import { loadServer, saveServer } from './preferences.ts';
+import { SignIn, Unlock } from './Unlock.tsx';
 
 type Connector = (server: string) => Accounts;
 const connectTo: Connector = (server) => connect({ server, useToken: true });
@@ -23,6 +16,10 @@ export function App({ connector = connectTo }: { connector?: Connector }) {
   const [server, setServer] = useState(loadServer);
   const [changing, setChanging] = useState(false);
   const [vault, setVault] = useState<OpenVault | null>(null);
+  /** The session of a locked vault. Kept in memory only, so it ends with the panel. */
+  const [locked, setLocked] = useState<LockedVault | null>(null);
+  const [expired, setExpired] = useState(false);
+  const accounts = useMemo(() => (server ? connector(server) : null), [connector, server]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = defaultTheme;
@@ -31,9 +28,8 @@ export function App({ connector = connectTo }: { connector?: Connector }) {
 
   const lock = useCallback(() => {
     if (!vault) return;
+    setLocked(vault.suspend());
     setVault(null);
-    // The keys are gone at once. An unreachable server ends the session by itself.
-    vault.lock().catch(() => undefined);
   }, [vault]);
 
   return (
@@ -41,15 +37,37 @@ export function App({ connector = connectTo }: { connector?: Connector }) {
       <Banner />
       {vault ? (
         vault.enrolmentRequired ? (
-          <EnrolmentNeeded onLock={lock} />
+          <EnrolmentNeeded
+            onSignOut={() => {
+              // Only a new session knows that a second factor exists by now.
+              vault.lock().catch(() => undefined);
+              setVault(null);
+            }}
+          />
         ) : (
           <Panel vault={vault} onLock={lock} />
         )
-      ) : server && !changing ? (
+      ) : locked ? (
         <Unlock
+          locked={locked}
+          onOpen={(opened) => {
+            setLocked(null);
+            setVault(opened);
+          }}
+          onSignedOut={(isExpired) => {
+            setExpired(isExpired);
+            setLocked(null);
+          }}
+        />
+      ) : server && accounts && !changing ? (
+        <SignIn
           server={server}
-          accounts={connector(server)}
-          onOpen={setVault}
+          accounts={accounts}
+          expired={expired}
+          onOpen={(opened) => {
+            setExpired(false);
+            setVault(opened);
+          }}
           onChangeServer={() => {
             setChanging(true);
           }}
@@ -74,26 +92,17 @@ function Banner() {
 }
 
 /** Setting up a second factor needs the web vault, for example for passkeys. */
-function EnrolmentNeeded({ onLock }: { onLock: () => void }) {
+function EnrolmentNeeded({ onSignOut }: { onSignOut: () => void }) {
   const { t } = useTranslation();
   return (
     <main>
       <Brand />
       <h1>{t('secondFactor.requiredTitle')}</h1>
       <p>{t('extension.enrolmentNeeded')}</p>
-      <button type="button" className="secondary" onClick={onLock}>
-        {t('nav.lock')}
+      <button type="button" className="secondary" onClick={onSignOut}>
+        {t('extension.signOut')}
       </button>
     </main>
-  );
-}
-
-function Brand() {
-  return (
-    <div className="brand">
-      <Icon name="shield" />
-      cyphrnex
-    </div>
   );
 }
 
@@ -175,99 +184,6 @@ function Connect({ initial, onConnected }: ConnectProps) {
           {t('extension.connectSubmit')}
         </button>
       </form>
-    </main>
-  );
-}
-
-interface UnlockProps {
-  server: string;
-  accounts: Accounts;
-  onOpen: (vault: OpenVault) => void;
-  onChangeServer: () => void;
-}
-
-function Unlock({ server, accounts, onOpen, onChangeServer }: UnlockProps) {
-  const { t } = useTranslation();
-  const id = useId();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [secondFactor, setSecondFactor] = useState<SecondFactor | null>(null);
-  const [error, setError] = useState<ErrorCode | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function submit() {
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await accounts.signIn(email, password);
-      if ('vault' in result) onOpen(result.vault);
-      else setSecondFactor(result.secondFactor);
-    } catch (cause) {
-      setError(errorCode(cause));
-    }
-    setBusy(false);
-  }
-
-  if (secondFactor) {
-    return (
-      <main>
-        <Brand />
-        <SecondFactorForm
-          factor={secondFactor}
-          onOpen={onOpen}
-          onCancel={() => {
-            secondFactor.cancel();
-            setSecondFactor(null);
-            setPassword('');
-          }}
-        />
-      </main>
-    );
-  }
-
-  return (
-    <main>
-      <Brand />
-      <form
-        className="form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submit();
-        }}
-      >
-        <h1>{t('welcome.signIn')}</h1>
-        <p className="hint">{server}</p>
-        <div className="form-field">
-          <label htmlFor={id}>{t('field.email')}</label>
-          <input
-            id={id}
-            type="email"
-            autoComplete="username"
-            required
-            value={email}
-            onChange={(event) => {
-              setEmail(event.target.value);
-            }}
-          />
-        </div>
-        <SecretInput
-          label={t('welcome.password')}
-          value={password}
-          onChange={setPassword}
-          required
-          autoComplete="current-password"
-        />
-        <p className="error" role="alert">
-          {error && t(`error.${error}`)}
-        </p>
-        <button type="submit" className="primary wide" disabled={busy}>
-          {t(busy ? 'common.working' : 'welcome.signInSubmit')}
-        </button>
-      </form>
-      <p className="hint">{t('extension.noAccount')}</p>
-      <button type="button" className="link" disabled={busy} onClick={onChangeServer}>
-        {t('extension.changeServer')}
-      </button>
     </main>
   );
 }

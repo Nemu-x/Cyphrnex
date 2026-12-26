@@ -4,11 +4,26 @@ export interface Login {
   code: string;
 }
 
+/** What to do on a page. Always after a click of the person. */
+export type PageRequest =
+  | { kind: 'fill'; login: Login }
+  /** Fills a password into the inputs for a new one. */
+  | { kind: 'fillNew'; password: string }
+  /** Reads what the person typed, to save it. */
+  | { kind: 'read' };
+
+export interface PageAnswer {
+  /** Number of filled inputs. */
+  filled: number;
+  username: string;
+  password: string;
+}
+
 /**
  * Runs inside the page, so it must not use anything defined outside of itself.
- * Returns the number of filled inputs, or null if the page is not the expected one.
+ * Returns null if the page is not the expected one.
  */
-export function fillPage(origin: string, login: Login): number | null {
+export function accessPage(origin: string, request: PageRequest): PageAnswer | null {
   // The tab may have navigated since the person decided.
   if (location.origin !== origin) return null;
 
@@ -21,12 +36,37 @@ export function fillPage(origin: string, login: Login): number | null {
     return visible && width > 8 && height > 8;
   });
   const purpose = (input: HTMLInputElement) => input.autocomplete.toLowerCase().split(/\s+/);
+  const isNew = (input: HTMLInputElement) => purpose(input).includes('new-password');
 
   const code = inputs.find((input) => purpose(input).includes('one-time-code'));
-  const password = inputs.find(
-    (input) =>
-      input.type === 'password' && input !== code && !purpose(input).includes('new-password'),
-  );
+  const passwords = inputs.filter((input) => input.type === 'password' && input !== code);
+  const answer: PageAnswer = { filled: 0, username: '', password: '' };
+  function set(input: HTMLInputElement | undefined, value: string) {
+    if (!input || !value) return;
+    input.focus();
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    answer.filled += 1;
+  }
+
+  if (request.kind === 'fillNew') {
+    const marked = passwords.filter(isNew);
+    const unmarked = passwords.filter((input) => !purpose(input).includes('current-password'));
+    // Three without any mark are usually the current one, the new one and its repetition.
+    const targets = marked.length > 0 ? marked : unmarked.slice(unmarked.length > 2 ? 1 : 0);
+    for (const input of targets) set(input, request.password);
+    return answer;
+  }
+
+  const password =
+    request.kind === 'read'
+      ? // A page for changing the password contains both. The new one counts.
+        (passwords.find((input) => isNew(input) && input.value) ??
+        passwords.filter((input) => input.value).at(-1) ??
+        // Nothing typed yet: a new one may follow from the generator.
+        passwords[0])
+      : passwords.find((input) => !isNew(input));
   const names = inputs.filter(
     (input) => ['text', 'email', 'tel'].includes(input.type) && input !== code,
   );
@@ -48,17 +88,11 @@ export function fillPage(origin: string, login: Login): number | null {
             input.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING,
         ));
 
-  let filled = 0;
-  function set(input: HTMLInputElement | undefined, value: string) {
-    if (!input || !value) return;
-    input.focus();
-    input.value = value;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    filled += 1;
+  if (request.kind === 'read') {
+    return { filled: 0, username: username?.value ?? '', password: password?.value ?? '' };
   }
-  set(username, login.username);
-  set(password, login.password);
-  set(code, login.code);
-  return filled;
+  set(username, request.login.username);
+  set(password, request.login.password);
+  set(code, request.login.code);
+  return answer;
 }

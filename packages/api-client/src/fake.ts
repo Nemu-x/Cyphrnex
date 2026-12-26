@@ -32,6 +32,7 @@ interface Stored {
 }
 
 export const fakeRecoveryCode = 'AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF-GGGGG-HHHHH';
+export const fakeConnectionCode = 'CCCC-OOOO-DDDD-EEEE';
 export const fakeBackupCodes = ['AAAA-BBBB-CCCC-DDDD', 'EEEE-FFFF-GGGG-HHHH'];
 /** Accepted wherever a code of an authenticator app is needed. */
 export const fakeCode = '123456';
@@ -144,6 +145,7 @@ function createFakeSecurity(): AccountSecurity {
         state.passkeys = state.passkeys.filter((passkey) => passkey.id !== id);
       }),
     renewBackupCodes: () => change(() => fakeBackupCodes),
+    createConnectionCode: () => change(() => fakeConnectionCode),
   };
 }
 
@@ -384,6 +386,20 @@ export function createFakeVault(
         ? Array.from({ length: rules.words }, () => 'word').join(rules.separator)
         : 'x'.repeat(rules.length),
     strength: () => 4,
+    suspend: () => {
+      locked = true;
+      return {
+        email: 'alice@example.com',
+        async unlock(password) {
+          await Promise.resolve();
+          if (password === 'expired') throw new CodedError('unauthenticated');
+          if (password === 'wrong') throw new CodedError('wrongPassword');
+          locked = false;
+          return vault;
+        },
+        signOut: () => Promise.resolve(),
+      };
+    },
     lock: () => {
       locked = true;
       return Promise.resolve();
@@ -442,9 +458,11 @@ export function createFakeAccounts(
       invitation
         ? Promise.resolve({ ...invitation, registrationCode: 'code' })
         : Promise.reject(new CodedError('notFound')),
-    async signIn(_email, entered) {
+    async signIn(_email, entered, connectionCode) {
       await Promise.resolve();
       if (entered !== current) throw new CodedError('wrongPassword');
+      if (connectionCode === fakeConnectionCode) return { vault };
+      if (connectionCode !== undefined) throw new CodedError('wrongCode');
       if (!secondFactor) return { vault };
       return {
         secondFactor: {

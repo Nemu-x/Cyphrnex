@@ -9,6 +9,7 @@ import {
 import { useTranslation } from '@cyphrnex/i18n';
 import { IconButton } from '@cyphrnex/ui';
 import {
+  Generator,
   isMultiline,
   SecretInput,
   templates,
@@ -16,7 +17,6 @@ import {
   useFieldLabel,
 } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
-import { Generator } from './Generator.tsx';
 import { OtpInput } from './OtpInput.tsx';
 import { otpName } from './otpName.ts';
 

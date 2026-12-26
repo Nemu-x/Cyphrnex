@@ -313,3 +313,36 @@ a {
   color: var(--accent);
   text-decoration: underline;
 }
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  padding: 12px 16px;
+  border: 1px solid var(--danger);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.confirm p {
+  flex: 1 1 220px;
+  margin: 0;
+}
+.form.confirm .form-field {
+  flex-basis: 100%;
+}
+.generator {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.generator-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+.link.block {
+  display: block;
+}

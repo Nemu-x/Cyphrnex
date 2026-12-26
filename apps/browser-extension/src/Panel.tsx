@@ -4,16 +4,18 @@ import { Icon, IconButton } from '@cyphrnex/ui';
 import {
   activeRecords,
   filterRecords,
-  RecordFields,
   SearchField,
   subtitleOf,
   templates,
   useAutoLock,
 } from '@cyphrnex/vault-ui';
 import { useRef, useState } from 'react';
+import { Brand } from './Brand.tsx';
+import { Details } from './Details.tsx';
 import type { Login } from './fill.ts';
 import { belongsTo } from './origin.ts';
-import { fill, usePage, type Page } from './page.ts';
+import { access, usePage, type Page } from './page.ts';
+import { SaveLogin } from './SaveLogin.tsx';
 
 const LOCK_MINUTES = 10;
 
@@ -40,21 +42,54 @@ interface Props {
 export function Panel({ vault, onLock }: Props) {
   const { t } = useTranslation();
   const page = usePage();
-  const [records] = useState(() => activeRecords(vault.records()));
+  const [records, setRecords] = useState(() => activeRecords(vault.records()));
   const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState<RecordSummary | null>(null);
-  const [result, setResult] = useState<'filled' | 'fillNothing' | 'fillFailed' | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** What was typed on a page and is about to be saved. */
+  const [saving, setSaving] = useState<{
+    page: Page;
+    typed: { username: string; password: string };
+  } | null>(null);
+  const [result, setResult] = useState<
+    'filled' | 'fillNothing' | 'fillFailed' | 'saved' | 'refreshFailed' | null
+  >(null);
   const searchRef = useRef<HTMLInputElement>(null);
   useAutoLock(onLock, Math.min(LOCK_MINUTES, vault.policies.maxLockMinutes));
 
   const visible = filterRecords(records, { by: 'all' }, query);
   const matches = page ? records.filter((record) => belongsTo(record, page.origin)) : [];
+  const selected = records.find((record) => record.id === selectedId);
+  const writable = new Set(
+    vault
+      .collections()
+      .filter(({ writes }) => writes)
+      .map(({ id }) => id),
+  );
+
+  function changed() {
+    setRecords(activeRecords(vault.records()));
+  }
+
+  async function refresh() {
+    setResult(null);
+    await vault.reload().catch(() => {
+      setResult('refreshFailed');
+    });
+    changed();
+  }
+
+  async function startSaving(target: Page) {
+    setResult(null);
+    // Without access to the page, the person can still type everything.
+    const typed = await access(target, { kind: 'read' }).catch(() => null);
+    setSaving({ page: target, typed: typed ?? { username: '', password: '' } });
+  }
 
   async function fillIn(target: Page, record: RecordSummary) {
     setResult(null);
     try {
-      const count = await fill(target, loginOf(vault, record));
-      setResult(count === null ? 'fillFailed' : count > 0 ? 'filled' : 'fillNothing');
+      const answer = await access(target, { kind: 'fill', login: loginOf(vault, record) });
+      setResult(!answer ? 'fillFailed' : answer.filled > 0 ? 'filled' : 'fillNothing');
     } catch {
       setResult('fillFailed');
     }
@@ -66,7 +101,8 @@ export function Panel({ vault, onLock }: Props) {
         type="button"
         className="entry"
         onClick={() => {
-          setSelected(record);
+          setResult(null);
+          setSelectedId(record.id);
         }}
       >
         <span className="tile">
@@ -90,13 +126,46 @@ export function Panel({ vault, onLock }: Props) {
             icon="left"
             label={t('vault.back')}
             onClick={() => {
-              setSelected(null);
+              setSelectedId(null);
             }}
           />
           <h1>{selected.title}</h1>
           {lockButton}
         </div>
-        <RecordFields vault={vault} record={selected} />
+        <Details
+          key={selected.id}
+          vault={vault}
+          record={selected}
+          page={page}
+          onChanged={changed}
+        />
+      </main>
+    );
+  }
+
+  if (saving) {
+    return (
+      <main>
+        <div className="panel-header">
+          <h1>{t('extension.saveTitle')}</h1>
+          {lockButton}
+        </div>
+        <SaveLogin
+          vault={vault}
+          page={saving.page}
+          typed={saving.typed}
+          known={records.filter(
+            (record) => belongsTo(record, saving.page.origin) && writable.has(record.collection),
+          )}
+          onSaved={() => {
+            setSaving(null);
+            changed();
+            setResult('saved');
+          }}
+          onCancel={() => {
+            setSaving(null);
+          }}
+        />
       </main>
     );
   }
@@ -104,10 +173,8 @@ export function Panel({ vault, onLock }: Props) {
   return (
     <main>
       <div className="panel-header">
-        <div className="brand">
-          <Icon name="shield" />
-          cyphrnex
-        </div>
+        <Brand />
+        <IconButton icon="refresh" label={t('vault.refresh')} onClick={() => void refresh()} />
         {lockButton}
       </div>
       {vault.rejected > 0 && (
@@ -146,6 +213,11 @@ export function Panel({ vault, onLock }: Props) {
             ? t('extension.noMatches', { site: new URL(page.origin).host })
             : t('extension.noPage')}
         </p>
+      )}
+      {page && (
+        <button type="button" className="secondary" onClick={() => void startSaving(page)}>
+          {t('extension.save')}
+        </button>
       )}
       <p className="message" role="status">
         {result && t(`extension.${result}`)}
