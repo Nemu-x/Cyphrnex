@@ -29,7 +29,7 @@ Each milestone ends with something that can be started and tried locally in Dock
 | **0.3 Organizations** | A team shares records | Organizations, invitations, membership certificates, collections, groups, rights, key rotation, audit log, isolation tests |
 | **0.4 Migration** | Psono data moved with equal or narrower rights | Import wizard, dry run, comparison of rights, verification |
 | **0.5 Administration and identity** | Operated by an IT team | Console, certificates in three modes including ACME, OIDC and Entra ID, LDAP, organization recovery |
-| **0.6 Clients** | Daily use everywhere | Extension autofill and saving, Safari, desktop applications |
+| **0.6 Clients** | Daily use everywhere | Extension autofill and saving, Safari extension for macOS and iOS, desktop applications |
 | **1.0** | Ready for real secrets | External cryptographic review, security audit, reproducible signed releases |
 
 Real secrets stay out until the external review, whatever the milestone.
@@ -39,6 +39,7 @@ Real secrets stay out until the external review, whatever the milestone.
 | Decision | Blocks |
 | --- | --- |
 | Publish the repository or buy GitHub Pro | Enforcing the [branch rules](operations/releases.md#branch-rules), free verifiable build attestations |
+| Access to a Mac with Xcode, and an Apple Developer membership (paid yearly) | Building, testing and distributing the Safari extension |
 | Sign the extension at Mozilla and publish it in the stores | Installing it permanently in Firefox, and simply everywhere else |
 | Who performs the external cryptographic review | Storing real secrets |
 | Psono version, edition and size, see [migration](migration/psono.md) | Planning of milestone 0.4 |

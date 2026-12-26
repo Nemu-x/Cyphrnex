@@ -12,22 +12,22 @@ RUN rustup toolchain install && rustup target add wasm32-unknown-unknown x86_64-
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY deploy/docker/rust-licenses.sh /
+# Once for both builds below, which run at the same time.
+RUN cargo fetch --locked && sh /rust-licenses.sh > /rust-licenses.txt
 
 FROM rust AS server
 ARG TARGETARCH
 # No dependency contains C code, so Rust's own linker is sufficient.
 ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
     CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target,id=server-$TARGETARCH \
+RUN --mount=type=cache,target=/src/target,id=server-$TARGETARCH \
     case "$TARGETARCH" in \
       amd64) target=x86_64-unknown-linux-musl ;; \
       arm64) target=aarch64-unknown-linux-musl ;; \
       *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac \
     && cargo build --locked --release --package cyphrnex-server --target "$target" \
-    && cp "target/$target/release/cyphrnex-server" /cyphrnex-server \
-    && sh /rust-licenses.sh > /rust-licenses.txt
+    && cp "target/$target/release/cyphrnex-server" /cyphrnex-server
 
 FROM rust AS wasm
 ARG BUILDARCH
@@ -39,12 +39,11 @@ RUN case "$BUILDARCH" in \
     && echo "$sum  /tmp/tool.tar.gz" | sha256sum --check \
     && tar -xzf /tmp/tool.tar.gz -C /usr/local/bin --strip-components=1
 # The same steps as scripts/build-wasm.mjs, without Node.js.
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target,id=wasm \
+RUN --mount=type=cache,target=/src/target,id=wasm \
     CARGO_PROFILE_RELEASE_STRIP=debuginfo cargo build --locked --release --package cyphrnex-client-wasm --target wasm32-unknown-unknown \
     && wasm-bindgen --target web --out-name cyphrnex_client --remove-name-section --remove-producers-section \
       --out-dir /generated target/wasm32-unknown-unknown/release/cyphrnex_client_wasm.wasm \
-    && sh /rust-licenses.sh > /generated/rust-licenses.txt
+    && cp /rust-licenses.txt /generated/
 
 # Exports the WebAssembly client for builds outside of Docker:
 #   docker buildx build -f deploy/docker/Dockerfile --target client-core --output packages/client-core/generated .
