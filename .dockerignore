@@ -1,0 +1,20 @@
+# Only what the image needs. Secrets and local data must never enter a build.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps
+!crates
+!packages
+!deploy/docker/nginx
+!deploy/docker/entrypoint.sh
+**/node_modules
+**/dist
+**/generated
+**/.env*
+**/data
