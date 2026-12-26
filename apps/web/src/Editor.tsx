@@ -8,7 +8,13 @@ import {
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { IconButton } from '@cyphrnex/ui';
-import { isMultiline, SecretInput, templates, useFieldLabel } from '@cyphrnex/vault-ui';
+import {
+  isMultiline,
+  SecretInput,
+  templates,
+  useCollectionNames,
+  useFieldLabel,
+} from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
 import { Generator } from './Generator.tsx';
 import { OtpInput } from './OtpInput.tsx';
@@ -82,9 +88,16 @@ export function Editor({ vault, source, collection: suggested, onSaved, onCancel
   const record = typeof source === 'string' ? null : source;
   const [kind, setKind] = useState(typeof source === 'string' ? source : source.kind);
   const writable = vault.collections().filter(({ writes }) => writes);
+  const collectionNames = useCollectionNames(vault);
+  // Never a shared one that nobody asked for: others would read what is saved there.
   const [collection, setCollection] = useState(
-    () => (writable.find(({ id }) => id === suggested) ?? writable[0])?.id,
+    () =>
+      (
+        writable.find(({ id }) => id === suggested) ??
+        writable.find(({ organization }) => organization === null)
+      )?.id ?? '',
   );
+  const needsChoice = writable.some(({ organization }) => organization !== null);
   const [title, setTitle] = useState(record?.title ?? '');
   const [urls, setUrls] = useState(record?.urls.join('\n') ?? '');
   const [tags, setTags] = useState(record?.tags.join(', ') ?? '');
@@ -175,19 +188,21 @@ export function Editor({ vault, source, collection: suggested, onSaved, onCancel
           </select>
         </div>
       )}
-      {!record && writable.length > 1 && (
+      {!record && needsChoice && (
         <div className="form-field">
           <label htmlFor={`${id}-collection`}>{t('vault.collection')}</label>
           <select
             id={`${id}-collection`}
+            required
             value={collection}
             onChange={(event) => {
               setCollection(event.target.value);
             }}
           >
+            {collection === '' && <option value="" />}
             {writable.map((known) => (
               <option key={known.id} value={known.id}>
-                {known.name}
+                {collectionNames.full(known)}
               </option>
             ))}
           </select>

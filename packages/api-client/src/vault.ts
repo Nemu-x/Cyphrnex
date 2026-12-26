@@ -6,9 +6,10 @@ import {
   type Vault,
 } from '@cyphrnex/client-core';
 import { administration } from './administration.ts';
+import { errorCode, type ErrorCode } from './errors.ts';
 import { organization } from './organization.ts';
 import { accountSecurity } from './security.ts';
-import type { Send } from './send.ts';
+import type { Request, Send } from './send.ts';
 import type {
   CollectionSummary,
   Finding,
@@ -28,18 +29,13 @@ export interface Session {
   token?: string;
 }
 
-interface Request {
-  method: string;
-  path: string;
-  body: unknown;
-}
-
 /** Confirming a member makes the next round possible, which hands over the keys. */
 const UPKEEP_ROUNDS = 4;
 
 export function openVault(vault: Vault, send: Send, session: Session): OpenVault {
   let rejected = 0;
   let suspicious: string[] = [];
+  let upkeepError: ErrorCode | null = null;
   let locked = false;
   let enrolmentRequired = session.enrolmentRequired;
 
@@ -69,8 +65,10 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
         try {
           await send(method, path, JSON.stringify(body));
           done++;
-        } catch {
-          // Someone else was faster, or the rights changed. The next time tells.
+        } catch (error) {
+          const code = errorCode(error);
+          // Otherwise someone else was faster, or the rights changed.
+          if (!['conflict', 'notFound'].includes(code)) upkeepError = code;
         }
         if (locked) return;
       }
@@ -82,6 +80,7 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
   async function reload() {
     await load();
     enrolmentRequired = false;
+    upkeepError = null;
     await upkeep();
   }
 
@@ -99,6 +98,9 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
     },
     get suspicious() {
       return suspicious;
+    },
+    get upkeepError() {
+      return upkeepError;
     },
     get joining() {
       return JSON.parse(vault.joining()) as string[];

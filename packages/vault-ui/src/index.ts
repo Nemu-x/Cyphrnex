@@ -9,5 +9,6 @@ export { SearchField } from './SearchField.tsx';
 export { SecretInput } from './SecretInput.tsx';
 export { treeOf } from './tree.ts';
 export { useAutoLock } from './useAutoLock.ts';
+export { useCollectionNames } from './useCollectionNames.ts';
 export { useCopy } from './useCopy.ts';
 export { useFieldLabel } from './useFieldLabel.ts';

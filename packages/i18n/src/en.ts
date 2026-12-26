@@ -178,6 +178,7 @@ export const en = {
     add: 'Add record',
     refresh: 'Refresh',
     collection: 'Collection',
+    nameless: 'Collection {{id}} (name unreadable)',
     allCollections: 'All collections',
     readOnly: 'You can read this record, but not change it.',
     move: 'Move to another collection',
@@ -347,6 +348,12 @@ export const en = {
     waiting_other: '{{count}} collections open as soon as someone who manages them is online.',
     suspicious:
       'The keys of {{email}} do not match the invitation. Someone may have tampered with them. Withdraw the invitation, send a new link another way, and check the server.',
+    lacking:
+      '{{email}} is an administrator but lacks the key of the administrators. With it, this person decides whose keys everyone here trusts, and that cannot be taken back. Hand it over only if you know that this person should be an administrator.',
+    handOver: 'Hand over the key',
+    outdated: 'The key is not replaced yet',
+    upkeepFailed:
+      'Keys of your organizations could not be updated: {{reason}} People who lost access may still know the present key. Refresh to try again.',
     yourRole: 'Your role: {{role}}',
     sections: 'Sections of the organization',
     people: 'People',
@@ -369,7 +376,7 @@ export const en = {
     resume: 'Resume access',
     removeMember: 'Remove',
     removeQuestion:
-      'Remove {{email}}? The keys of their collections are replaced. Passwords they may have seen should be changed at the services themselves.',
+      'Remove {{email}}? The keys of their collections are replaced as soon as someone who manages them is online. Passwords they may have seen should be changed at the services themselves.',
     leave: 'Leave organization',
     leaveQuestion: 'Leave this organization? You lose access to all of its records.',
     newGroup: 'New group',
@@ -471,10 +478,13 @@ export const en = {
     collectionCreated: 'Collection created',
     collectionRenamed: 'Collection renamed',
     collectionDeleted: 'Collection deleted',
+    collectionAccessChanged: 'Access list changed',
     accessGained: 'Access granted',
     accessLost: 'Access withdrawn',
     keyShared: 'Key handed over',
     keyReplaced: 'Key replaced',
+    keyUnusable: 'Unusable key reported',
+    managementKeyShared: 'Key of the administrators handed over',
     recordCreated: 'Record created',
     recordChanged: 'Record changed',
     recordDeleted: 'Record moved to the trash',

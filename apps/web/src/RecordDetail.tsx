@@ -7,7 +7,7 @@ import {
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { IconButton } from '@cyphrnex/ui';
-import { RecordFields } from '@cyphrnex/vault-ui';
+import { RecordFields, useCollectionNames } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
 import { History } from './History.tsx';
 import { useFormat } from './useFormat.ts';
@@ -31,6 +31,7 @@ export function RecordDetail({ vault, record, onBack, onEdit, onChanged, onRemov
   const [error, setError] = useState<ErrorCode | null>(null);
   const { deletedAt } = record;
   const collections = vault.collections();
+  const collectionNames = useCollectionNames(vault);
   const collection = collections.find(({ id }) => id === record.collection);
   const canWrite = collection?.writes ?? false;
   const targets = collections.filter(({ id, writes }) => writes && id !== record.collection);
@@ -54,7 +55,7 @@ export function RecordDetail({ vault, record, onBack, onEdit, onChanged, onRemov
           <p>
             {[
               t(`kind.${record.kind}`),
-              ...(collection?.organization ? [collection.name] : []),
+              ...(collection?.organization ? [collectionNames.full(collection)] : []),
               ...record.tags,
             ].join(' · ')}
           </p>
@@ -150,7 +151,11 @@ export function RecordDetail({ vault, record, onBack, onEdit, onChanged, onRemov
           </button>
         ))}
       {deletedAt === null && canWrite && targets.length > 0 && (
-        <Move targets={targets} onMove={(target) => run(() => vault.move(record.id, target))} />
+        <Move
+          targets={targets}
+          nameOf={collectionNames.full}
+          onMove={(target) => run(() => vault.move(record.id, target))}
+        />
       )}
     </>
   );
@@ -158,9 +163,11 @@ export function RecordDetail({ vault, record, onBack, onEdit, onChanged, onRemov
 
 function Move({
   targets,
+  nameOf,
   onMove,
 }: {
   targets: CollectionSummary[];
+  nameOf: (collection: CollectionSummary) => string;
   onMove: (target: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
@@ -208,7 +215,7 @@ function Move({
           <option value="" />
           {targets.map((collection) => (
             <option key={collection.id} value={collection.id}>
-              {collection.name}
+              {nameOf(collection)}
             </option>
           ))}
         </select>

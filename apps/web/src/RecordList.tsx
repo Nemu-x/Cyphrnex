@@ -17,6 +17,7 @@ interface Props {
   onRefresh: () => void;
   /** Shared collections, to choose from where the sidebar has no room for them. */
   collections: CollectionSummary[];
+  nameOf: (collection: CollectionSummary) => string;
   collection: string;
   onCollectionChange: (collection: string) => void;
 }
@@ -41,6 +42,7 @@ export function RecordList({
   onAdd,
   onRefresh,
   collections,
+  nameOf,
   collection,
   onCollectionChange,
 }: Props) {
@@ -71,7 +73,7 @@ export function RecordList({
           <option value="">{t('vault.allCollections')}</option>
           {treeOf(collections).map(({ item, depth }) => (
             <option key={item.id} value={item.id}>
-              {`${'– '.repeat(depth)}${item.name}`}
+              {`${'– '.repeat(depth)}${nameOf(item)}`}
             </option>
           ))}
         </select>

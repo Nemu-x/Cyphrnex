@@ -1,5 +1,5 @@
 import type { Vault } from '@cyphrnex/client-core';
-import type { Send } from './send.ts';
+import type { Request, Send } from './send.ts';
 import type { AccessChange, LoadEvents, Organization, OrganizationDetails } from './types.ts';
 
 export function eventLog(send: Send, path: string): LoadEvents {
@@ -56,8 +56,11 @@ export function organization(
     async withdraw(invitation) {
       await send('DELETE', `${base}/invitations/${invitation}`);
     },
-    async changeMember(account, state) {
-      await change('PUT', `${base}/members/${account}`, JSON.stringify(state));
+    changeMember: (account, state, confirmed) =>
+      changeAccess('PUT', `${base}/members/${account}`, { ...state, confirmed }),
+    async handOver(account) {
+      const { method, path, body } = JSON.parse(vault.handOver(id, account)) as Request;
+      await change(method, path, JSON.stringify(body));
     },
     async removeMember(account) {
       await change('DELETE', `${base}/members/${account}`);

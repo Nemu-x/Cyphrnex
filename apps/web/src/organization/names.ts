@@ -5,6 +5,7 @@ import type {
   OrganizationSummary,
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
+import { useCollectionNames } from '@cyphrnex/vault-ui';
 
 /** Names for identifiers. The server knows those of collections only in encrypted form. */
 export function useNames(
@@ -13,7 +14,8 @@ export function useNames(
   details: OrganizationDetails | null,
 ) {
   const { t } = useTranslation();
-  const collections = new Map(vault.collections().map(({ id, name }) => [id, name]));
+  const { name: nameOf } = useCollectionNames(vault);
+  const collections = new Map(vault.collections().map((known) => [known.id, nameOf(known)]));
   const people = new Map(organization.people.map(({ account, email }) => [account, email]));
   const groups = new Map(details?.groups.map(({ id, name }) => [id, name]));
   const short = (id: string) => id.slice(0, 8);

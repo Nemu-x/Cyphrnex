@@ -5,11 +5,14 @@ import { useId, useState } from 'react';
 import { useConfirmed } from '../useConfirmed.tsx';
 import { Question } from './Question.tsx';
 import type { SectionProps } from './Organizations.tsx';
+import { useAccessChange } from './useAccessChange.tsx';
 
-export function People({ vault, organization, server, details, onChanged }: SectionProps) {
+export function People({ vault, organization, server, details, names, onChanged }: SectionProps) {
   const { t } = useTranslation();
   const [removing, setRemoving] = useState<MemberEntry | null>(null);
   const confirmed = useConfirmed(vault.security);
+  const change = useAccessChange(vault.security, names, onChanged);
+  const busy = confirmed.busy || change.busy;
   // Administrators manage only those below them. The server decides in the end.
   const manageable = roles.filter(
     (role) => organization.role === 'owner' || roles.indexOf(role) < roles.indexOf('administrator'),
@@ -29,6 +32,24 @@ export function People({ vault, organization, server, details, onChanged }: Sect
     <>
       <Invite server={server} roles={manageable} onChanged={onChanged} vault={vault} />
       {confirmed.status}
+      {organization.lacking.map(({ account, email }) => (
+        <div
+          key={account}
+          className="confirm"
+          role="group"
+          aria-label={`${t('organization.handOver')}: ${email}`}
+        >
+          <p>{t('organization.lacking', { email })}</p>
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={() => void run(() => server.handOver(account))}
+          >
+            {t('organization.handOver')}
+          </button>
+        </div>
+      ))}
       {details.invitations.length > 0 && (
         <>
           <h2>{t('organization.invitations')}</h2>
@@ -76,6 +97,7 @@ export function People({ vault, organization, server, details, onChanged }: Sect
           }}
         />
       )}
+      {change.status}
       <ul>
         {details.members.map((member) => {
           const { account, email, role, suspended, disabled } = member;
@@ -100,11 +122,13 @@ export function People({ vault, organization, server, details, onChanged }: Sect
                   <select
                     aria-label={t('organization.roleOf', { email })}
                     value={role}
-                    disabled={confirmed.busy}
+                    disabled={busy}
                     onChange={(event) => {
                       const next = roles.find((known) => known === event.target.value);
                       if (next) {
-                        void run(() => server.changeMember(account, { role: next, suspended }));
+                        void change.run((confirmed) =>
+                          server.changeMember(account, { role: next, suspended }, confirmed),
+                        );
                       }
                     }}
                   >
@@ -117,10 +141,12 @@ export function People({ vault, organization, server, details, onChanged }: Sect
                   <button
                     type="button"
                     className="secondary"
-                    disabled={confirmed.busy}
+                    disabled={busy}
                     aria-label={`${t(suspended ? 'organization.resume' : 'organization.suspend')}: ${email}`}
                     onClick={() =>
-                      void run(() => server.changeMember(account, { role, suspended: !suspended }))
+                      void change.run((confirmed) =>
+                        server.changeMember(account, { role, suspended: !suspended }, confirmed),
+                      )
                     }
                   >
                     {t(suspended ? 'organization.resume' : 'organization.suspend')}
@@ -128,7 +154,7 @@ export function People({ vault, organization, server, details, onChanged }: Sect
                   <button
                     type="button"
                     className="secondary"
-                    disabled={confirmed.busy}
+                    disabled={busy}
                     aria-label={`${t('organization.removeMember')}: ${email}`}
                     onClick={() => {
                       setRemoving(member);

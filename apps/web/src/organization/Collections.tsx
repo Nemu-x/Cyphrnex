@@ -1,4 +1,4 @@
-import type { Grant } from '@cyphrnex/api-client';
+import type { Grant, Role } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { IconButton } from '@cyphrnex/ui';
 import { treeOf } from '@cyphrnex/vault-ui';
@@ -8,6 +8,8 @@ import { combine, type Names } from './names.ts';
 import type { SectionProps } from './Organizations.tsx';
 import { Question } from './Question.tsx';
 import { useAccessChange } from './useAccessChange.tsx';
+
+const managesTop = (role: Role) => ['manager', 'administrator', 'owner'].includes(role);
 
 export function Collections(props: SectionProps) {
   const { vault, organization, details, names } = props;
@@ -26,8 +28,14 @@ export function Collections(props: SectionProps) {
     details.reasons.filter((reason) => reason.account === person),
     'collection',
   );
+  const outdated = new Set(
+    vault
+      .collections()
+      .filter((collection) => collection.outdated)
+      .map(({ id }) => id),
+  );
   // Whoever creates a collection at the top needs the role, below another one the right.
-  const isManager = ['manager', 'administrator', 'owner'].includes(organization.role);
+  const isManager = managesTop(organization.role);
   const parents = vault
     .collections()
     .filter((collection) => collection.organization === organization.id && collection.shares);
@@ -46,6 +54,7 @@ export function Collections(props: SectionProps) {
                   .map((entry) => names.person(entry.id))
                   .join(', ') || t('organization.nobody')}
               </span>
+              {outdated.has(item.id) && <span className="error">{t('organization.outdated')}</span>}
             </span>
             <button
               type="button"
@@ -416,6 +425,7 @@ function AccessEditor({
     details.grants.filter((line) => line.collection === collection).map((line) => line.grant),
   );
   const [adding, setAdding] = useState('');
+  const isManager = managesTop(organization.role);
   const change = useAccessChange(vault.security, names, async () => {
     await onChanged();
     onSaved(true);
@@ -467,7 +477,13 @@ function AccessEditor({
           void change.run((confirmed) => server.changeAccess(collection, access, confirmed));
         }}
       >
-        <ParentField choices={parents} topLevel names={names} value={parent} onChange={setParent} />
+        <ParentField
+          choices={parents}
+          topLevel={isManager || !entry?.parent}
+          names={names}
+          value={parent}
+          onChange={setParent}
+        />
         {parent !== '' && <Inherits value={inherits} onChange={setInherits} />}
         {!(parent !== '' && inherits) && (
           <>
@@ -480,7 +496,13 @@ function AccessEditor({
                       type="checkbox"
                       checked={grant[right]}
                       onChange={(event) => {
-                        update({ ...grant, [right]: event.target.checked });
+                        const checked = event.target.checked;
+                        // Managing access includes changing records.
+                        if (right === 'shares') {
+                          update({ ...grant, shares: checked, writes: checked || grant.writes });
+                        } else {
+                          update({ ...grant, writes: checked, shares: checked && grant.shares });
+                        }
                       }}
                     />
                     {t(`organization.${right}`)}

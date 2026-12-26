@@ -17,6 +17,7 @@ import {
   templates,
   treeOf,
   useAutoLock,
+  useCollectionNames,
   type View,
 } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -190,6 +191,7 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
   const tags = [...new Set(active.flatMap((record) => record.tags))].sort();
   const kinds = recordKinds.filter((kind) => active.some((record) => record.kind === kind));
   const collections = vault.collections();
+  const collectionNames = useCollectionNames(vault);
   const shared = collections.filter((collection) => collection.organization !== null);
   const viewed = view.by === 'collection' ? view.collection : '';
 
@@ -274,7 +276,7 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
           {shared.length > 0 &&
             treeOf(collections).map(({ item, depth }) =>
               navItem(
-                item.name,
+                collectionNames.name(item),
                 item.organization === null ? 'lock' : 'people',
                 { by: 'collection', collection: item.id },
                 depth,
@@ -368,6 +370,7 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
               if (!editing) void refresh();
             }}
             collections={shared.length > 0 ? collections : []}
+            nameOf={collectionNames.name}
             collection={viewed}
             onCollectionChange={(collection) => {
               setView(collection ? { by: 'collection', collection } : { by: 'all' });
@@ -382,6 +385,11 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
             {vault.suspicious.length > 0 && (
               <p className="error" role="alert">
                 {t('organization.suspicious', { email: vault.suspicious.join(', ') })}
+              </p>
+            )}
+            {vault.upkeepError && (
+              <p className="error" role="alert">
+                {t('organization.upkeepFailed', { reason: t(`error.${vault.upkeepError}`) })}
               </p>
             )}
             {vault.rejected > 0 && (

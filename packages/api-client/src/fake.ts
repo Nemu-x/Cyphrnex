@@ -46,6 +46,7 @@ export const fakePersonal: CollectionSummary = {
   name: 'Personal',
   writes: true,
   shares: false,
+  outdated: false,
 };
 
 function required<T>(value: T | undefined): T {
@@ -226,6 +227,7 @@ export function createFakeVault(
     enrolmentRequired,
     rejected: 0,
     suspicious,
+    upkeepError: null,
     joining,
     collections: () => [fakePersonal, ...collections],
     organizations: () => organizations,

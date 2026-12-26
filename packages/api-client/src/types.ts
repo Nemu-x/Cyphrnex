@@ -1,3 +1,5 @@
+import type { ErrorCode } from './errors.ts';
+
 export const recordKinds = [
   'websiteLogin',
   'applicationLogin',
@@ -138,10 +140,13 @@ export interface CollectionSummary {
   organization: string | null;
   /** The collection above it, if this account can see it. */
   parent: string | null;
+  /** Empty if it cannot be decrypted. */
   name: string;
   writes: boolean;
   /** Whether access can be managed. */
   shares: boolean;
+  /** Someone who lost access still knows the key. Only known to those who share. */
+  outdated: boolean;
 }
 
 export interface OrganizationSummary {
@@ -152,6 +157,8 @@ export interface OrganizationSummary {
   waiting: number;
   /** Everyone whose keys were certified, also former members. */
   people: { account: string; email: string }[];
+  /** Administrators, according to the server, who lack the key of the administrators. */
+  lacking: { account: string; email: string }[];
 }
 
 /** Exactly one of `account` and `group` is set. Always includes reading. */
@@ -159,6 +166,7 @@ export interface Grant {
   account: string | null;
   group: string | null;
   writes: boolean;
+  /** Only together with `writes`. */
   shares: boolean;
 }
 
@@ -254,7 +262,13 @@ export interface Organization {
   /** Returns the link for the invited person. It cannot be shown again. */
   invite(email: string, role: Role): Promise<string>;
   withdraw(invitation: string): Promise<void>;
-  changeMember(account: string, state: { role: Role; suspended: boolean }): Promise<void>;
+  changeMember(
+    account: string,
+    state: { role: Role; suspended: boolean },
+    confirmed: boolean,
+  ): Promise<AccessChange>;
+  /** Gives an administrator the key that decides whose keys are trusted. */
+  handOver(account: string): Promise<void>;
   /** With the own account, leaves the organization. */
   removeMember(account: string): Promise<void>;
   saveGroup(
@@ -363,6 +377,8 @@ export interface OpenVault {
   readonly rejected: number;
   /** Addresses of invited people whose keys do not match their invitation. */
   readonly suspicious: string[];
+  /** Why keys could not be handed over or replaced when loading, or null. */
+  readonly upkeepError: ErrorCode | null;
   /** Names of organizations that still have to confirm this account. */
   readonly joining: string[];
   /** The personal vault and all shared collections. */

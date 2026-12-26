@@ -24,7 +24,16 @@ const invitation = {
 };
 
 function collection(id: string, name: string, extra: Partial<CollectionSummary> = {}) {
-  return { id, organization: 'org', parent: null, name, writes: true, shares: true, ...extra };
+  return {
+    id,
+    organization: 'org',
+    parent: null,
+    name,
+    writes: true,
+    shares: true,
+    outdated: false,
+    ...extra,
+  };
 }
 const collections = [
   collection('servers', 'Servers'),
@@ -74,13 +83,18 @@ const details: OrganizationDetails = {
   ],
 };
 
-function teamVault(organization: Partial<Organization> = {}, role: Role = 'owner') {
+function teamVault(
+  organization: Partial<Organization> = {},
+  role: Role = 'owner',
+  lacking: OrganizationSummary['lacking'] = [],
+) {
   const summary: OrganizationSummary = {
     id: 'org',
     name: 'Example Ltd',
     role,
     waiting: 0,
     people: details.members.map(({ account, email }) => ({ account, email })),
+    lacking,
   };
   return createFakeVault(
     [
@@ -154,9 +168,9 @@ it('moves a record only into collections that can be changed', async () => {
   const select = screen.getByRole('combobox', { name: 'Move to another collection' });
   expect([...select.querySelectorAll('option')].map((option) => option.textContent)).toEqual([
     '',
-    'Servers',
+    'Example Ltd / Servers',
   ]);
-  await user.selectOptions(select, 'Servers');
+  await user.selectOptions(select, 'Example Ltd / Servers');
   await user.click(button('Move'));
   await user.click(button('Servers'));
   expect(titles()).toEqual(['Mail', 'Router']);
@@ -164,7 +178,8 @@ it('moves a record only into collections that can be changed', async () => {
 
 it('invites people with a link and manages members', async () => {
   const invite = vi.fn<Organization['invite']>().mockResolvedValue('join=synthetic-link');
-  const changeMember = vi.fn<Organization['changeMember']>().mockResolvedValue();
+  const nothing = { gained: [], lost: [], applied: true };
+  const changeMember = vi.fn<Organization['changeMember']>().mockResolvedValue(nothing);
   const removeMember = vi.fn<Organization['removeMember']>().mockResolvedValue();
   const user = await open('People', teamVault({ invite, changeMember, removeMember }));
   await user.type(await screen.findByLabelText('Email'), 'dave@example.com');
@@ -174,7 +189,7 @@ it('invites people with a link and manages members', async () => {
   expect(invite).toHaveBeenCalledWith('dave@example.com', 'manager');
 
   await user.selectOptions(screen.getByLabelText('Role of bob@example.com'), 'Read only');
-  expect(changeMember).toHaveBeenCalledWith('bob', { role: 'readOnly', suspended: false });
+  expect(changeMember).toHaveBeenCalledWith('bob', { role: 'readOnly', suspended: false }, false);
   await user.click(await screen.findByRole('button', { name: 'Remove: bob@example.com' }));
   expect(removeMember).not.toHaveBeenCalled();
   const question = screen.getByRole('group', { name: 'Remove: bob@example.com' });
@@ -230,6 +245,63 @@ it('shows who gains access before a change is carried out', async () => {
     ]);
   });
   expect(await screen.findByText('Saved.')).toBeTruthy();
+});
+
+it('ties managing access to changing records', async () => {
+  const user = await open('Collections');
+  await user.click(await screen.findByRole('button', { name: 'Manage: Servers' }));
+  await user.selectOptions(screen.getByLabelText('Person or group'), 'Admins');
+  await user.click(button('Add'));
+  const grant = within(screen.getByRole('group', { name: 'Admins' }));
+  const writes = grant.getByLabelText('Changes records');
+  const shares = grant.getByLabelText('Manages access');
+  await user.click(shares);
+  expect(writes).toHaveProperty('checked', true);
+  await user.click(writes);
+  expect(shares).toHaveProperty('checked', false);
+});
+
+it('never suggests a shared collection that nobody chose', async () => {
+  const vault = teamVault();
+  const shared = vault.collections().filter(({ organization }) => organization !== null);
+  const save = vi.spyOn(vault, 'save');
+  const user = await unlock({ ...vault, collections: () => shared, save });
+  await user.click(button('Add record'));
+  const choice = screen.getByLabelText('Collection', { selector: 'form select' });
+  expect(choice).toHaveProperty('value', '');
+  await user.type(screen.getByLabelText('Title'), 'Private');
+  await user.click(button('Save'));
+  expect(save).not.toHaveBeenCalled();
+  expect(choice.textContent).toContain('Example Ltd / Servers');
+});
+
+it('hands over the key of the administrators only after a decision', async () => {
+  const handOver = vi.fn<Organization['handOver']>().mockResolvedValue();
+  const lacking = [{ account: 'bob', email: 'bob@example.com' }];
+  const user = await open('People', teamVault({ handOver }, 'owner', lacking));
+  expect(await screen.findByText(/bob@example.com is an administrator but/)).toBeTruthy();
+  expect(handOver).not.toHaveBeenCalled();
+  await user.click(button('Hand over the key'));
+  expect(handOver).toHaveBeenCalledWith('bob');
+});
+
+it('says if keys could not be replaced', async () => {
+  const vault = teamVault();
+  const outdated = vault.collections().map((known) => ({
+    ...known,
+    name: known.id === 'servers' ? '' : known.name,
+    outdated: known.id === 'servers',
+  }));
+  const user = await unlock({
+    ...vault,
+    collections: () => outdated,
+    upkeepError: 'forbidden' as const,
+  });
+  expect(screen.getByRole('alert').textContent).toContain('could not be updated');
+  await user.click(button('Organizations'));
+  await user.click(button('Collections'));
+  expect(await screen.findByText('The key is not replaced yet')).toBeTruthy();
+  expect(screen.getAllByText('Collection servers (name unreadable)').length).toBeGreaterThan(0);
 });
 
 it('explains why someone has access', async () => {
