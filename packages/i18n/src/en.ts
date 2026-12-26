@@ -591,28 +591,52 @@ export const en = {
     recordMoved: 'Record moved',
   },
   connection: {
-    title: 'Connect the browser extension',
-    hint: 'If the extension asks for a code, create one here and enter it there together with your master password. It replaces the second factor and the company account once.',
+    title: 'Connect the extension or desktop app',
+    hint: 'If the browser extension or the desktop app asks for a code, create one here and enter it there together with your master password. It replaces the second factor and the company account once.',
     create: 'Create code',
     again: 'Create another code',
     code: 'Connection code',
     warning:
       'Valid for five minutes, and only once. Never give it to anybody, also not to support staff.',
-  },
-  extension: {
-    useCode: 'Use a code from the web vault',
-    code: 'Code from the web vault',
-    codeHint:
-      'Open Settings in the web vault and create a code under “Connect the browser extension”. Administrators can leave this empty.',
-    codeWrong:
-      'The code is wrong, was used already or has expired. Create a new one in the web vault.',
+    use: 'Use a code from the web vault',
+    enter: 'Code from the web vault',
+    enterHint:
+      'Open Settings in the web vault and create a code under “Connect the extension or desktop app”. Administrators can leave this empty.',
+    wrong: 'The code is wrong, was used already or has expired. Create a new one in the web vault.',
     companyNeeded:
-      'This server also needs your company account. Sign in to the web vault with it, and create a code for the extension there.',
-    locked: 'Vault locked',
+      'This server also needs your company account. Sign in to the web vault with it, and create a code there.',
+  },
+  locked: {
+    title: 'Vault locked',
     unlock: 'Unlock',
     signOut: 'Sign out',
-    save: 'Save login of this page',
     sessionEnded: 'The session has ended. Please sign in again.',
+  },
+  desktop: {
+    serverHint:
+      'For example https://vault.example.com. The application contacts this server and no other one.',
+    certificate:
+      'The connection is not safe: the certificate of the server is not valid or not trusted by this computer.',
+    openWeb: 'Open the web vault',
+    title: 'Desktop application',
+    closeToTray: 'Keep running in the notification area when the window is closed',
+    lockWhenHidden: 'Lock when the window is closed or minimized',
+    trayHint:
+      'Without a notification area on your system, start the application again to see its window.',
+    failed: 'The setting could not be saved.',
+    open: 'Open Cyphrnex',
+    quit: 'Quit',
+    passkeys: 'Passkeys belong to the address of the web vault. Add and use them there.',
+    version: 'Version {{version}}, {{server}}',
+    shortcuts:
+      'Shortcuts: {{search}} search, {{add}} new record, {{lock}} lock, {{settings}} settings.',
+    clipboardHint:
+      'Copied values stay out of the clipboard history of the system where it allows that. Other programs can still read them.',
+    lockHint:
+      'The vault also locks when you quit. The master password is enough to open it again while the session lasts.',
+  },
+  extension: {
+    save: 'Save login of this page',
     saveTitle: 'Save login',
     saveAs: 'Save as',
     newRecord: 'New record',
@@ -777,6 +801,7 @@ export const en = {
     done: 'The file was handed to the browser to be saved.',
   },
   error: {
+    fileNotSaved: 'The file could not be saved.',
     cameraUnavailable:
       'The camera cannot be used. Allow it in the browser and make sure the address starts with https://. A picture of the code works too.',
     damagedFile: 'The file is damaged or incomplete.',

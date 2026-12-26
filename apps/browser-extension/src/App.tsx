@@ -1,16 +1,16 @@
 import { connect, type Accounts, type LockedVault, type OpenVault } from '@cyphrnex/api-client';
 import { createI18n, I18nextProvider, systemLanguage, useTranslation } from '@cyphrnex/i18n';
 import { defaultTheme } from '@cyphrnex/themes';
-import { useAutoLock } from '@cyphrnex/vault-ui';
+import { UnlockForm, useAutoLock } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { Brand } from './Brand.tsx';
 import { LOCK_MINUTES, Panel } from './Panel.tsx';
 import { permissionPattern, serverOrigin } from './origin.ts';
 import { loadServer, saveServer } from './preferences.ts';
-import { SignIn, Unlock } from './Unlock.tsx';
+import { SignIn } from './SignIn.tsx';
 
 type Connector = (server: string) => Accounts;
-const connectTo: Connector = (server) => connect({ server, useToken: true });
+const connectTo: Connector = (server) => connect({ server, client: 'extension' });
 
 export function App({ connector = connectTo }: { connector?: Connector }) {
   const [i18n] = useState(() => createI18n(systemLanguage()));
@@ -49,17 +49,20 @@ export function App({ connector = connectTo }: { connector?: Connector }) {
           <Panel vault={vault} onLock={lock} />
         )
       ) : locked ? (
-        <Unlock
-          locked={locked}
-          onOpen={(opened) => {
-            setLocked(null);
-            setVault(opened);
-          }}
-          onSignedOut={(isExpired) => {
-            setExpired(isExpired);
-            setLocked(null);
-          }}
-        />
+        <main>
+          <Brand />
+          <UnlockForm
+            locked={locked}
+            onOpen={(opened) => {
+              setLocked(null);
+              setVault(opened);
+            }}
+            onSignedOut={(isExpired) => {
+              setExpired(isExpired);
+              setLocked(null);
+            }}
+          />
+        </main>
       ) : server && accounts && !changing ? (
         <SignIn
           server={server}
@@ -110,7 +113,7 @@ function EnrolmentNeeded({ onSignOut }: { onSignOut: () => void }) {
       <h1>{t('secondFactor.requiredTitle')}</h1>
       <p>{t('extension.enrolmentNeeded')}</p>
       <button type="button" className="secondary" onClick={onSignOut}>
-        {t('extension.signOut')}
+        {t('locked.signOut')}
       </button>
     </main>
   );

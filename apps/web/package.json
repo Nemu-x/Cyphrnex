@@ -3,6 +3,12 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
+  "exports": {
+    "./App.tsx": "./src/App.tsx",
+    "./app.css": "./src/app.css",
+    "./platform.ts": "./src/platform.ts",
+    "./preferences.ts": "./src/preferences.ts"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",

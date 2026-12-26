@@ -12,6 +12,7 @@ export const errorCodes = [
   'emailTaken',
   'encryptedFile',
   'fileTooLarge',
+  'fileNotSaved',
   'forbidden',
   'foreignOrigin',
   'internal',

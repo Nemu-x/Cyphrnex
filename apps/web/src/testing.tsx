@@ -4,6 +4,7 @@ import { createFakeAccounts, createFakeVault } from '@cyphrnex/api-client/fake';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App.tsx';
+import type { Platform } from './platform.ts';
 
 export const SECRET = 'synthetic-value-not-a-secret';
 export const PASSWORD = 'synthetic master password';
@@ -32,9 +33,11 @@ export function sampleVault() {
   ]);
 }
 
-export async function unlock(vault: OpenVault = sampleVault()) {
+export async function unlock(vault: OpenVault = sampleVault(), platform?: Platform) {
   const user = userEvent.setup();
-  render(<App accounts={createFakeAccounts(vault, PASSWORD)} />);
+  render(
+    <App accounts={createFakeAccounts(vault, PASSWORD)} {...(platform ? { platform } : {})} />,
+  );
   await user.type(screen.getByLabelText('Email'), 'alice@example.com');
   await user.type(screen.getByLabelText('Master password'), PASSWORD);
   await user.click(screen.getByRole('button', { name: 'Sign in and unlock' }));

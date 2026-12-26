@@ -1,6 +1,7 @@
 import type { OpenVault } from '@cyphrnex/api-client';
 import { isLanguageId, languages, useTranslation } from '@cyphrnex/i18n';
 import { themes, type ThemeId } from '@cyphrnex/themes';
+import { usePlatform } from './platform.ts';
 import { clipboardChoices, lockChoices, saveLanguage } from './preferences.ts';
 import { Security } from './Security.tsx';
 
@@ -34,6 +35,7 @@ export function Settings({
   onOpenTrash,
 }: Props) {
   const { t, i18n } = useTranslation();
+  const { desktop } = usePlatform();
   const { maxLockMinutes } = vault.policies;
   const allowed = [
     ...lockChoices.filter((minutes) => minutes < maxLockMinutes),
@@ -106,7 +108,7 @@ export function Settings({
           ))}
         </select>
       </label>
-      <p className="hint">{t('settings.lockHint')}</p>
+      <p className="hint">{t(desktop ? 'desktop.lockHint' : 'settings.lockHint')}</p>
       <label className="select">
         {t('settings.clearClipboard')}
         <select
@@ -122,7 +124,8 @@ export function Settings({
           ))}
         </select>
       </label>
-      <p className="hint">{t('settings.clipboardHint')}</p>
+      <p className="hint">{t(desktop ? 'desktop.clipboardHint' : 'settings.clipboardHint')}</p>
+      {desktop?.settings}
       <Security vault={vault} />
       <p className="hint">
         {t('settings.license')}{' '}

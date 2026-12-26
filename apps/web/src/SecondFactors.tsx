@@ -9,6 +9,7 @@ import { useId, useState } from 'react';
 import { QrCode } from './QrCode.tsx';
 import { useConfirmed } from './useConfirmed.tsx';
 import { useFormat } from './useFormat.ts';
+import { usePlatform } from './platform.ts';
 
 interface Props {
   security: AccountSecurity;
@@ -22,6 +23,7 @@ type Enrolment = Awaited<ReturnType<AccountSecurity['startTotp']>>;
 
 export function SecondFactors({ security, overview, required, onChanged }: Props) {
   const { t } = useTranslation();
+  const { desktop } = usePlatform();
   const { date } = useFormat();
   const id = useId();
   const { run, busy, status } = useConfirmed(security);
@@ -216,7 +218,9 @@ export function SecondFactors({ security, overview, required, onChanged }: Props
           </div>
         </form>
       )}
-      {passkeysSupported() ? (
+      {desktop ? (
+        <p className="hint">{t('desktop.passkeys')}</p>
+      ) : passkeysSupported() ? (
         <form
           className="form form-row"
           onSubmit={(event) => {

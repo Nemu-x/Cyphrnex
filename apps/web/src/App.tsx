@@ -4,6 +4,7 @@ import {
   recordKinds,
   type Accounts,
   type ErrorCode,
+  type LockedVault,
   type OpenVault,
   type RecordKind,
   type RecordSummary,
@@ -16,6 +17,7 @@ import {
   setClipboardTimeout,
   templates,
   treeOf,
+  UnlockForm,
   useAutoLock,
   useCollectionNames,
   type View,
@@ -35,21 +37,29 @@ import {
   saveLockMinutes,
   saveTheme,
 } from './preferences.ts';
+import { browser, PlatformContext, usePlatform, type Platform } from './platform.ts';
 import { RecordDetail } from './RecordDetail.tsx';
 import { RecordList } from './RecordList.tsx';
 import { Report } from './Report.tsx';
 import { useInvitationLink } from './useInvitationLink.ts';
 import { Settings, type Preferences } from './Settings.tsx';
 import { Transfer } from './transfer/Transfer.tsx';
-import { Welcome } from './Welcome.tsx';
+import { Frame, Welcome } from './Welcome.tsx';
 
 const server = connect();
 
-export function App({ accounts = server }: { accounts?: Accounts }) {
+interface AppProps {
+  accounts?: Accounts;
+  platform?: Platform;
+}
+
+export function App({ accounts = server, platform = browser }: AppProps) {
   const [i18n] = useState(() => createI18n(loadLanguage()));
   return (
     <I18nextProvider i18n={i18n}>
-      <Main accounts={accounts} />
+      <PlatformContext value={platform}>
+        <Main accounts={accounts} />
+      </PlatformContext>
     </I18nextProvider>
   );
 }
@@ -58,6 +68,10 @@ function Main({ accounts }: { accounts: Accounts }) {
   const { t, i18n } = useTranslation();
   const [theme, setTheme] = useState(loadTheme);
   const [vault, setVault] = useState<OpenVault | null>(null);
+  const { desktop } = usePlatform();
+  /** The session of a locked vault, in memory only. Browsers sign out instead. */
+  const [locked, setLocked] = useState<LockedVault | null>(null);
+  const [expired, setExpired] = useState(false);
   const [enrolling, setEnrolling] = useState(false);
   const [link, clearLink] = useInvitationLink();
   const [lockMinutes, setLockMinutes] = useState(loadLockMinutes);
@@ -81,25 +95,82 @@ function Main({ accounts }: { accounts: Accounts }) {
     saveClipboardSeconds(clipboardSeconds);
   }, [clipboardSeconds]);
 
+  /** Asked to lock while a vault was being opened, and nobody used the window since. */
+  const lockNext = useRef(false);
+  useEffect(() => {
+    const onInput = () => {
+      lockNext.current = false;
+    };
+    window.addEventListener('keydown', onInput, true);
+    window.addEventListener('pointerdown', onInput, true);
+    return () => {
+      window.removeEventListener('keydown', onInput, true);
+      window.removeEventListener('pointerdown', onInput, true);
+    };
+  }, []);
+
   const lock = useCallback(() => {
-    if (!vault) return;
+    if (!vault) {
+      lockNext.current = true;
+      return;
+    }
     setVault(null);
+    if (desktop) {
+      setLocked(vault.suspend());
+      return;
+    }
     // The keys are gone at once. An unreachable server ends the session by itself.
     vault.lock().catch(() => undefined);
-  }, [vault]);
+  }, [desktop, vault]);
+
+  useEffect(() => {
+    desktop?.describe({
+      open: t('desktop.open'),
+      lock: t('nav.lock'),
+      quit: t('desktop.quit'),
+    });
+  }, [desktop, t]);
+
+  useEffect(() => {
+    async function quit() {
+      // Ends the session, so that nothing stays usable. Quitting does not wait for long.
+      await (vault?.lock() ?? locked?.signOut())?.catch(() => undefined);
+      desktop?.quit();
+    }
+    return desktop?.watch((signal) => {
+      if (signal === 'lock') lock();
+      else void quit();
+    });
+  }, [desktop, lock, locked, vault]);
+
+  function open(opened: OpenVault) {
+    setExpired(false);
+    if (lockNext.current && desktop) {
+      lockNext.current = false;
+      setLocked(opened.suspend());
+      return;
+    }
+    setLocked(null);
+    setEnrolling(opened.enrolmentRequired);
+    setVault(opened);
+  }
 
   return (
     <div className="shell">
       <header className="preview-banner">{t('preview.banner')}</header>
-      {!vault ? (
-        <Welcome
-          accounts={accounts}
-          link={link}
-          onOpen={(opened) => {
-            setEnrolling(opened.enrolmentRequired);
-            setVault(opened);
-          }}
-        />
+      {locked ? (
+        <Frame>
+          <UnlockForm
+            locked={locked}
+            onOpen={open}
+            onSignedOut={(isExpired) => {
+              setExpired(isExpired);
+              setLocked(null);
+            }}
+          />
+        </Frame>
+      ) : !vault ? (
+        <Welcome accounts={accounts} link={link} expired={expired} onOpen={open} />
       ) : (
         <>
           <AutoLock onLock={lock} minutes={Math.min(lockMinutes, vault.policies.maxLockMinutes)} />
@@ -173,6 +244,31 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<RecordSummary | RecordKind | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const { desktop } = usePlatform();
+
+  useEffect(() => {
+    if (!desktop) return undefined;
+    // Browsers use most of these themselves.
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (event.code === 'KeyL') {
+        onLock();
+      } else if ((event.code === 'KeyN' || event.code === 'Comma') && !editing) {
+        // An unfinished editor must not disappear by accident.
+        const isNew = event.code === 'KeyN';
+        setPage(isNew ? 'vault' : 'settings');
+        setSelectedId(null);
+        setEditing(isNew ? 'websiteLogin' : null);
+      } else {
+        return;
+      }
+      event.preventDefault();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [desktop, editing, onLock]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
