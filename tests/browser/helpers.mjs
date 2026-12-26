@@ -26,7 +26,8 @@ export function collectProblems(page) {
  * organization already contain the code for registration.
  */
 export async function createAccount(page, email, codeLabel, accountCode) {
-  await page.getByLabel('Email').fill(email);
+  // Already filled in after signing in at a company.
+  if (email) await page.getByLabel('Email').fill(email);
   if (codeLabel) await page.getByLabel(codeLabel, { exact: true }).fill(accountCode);
   await page.getByLabel('Master password', { exact: true }).fill(password);
   await page.getByLabel('Repeat the master password', { exact: true }).fill(password);

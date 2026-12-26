@@ -51,6 +51,10 @@ Behind your own reverse proxy, keep `CYPHRNEX_TLS=off` and use `compose.yaml` on
 | `CYPHRNEX_LOG` | Log filter, for example `debug` | `info` |
 | `CYPHRNEX_BACKUP_…` | See [backups](backup.md) | backups are off |
 
+## Company accounts
+
+See [sign in with company accounts](company-sign-in.md) for Microsoft Entra ID and other providers.
+
 ## When no administrator can sign in
 
 Make an existing account an active administrator. This needs access to the server:

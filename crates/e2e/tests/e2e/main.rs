@@ -8,6 +8,7 @@
 mod attempts;
 mod authorization;
 mod basics;
+mod company;
 mod factors;
 mod history;
 mod hostile_members;
@@ -74,6 +75,8 @@ pub(crate) async fn server(pool: PgPool) -> Router {
 pub(crate) struct Reply {
     pub(crate) status: StatusCode,
     pub(crate) cookie: Option<String>,
+    /// Where a redirect leads.
+    pub(crate) location: Option<String>,
     /// New token for clients without cookies.
     pub(crate) token: Option<String>,
     pub(crate) body: Vec<u8>,
@@ -100,6 +103,8 @@ pub(crate) struct Browser {
     pub(crate) app: Router,
     /// Follows every new cookie, like a real browser.
     pub(crate) cookie: RefCell<Option<String>>,
+    /// Remembers that this browser was sent to an identity provider.
+    pub(crate) company: RefCell<Option<String>>,
     /// Secret of the authenticator app, once one is set up.
     pub(crate) totp: Option<String>,
     pub(crate) backup_codes: Vec<String>,
@@ -110,6 +115,7 @@ impl Browser {
         Self {
             app: app.clone(),
             cookie: RefCell::default(),
+            company: RefCell::default(),
             totp: None,
             backup_codes: Vec::new(),
         }
@@ -126,8 +132,10 @@ impl Browser {
             .method(method)
             .uri(path)
             .header(header::CONTENT_TYPE, "application/json");
-        if let Some(cookie) = self.cookie.borrow().as_deref() {
-            request = request.header(header::COOKIE, cookie);
+        for cookie in [&self.cookie, &self.company] {
+            if let Some(cookie) = cookie.borrow().as_deref() {
+                request = request.header(header::COOKIE, cookie);
+            }
         }
         for (name, value) in headers {
             request = request.header(*name, *value);
@@ -151,12 +159,17 @@ impl Browser {
             .as_ref()
             .filter(|cookie| !cookie.contains("Max-Age=0"))
         {
-            self.cookie
-                .replace(cookie.split(';').next().map(str::to_owned));
+            let jar = if cookie.starts_with("__Host-cyphrnex-company=") {
+                &self.company
+            } else {
+                &self.cookie
+            };
+            jar.replace(cookie.split(';').next().map(str::to_owned));
         }
         Reply {
             status: response.status(),
             cookie,
+            location: read("location"),
             token: read("x-cyphrnex-token"),
             body: response
                 .into_body()

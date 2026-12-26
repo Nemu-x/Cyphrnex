@@ -1,6 +1,6 @@
 import { eventLog } from './organization.ts';
 import type { Send } from './send.ts';
-import type { Administration, BackupState, Policies } from './types.ts';
+import type { Administration, BackupState, IdentityProvider, Policies } from './types.ts';
 
 export function administration(send: Send): Administration {
   return {
@@ -29,6 +29,18 @@ export function administration(send: Send): Administration {
     },
     async backups() {
       return JSON.parse(await send('GET', '/api/admin/backups')) as BackupState;
+    },
+    async providers() {
+      return JSON.parse(await send('GET', '/api/admin/identity-providers')) as IdentityProvider[];
+    },
+    async saveProvider({ id, ...provider }) {
+      await send('PUT', `/api/admin/identity-providers/${id}`, JSON.stringify(provider));
+    },
+    async removeProvider(id) {
+      await send('DELETE', `/api/admin/identity-providers/${id}`);
+    },
+    async unlinkCompany(account) {
+      await send('DELETE', `/api/admin/accounts/${account}/identities`);
     },
     async setPolicies(policies) {
       await send('PUT', '/api/admin/policies', JSON.stringify(policies));

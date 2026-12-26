@@ -49,6 +49,10 @@ kinds! {
     InvitationWithdrawn = "invitationWithdrawn",
     AccountChanged = "accountChanged",
     PoliciesChanged = "policiesChanged",
+    IdentityProviderChanged = "identityProviderChanged",
+    IdentityProviderRemoved = "identityProviderRemoved",
+    IdentityLinked = "identityLinked",
+    IdentityUnlinked = "identityUnlinked",
     OrganizationCreated = "organizationCreated",
     OrganizationDeleted = "organizationDeleted",
     // One organization.

@@ -103,6 +103,8 @@ export interface AccountEntry {
   administrator: boolean;
   disabled: boolean;
   secondFactor: boolean;
+  /** Whether a company account is linked. */
+  linked: boolean;
 }
 
 export interface InvitationEntry {
@@ -120,6 +122,23 @@ export interface Policies {
   trashDays: number;
   historyLimit: number;
   eventDays: number;
+  /** Everyone except administrators must also sign in at the company. */
+  companySignInRequired: boolean;
+}
+
+/** An OpenID Connect provider. */
+export interface IdentityProvider {
+  id: string;
+  name: string;
+  issuer: string;
+  clientId: string;
+  /** Accepted domains of email addresses. */
+  domains: string[];
+  /** Believe addresses that the provider does not mark as verified. */
+  trustsEmail: boolean;
+  /** People without an account may create one. */
+  registers: boolean;
+  enabled: boolean;
 }
 
 /** Times are seconds since 1970. */
@@ -313,6 +332,12 @@ export interface Administration {
   policies(): Promise<Policies>;
   setPolicies(policies: Policies): Promise<void>;
   backups(): Promise<BackupState>;
+  providers(): Promise<IdentityProvider[]>;
+  /** Without a client secret, the stored one stays. It cannot be read again. */
+  saveProvider(provider: IdentityProvider & { clientSecret: string | null }): Promise<void>;
+  removeProvider(id: string): Promise<void>;
+  /** For people whose company account was replaced. */
+  unlinkCompany(account: string): Promise<void>;
   events: LoadEvents;
 }
 
@@ -438,10 +463,28 @@ export interface SetupState {
   /** Whether the server still needs its first administrator. */
   needed: boolean;
   minPasswordLength: number;
+  companySignInRequired: boolean;
+  /** Companies to sign in with, in addition to the master password. */
+  providers: { id: string; name: string }[];
+}
+
+/** Who the identity provider says is using this browser. */
+export interface ProvenIdentity {
+  /** Name of the provider. */
+  provider: string;
+  /** Address of the account, or the one for a new account. */
+  email: string;
+  registered: boolean;
+  /** An account can be created without an invitation. */
+  registers: boolean;
 }
 
 export interface Accounts {
   setup(): Promise<SetupState>;
+  /** Returns the address at the provider that has to be opened in this tab. */
+  startCompany(provider: string): Promise<string>;
+  /** The result, after the provider sent the person back. */
+  provenIdentity(): Promise<ProvenIdentity>;
   /** Looks up an invitation link of an organization. */
   openInvitation(link: string): Promise<InvitationDetails & { registrationCode: string }>;
   signIn(

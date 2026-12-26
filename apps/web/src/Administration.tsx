@@ -10,6 +10,7 @@ import { useCopy } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Backups } from './Backups.tsx';
 import { EventLog } from './EventLog.tsx';
+import { Providers } from './Providers.tsx';
 import { Rules } from './Rules.tsx';
 import { useConfirmed } from './useConfirmed.tsx';
 
@@ -50,7 +51,7 @@ export function Administration({ server, security, email }: Props) {
     });
   }
 
-  function changes({ id, administrator, disabled, secondFactor }: AccountEntry) {
+  function changes({ id, administrator, disabled, secondFactor, linked }: AccountEntry) {
     const change = (state: { administrator: boolean; disabled: boolean }) => () =>
       server.change(id, state);
     return [
@@ -69,6 +70,9 @@ export function Administration({ server, security, email }: Props) {
               action: () => server.resetSecondFactor(id),
             },
           ]
+        : []),
+      ...(linked
+        ? [{ label: 'admin.unlink' as const, action: () => server.unlinkCompany(id) }]
         : []),
     ];
   }
@@ -92,6 +96,7 @@ export function Administration({ server, security, email }: Props) {
                 account.administrator && t('admin.administrator'),
                 account.disabled && t('admin.disabled'),
                 t(account.secondFactor ? 'admin.hasSecondFactor' : 'admin.noSecondFactor'),
+                account.linked && t('admin.linked'),
                 account.email === email && t('admin.you'),
               ]}
             />
@@ -138,6 +143,7 @@ export function Administration({ server, security, email }: Props) {
         </>
       )}
       <Backups server={server} />
+      <Providers server={server} security={security} />
       <Rules server={server} security={security} />
       <EventLog load={server.events} kinds={serverEventKinds} />
     </main>

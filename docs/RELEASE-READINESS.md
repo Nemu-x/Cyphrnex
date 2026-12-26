@@ -1,16 +1,17 @@
 # Release readiness
 
-What has to be true before `1.0.0-beta.1`, the first public release. Updated with every milestone, last on 2026-12-26 after 0.2. **Nothing is published without the approval of the owner.**
+What has to be true before `1.0.0-beta.1`, the first public release. Updated with every milestone, last on 2026-12-26 during 0.4. **Nothing is published without the approval of the owner.**
 
 | Requirement | State |
 | --- | --- |
-| Milestones 0.2 to 0.8 | 0.2 done, see the [roadmap](ROADMAP.md) |
-| Findings of the internal reviews of high and medium severity fixed or accepted by the owner | Yes for 0.2, see the [review](architecture/audit-0.2.md) |
+| Milestones 0.2 to 0.8 | 0.2 and 0.3 done, 0.4 in progress, see the [roadmap](ROADMAP.md) |
+| Findings of the internal reviews of high and medium severity fixed or accepted by the owner | Yes for [0.2](architecture/audit-0.2.md) and [0.3](architecture/audit-0.3.md) |
 | All checks pass on a clean computer | Pass on the development computer. Clean one: open |
 | CI runs | **Blocked** by the billing of the GitHub account |
-| Release workflow run once | **Never run**, for the same reason |
-| Install, update, back up and restore with the documentation only | Restore is tested automatically, a run by an uninvolved person is open |
+| Release workflow run once | **Never run**, for the same reason. Its packaging steps worked locally, see [testing](TESTING.md) |
+| Install, update, back up and restore with the documentation only | Restore is tested automatically, an update from 0.1 worked on a copy, a run by an uninvolved person is open |
 | Real devices: iPhone, Android, security keys | Open |
+| Real identity provider, for example Entra ID | Open, needs an app registration of the owner |
 | Extension signed by Mozilla, store entries prepared | Open, needs accounts of the owner |
 | Independent cryptographic review and security audit | **Open.** Without them, every release must warn against real secrets |
 | Personal data removed from history and archive | Yes. The private archive repository must never become public |

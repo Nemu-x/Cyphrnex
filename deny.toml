@@ -17,6 +17,7 @@ yanked = "deny"
 ignore = [
   { id = "RUSTSEC-2026-0387", reason = "crypto-bigint serves NIST curves only. We use ristretto255, and the built client contains none of its code (checked 2026-12-26)" },
   { id = "RUSTSEC-2026-0620", reason = "affects curve25519-dalek 4 on nightly compilers only. rust-toolchain.toml pins a stable one" },
+  { id = "RUSTSEC-2023-0071", reason = "affects operations with RSA private keys. openidconnect only verifies signatures here, with public keys. There is no fixed version" },
 ]
 
 [licenses]

@@ -10,6 +10,7 @@ mod app;
 mod auth;
 mod backups;
 mod collections;
+mod company;
 mod config;
 mod error;
 mod events;

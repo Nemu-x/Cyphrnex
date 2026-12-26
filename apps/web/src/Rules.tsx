@@ -69,6 +69,16 @@ export function Rules({ server, security }: { server: Administration; security: 
             />
             {t('admin.secondFactorRequired')}
           </label>
+          <label className="choice">
+            <input
+              type="checkbox"
+              checked={policies.companySignInRequired}
+              onChange={(event) => {
+                change({ ...policies, companySignInRequired: event.target.checked });
+              }}
+            />
+            {t('admin.companySignInRequired')}
+          </label>
           {limitNames.map((name) => (
             <div key={name} className="form-field">
               <label htmlFor={`${id}-${name}`}>{t(`admin.${name}`)}</label>

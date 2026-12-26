@@ -18,6 +18,7 @@ use crate::{
     auth::{self, AuthState},
     backups::{self, Backups},
     collections,
+    company::{self, CompanyState},
     error::ApiError,
     events,
     factors::{self, FactorState},
@@ -73,6 +74,9 @@ pub enum SetupError {
         "the server secret does not belong to this database; restore both from the same backup"
     )]
     SecretMismatch,
+    /// The client for requests to identity providers cannot be created.
+    #[error("the trusted certificates of the system are not usable")]
+    Http,
     /// No randomness.
     #[error("secure random data is unavailable")]
     Random,
@@ -88,6 +92,7 @@ pub struct AppState {
     pub(crate) auth: Arc<AuthState>,
     pub(crate) account: Arc<AccountState>,
     pub(crate) factors: Arc<FactorState>,
+    pub(crate) company: Arc<CompanyState>,
     pub(crate) backups: Option<Arc<Backups>>,
 }
 
@@ -103,6 +108,7 @@ impl AppState {
             setup_code: config.setup_code.as_deref().map(Into::into),
             auth: Arc::default(),
             account: Arc::default(),
+            company: Arc::new(CompanyState::new()?),
             factors: Arc::new(FactorState::new(&config.origin)),
             backups: config
                 .backups
@@ -124,6 +130,18 @@ pub fn router(state: AppState) -> Router {
         .route("/api/auth/recover/lookup", post(auth::recover_lookup))
         .route("/api/auth/recover/start", post(auth::recover_start))
         .route("/api/auth/recover/finish", post(auth::recover_finish))
+        .route("/api/auth/company", get(company::result))
+        .route("/api/auth/company/callback", get(company::callback))
+        .route("/api/auth/company/{provider}/start", post(company::start))
+        .route("/api/admin/identity-providers", get(company::providers))
+        .route(
+            "/api/admin/identity-providers/{id}",
+            put(company::save).delete(company::remove),
+        )
+        .route(
+            "/api/admin/accounts/{id}/identities",
+            delete(company::unlink),
+        )
         .route("/api/setup", get(admin::setup_state))
         .route("/api/admin/people", get(admin::people))
         .route("/api/admin/invitations", post(admin::invite))

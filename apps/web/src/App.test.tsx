@@ -93,6 +93,58 @@ describe('account', () => {
   });
 });
 
+describe('company account', () => {
+  const company = {
+    provider: 'Example Ltd',
+    email: 'alice@example.com',
+    registered: true,
+    registers: false,
+  };
+  function open(hash: string, changes: Partial<typeof company> | null) {
+    window.history.replaceState(null, '', `/${hash}`);
+    const accounts = createFakeAccounts(sampleVault(), PASSWORD, {
+      company: { ...company, ...changes },
+    });
+    if (!changes) accounts.provenIdentity = () => Promise.reject(new Error('attemptExpired'));
+    render(<App accounts={accounts} />);
+    return accounts;
+  }
+
+  it('is the first step if the server requires it', async () => {
+    const user = userEvent.setup();
+    open('', {});
+    expect(await screen.findByText(/also needs your company account/)).toBeTruthy();
+    await user.click(button('Continue with Example Ltd'));
+    expect((await screen.findByRole('alert')).textContent).toContain('identity provider');
+  });
+
+  it('still needs the master password afterwards', async () => {
+    const user = userEvent.setup();
+    open('#company=done', {});
+    expect(await screen.findByText(/confirmed you as alice@example.com/)).toBeTruthy();
+    expect(window.location.hash).toBe('');
+    expect(screen.queryByRole('button', { name: /Continue with/ })).toBeNull();
+    await user.type(screen.getByLabelText('Master password'), PASSWORD);
+    await user.click(button('Sign in and unlock'));
+    expect(await screen.findByRole('navigation')).toBeTruthy();
+  });
+
+  it('allows to register without a code only if the server says so', async () => {
+    open('#company=done', { registered: false, registers: true });
+    expect(await screen.findByText(/create your account now/)).toBeTruthy();
+    expect(screen.queryByLabelText('Invitation code')).toBeNull();
+    expect(screen.getByLabelText('Email')).toHaveProperty('readOnly', true);
+    cleanup();
+    open('#company=done', { registered: false, registers: false });
+    expect(await screen.findByText(/Ask an administrator for an invitation/)).toBeTruthy();
+  });
+
+  it('explains a failure', async () => {
+    open('#company=failed', null);
+    expect((await screen.findByRole('alert')).textContent).toContain('did not work');
+  });
+});
+
 describe('second factor', () => {
   it('is asked for after the password', async () => {
     const user = userEvent.setup();
@@ -201,6 +253,7 @@ it('lets administrators set rules and reset second factors', async () => {
           administrator: false,
           disabled: false,
           secondFactor: true,
+          linked: true,
         },
       ],
       invitations: [],
@@ -209,6 +262,21 @@ it('lets administrators set rules and reset second factors', async () => {
     withdraw: vi.fn<Administration['withdraw']>(),
     change: vi.fn<Administration['change']>(),
     resetSecondFactor: vi.fn<Administration['resetSecondFactor']>().mockResolvedValue(),
+    unlinkCompany: vi.fn<Administration['unlinkCompany']>().mockResolvedValue(),
+    providers: vi.fn<Administration['providers']>().mockResolvedValue([
+      {
+        id: 'entra',
+        name: 'Example Ltd',
+        issuer: 'https://login.example.com',
+        clientId: 'client',
+        domains: ['example.com'],
+        trustsEmail: false,
+        registers: false,
+        enabled: true,
+      },
+    ]),
+    saveProvider: vi.fn<Administration['saveProvider']>().mockResolvedValue(),
+    removeProvider: vi.fn<Administration['removeProvider']>().mockResolvedValue(),
     events: vi.fn<Administration['events']>().mockResolvedValue({ events: [], more: false }),
     policies: vi.fn<Administration['policies']>().mockResolvedValue(fakePolicies),
     backups: vi
@@ -225,6 +293,21 @@ it('lets administrators set rules and reset second factors', async () => {
     await screen.findByRole('button', { name: 'Reset second factor: bob@example.com' }),
   );
   expect(administration.resetSecondFactor).toHaveBeenCalledWith('1');
+  await user.click(button('Unlink company account: bob@example.com'));
+  expect(administration.unlinkCompany).toHaveBeenCalledWith('1');
+
+  await user.click(button('Change: Example Ltd'));
+  const provider = within(screen.getByRole('form', { name: 'Company accounts' }));
+  expect(provider.getByText(/\/api\/auth\/company\/callback$/)).toBeTruthy();
+  await user.type(provider.getByLabelText(/Email domains/), ', example.org');
+  await user.click(provider.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText(/The provider answered/)).toBeTruthy();
+  // An untouched secret is kept, not overwritten.
+  expect(administration.saveProvider).toHaveBeenCalledWith(
+    expect.objectContaining({ domains: ['example.com', 'example.org'], clientSecret: null }),
+  );
+  await user.click(button('Remove: Example Ltd'));
+  expect(administration.removeProvider).toHaveBeenCalledWith('entra');
   expect(await screen.findByText(/failed or is overdue/)).toBeTruthy();
   expect(screen.getByText(/3 backups/)).toBeTruthy();
   await user.click(await screen.findByLabelText(/Require a second factor/));

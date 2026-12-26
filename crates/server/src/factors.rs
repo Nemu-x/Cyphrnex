@@ -33,6 +33,7 @@ use crate::{
     error::ApiError,
     events::{Event, Kind},
     limits::Attempts,
+    secret::Purpose,
     session::{ConfirmedAccount, NewToken},
 };
 
@@ -206,7 +207,7 @@ async fn verify_totp(
     let Some(sealed) = sealed else {
         return Ok(false);
     };
-    let secret = state.secret.open(&sealed, account)?;
+    let secret = state.secret.open(Purpose::SecondFactor, &sealed, account)?;
     let secret = TotpSecret::new(
         secret
             .as_slice()
@@ -320,7 +321,9 @@ pub(crate) async fn finish_totp(
             .put_back(body.attempt, (owner, secret));
         return Err(ApiError::WrongCode);
     };
-    let sealed = state.secret.seal(secret.as_slice(), account.id)?;
+    let sealed = state
+        .secret
+        .seal(Purpose::SecondFactor, secret.as_slice(), account.id)?;
     let mut transaction = state.pool.begin().await?;
     sqlx::query("UPDATE accounts SET totp_secret = $2, totp_last_step = $3 WHERE id = $1")
         .bind(account.id)

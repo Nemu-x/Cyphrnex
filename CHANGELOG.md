@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- Sign-in with company accounts through OpenID Connect, for example Microsoft Entra ID, in addition to the master password. Optionally required, optionally for creating accounts without an invitation
 - Organizations: roles, groups, nested collections, invitations by link, moving records between collections
 - Inspection of access with reasons, and a preview before anyone gains access
 - Collection keys are handed over and replaced automatically. The security report lists records that former readers may know

@@ -39,6 +39,16 @@ export const en = {
     codeSaved: 'I saved the code',
     registered: 'The account was created. Sign in with your master password.',
     recovered: 'The master password was changed. Sign in with the new one.',
+    companyWith: 'Continue with {{name}}',
+    companyRequired: 'This server also needs your company account. Start with it.',
+    companyOptional: 'Or prove first who you are with your company account:',
+    companyKeepLink: 'Open the invitation link again after you come back.',
+    companyProven: '{{name}} confirmed you as {{email}}. Now enter your master password.',
+    companyRegister: '{{name}} confirmed you as {{email}}. You can create your account now.',
+    companyUnknown:
+      '{{name}} confirmed you as {{email}}, but there is no account for this address. Ask an administrator for an invitation.',
+    companyFailed:
+      'Signing in at the company did not work. Try again, or ask an administrator: the log of the server shows the reason.',
   },
   secondFactor: {
     title: 'Second step',
@@ -310,6 +320,8 @@ export const en = {
     hasSecondFactor: 'Second factor active',
     noSecondFactor: 'No second factor',
     resetSecondFactor: 'Reset second factor',
+    linked: 'Company account linked',
+    unlink: 'Unlink company account',
     backups: 'Backups',
     backupsOff:
       'No backups are scheduled. If the server is lost, all vaults are lost. The documentation explains how to set them up.',
@@ -325,6 +337,8 @@ export const en = {
     trashDays: 'Days until records in the trash are deleted for good',
     historyLimit: 'Earlier versions kept for each record',
     eventDays: 'Days until events are deleted from the log',
+    companySignInRequired:
+      'Require the company account in addition to the master password. Administrators can always sign in without it, so that they can repair the connection.',
     rulesSaved: 'Saved. The rules apply at the next sign-in.',
   },
   organization: {
@@ -431,6 +445,27 @@ export const en = {
     administrator: 'Administrator',
     owner: 'Owner',
   },
+  providers: {
+    title: 'Company accounts',
+    hint: 'People prove who they are at an OpenID Connect provider, such as Microsoft Entra ID. The master password stays necessary, because no provider can open a vault.',
+    callback: 'Register this redirect address at the provider: {{address}}',
+    add: 'Add provider',
+    change: 'Change',
+    remove: 'Remove',
+    off: 'Switched off',
+    name: 'Name for the sign-in page',
+    issuer: 'Issuer address',
+    issuerHint: 'For Microsoft Entra ID: https://login.microsoftonline.com/<tenant ID>/v2.0',
+    clientId: 'Client ID',
+    clientSecret: 'Client secret',
+    domains: 'Email domains of the company, separated by spaces',
+    trustsEmail:
+      'Accept addresses that the provider does not mark as verified. Needed for Microsoft Entra ID. Only safe if nobody but your administrators can change addresses there.',
+    registers: 'Everyone from these domains may create an account without an invitation',
+    enabled: 'Use this provider',
+    saved: 'Saved. The provider answered.',
+    savedOff: 'Saved, but switched off.',
+  },
   events: {
     title: 'Event log',
     hint: 'Contains no secrets and no names of collections or records.',
@@ -463,6 +498,10 @@ export const en = {
     invitationWithdrawn: 'Invitation to the server withdrawn',
     accountChanged: 'Account changed',
     policiesChanged: 'Rules changed',
+    identityProviderChanged: 'Company sign-in changed',
+    identityProviderRemoved: 'Company sign-in removed',
+    identityLinked: 'Company account linked',
+    identityUnlinked: 'Company account unlinked',
     organizationCreated: 'Organization created',
     organizationDeleted: 'Organization deleted',
     organizationRenamed: 'Organization renamed',
@@ -525,6 +564,8 @@ export const en = {
     attemptExpired: 'This took too long. Please start again.',
     badRequest: 'The server did not accept the input.',
     codeMismatch: 'These are not the last five characters of the code.',
+    companySignInRequired:
+      'This server also needs your company account. Sign in with it in the web vault first, then enter the master password.',
     conflict: 'This was changed elsewhere in the meantime. Refresh to see the current state.',
     duplicateOtp: 'This authenticator is already in your vault.',
     emailTaken: 'An account with this email address already exists.',
@@ -562,6 +603,8 @@ export const en = {
       'The server requires a second factor. If you have none yet, lock the vault and sign in again to set one up.',
     wrongCode: 'The code is wrong or was used already. Wait for the next one.',
     passwordsDiffer: 'The two passwords differ.',
+    providerUnavailable:
+      'The identity provider does not answer as expected. Check the issuer address, and whether the server can reach it.',
     registrationClosed: 'The code is wrong, has expired, or belongs to another email address.',
     repeatedParameter: 'The link contains the same parameter twice.',
     tooLarge: 'The record is too large.',

@@ -13,3 +13,4 @@ An ADR records one decision, the evidence behind it and its consequences. *Propo
 | [0007](0007-second-factors-and-sessions.md) | Second factors, sessions, sensitive changes | Accepted within the roadmap |
 | [0008](0008-backups.md) | Encrypted backups to a public key | Accepted within the roadmap |
 | [0009](0009-teams.md) | Organizations, invitations and access | Accepted within the roadmap, external review pending |
+| [0010](0010-company-sign-in.md) | OpenID Connect proves an identity, the master password stays | Accepted within the roadmap, external review pending |

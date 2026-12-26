@@ -26,6 +26,7 @@ pub(crate) async fn load(connection: &mut PgConnection) -> Result<Policies, ApiE
         trash_days: unsigned(row.try_get("trash_days")?)?,
         history_limit: unsigned(row.try_get("history_limit")?)?,
         event_days: unsigned(row.try_get("event_days")?)?,
+        company_sign_in_required: row.try_get("company_sign_in_required")?,
     })
 }
 
@@ -55,7 +56,8 @@ pub(crate) async fn change(
     let mut transaction = state.pool.begin().await?;
     sqlx::query(
         "UPDATE policies SET second_factor_required = $1, min_password_length = $2,
-            max_lock_minutes = $3, trash_days = $4, history_limit = $5, event_days = $6",
+            max_lock_minutes = $3, trash_days = $4, history_limit = $5, event_days = $6,
+            company_sign_in_required = $7",
     )
     .bind(body.second_factor_required)
     .bind(number(body.min_password_length)?)
@@ -63,6 +65,7 @@ pub(crate) async fn change(
     .bind(number(body.trash_days)?)
     .bind(number(body.history_limit)?)
     .bind(number(body.event_days)?)
+    .bind(body.company_sign_in_required)
     .execute(&mut *transaction)
     .await?;
     Event::by(administrator.id(), Kind::PoliciesChanged)

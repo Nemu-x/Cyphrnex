@@ -1,6 +1,6 @@
 # Threat model
 
-Status: 2026-12-26, for the planned system. Controls for identity providers, imports and signed releases are requirements, not existing features. What was found: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md). Review it whenever a trust boundary changes.
+Status: 2026-12-26, for the planned system. Controls for LDAP, SAML, imports and signed releases are requirements, not existing features. What was found: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md). Review it whenever a trust boundary changes.
 
 ## What we protect
 
@@ -35,10 +35,12 @@ Within the device, the extension crosses a further boundary: web pages and conte
 | Organization administrator | Read personal vaults | Separate personal keys, no implicit recovery, visible recovery enrolment | Actions within their documented rights, which are audited |
 | Holder of an invitation link | Join in place of the invited person | Works once, for seven days, only for the invited address, shown only once | Whoever has both the link and the server can join under a false key |
 | Compromised server or administrator | Read vaults | Ciphertext-only storage, authenticated public keys, signed desktop and extension releases | **Serving malicious web code that captures the master password** |
+| Identity provider, or someone who controls it | Take over accounts | Proves identity only, the master password stays necessary, links by subject instead of address, listed domains | Creating new accounts if allowed, locking out everyone except administrators |
+| Colleague with a stolen master password | Sign in as somebody else | With a required company account: the identity must belong to the account | Without that rule, only the second factor helps |
 | Script injection (XSS) | Steal an unlocked vault | Strict CSP, no raw HTML, no third-party scripts, short unlock time | Full access to an unlocked vault if it succeeds |
 | Malicious website | Trigger autofill, forge requests | Exact origin matching, user action before filling, SameSite cookies and CSRF checks, no framing | User deceived into copying manually |
 | Malicious import file | Crash or exploit the parser | Size and depth limits, memory-safe parser, fuzzing, dry run before import | Plausible but false records |
-| Malicious configured endpoint | Reach internal services (SSRF) | Administrator-only settings, no server-side favicon or URL fetching | Administrators reaching hosts they configure |
+| Malicious configured endpoint | Reach internal services (SSRF) | Administrator-only settings, HTTPS, no redirects, no contents in errors, no server-side favicon or URL fetching | Administrators reaching hosts they configure |
 | Supply chain | Ship malicious code | Lockfiles, install scripts disabled, release delay, audits, pinned actions, later signing and SBOM | A trusted maintainer turning malicious |
 | Device thief or local malware | Read an unlocked vault | Automatic locking, no plaintext at rest, clipboard clearing where supported | Malware on an unlocked device wins |
 

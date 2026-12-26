@@ -31,6 +31,31 @@ pub enum Role {
     Owner,
 }
 
+/// A text that is never shown when debugging, and erased from memory after use.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Secret(zeroize::Zeroizing<String>);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("[secret]")
+    }
+}
+
+impl From<String> for Secret {
+    fn from(text: String) -> Self {
+        Self(text.into())
+    }
+}
+
+impl std::ops::Deref for Secret {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
 macro_rules! messages {
     ($($(#[$doc:meta])* $name:ident { $($(#[$field_doc:meta])* $field:ident: $type:ty,)* })*) => {$(
         $(#[$doc])*
@@ -133,6 +158,76 @@ messages! {
         needed: bool,
         /// From [`Policies`].
         min_password_length: u32,
+        /// From [`Policies`].
+        company_sign_in_required: bool,
+        /// Where people can sign in with their company account.
+        providers: Vec<ProviderChoice>,
+    }
+
+    /// An identity provider to choose from.
+    ProviderChoice {
+        /// The provider.
+        id: Uuid,
+        /// Its name.
+        name: String,
+    }
+
+    /// Where to go for signing in at the company.
+    CompanyRedirect {
+        /// Address at the provider.
+        url: String,
+    }
+
+    /// Who the provider says somebody is.
+    ProvenIdentity {
+        /// Name of the provider.
+        provider: String,
+        /// Address of the account, or the one that a new account gets.
+        email: String,
+        /// Whether there is an account already.
+        registered: bool,
+        /// Whether an account can be created without an invitation.
+        registers: bool,
+    }
+
+    /// An identity provider, for administrators. Without its secret.
+    IdentityProvider {
+        /// The provider.
+        id: Uuid,
+        /// Shown to people who sign in.
+        name: String,
+        /// Its address, exactly as in its tokens.
+        issuer: String,
+        /// Identifies this server at the provider.
+        client_id: String,
+        /// Accepted domains of email addresses.
+        domains: Vec<String>,
+        /// Whether to believe addresses that are not marked as verified.
+        trusts_email: bool,
+        /// Whether people without an account may create one.
+        registers: bool,
+        /// Whether it can be used.
+        enabled: bool,
+    }
+
+    /// Creates or changes an [`IdentityProvider`].
+    SaveIdentityProvider {
+        /// Shown to people who sign in.
+        name: String,
+        /// Its address, exactly as in its tokens.
+        issuer: String,
+        /// Identifies this server at the provider.
+        client_id: String,
+        /// Proves it. Without one, the stored secret stays.
+        client_secret: Option<Secret>,
+        /// Accepted domains of email addresses.
+        domains: Vec<String>,
+        /// Whether to believe addresses that are not marked as verified.
+        trusts_email: bool,
+        /// Whether people without an account may create one.
+        registers: bool,
+        /// Whether it can be used.
+        enabled: bool,
     }
 
     /// Everyone an administrator manages.
@@ -155,6 +250,8 @@ messages! {
         disabled: bool,
         /// Whether signing in needs a second factor.
         second_factor: bool,
+        /// Whether an identity of a company is linked.
+        linked: bool,
     }
 
     /// An invitation nobody has used yet.
@@ -260,6 +357,8 @@ messages! {
         history_limit: u32,
         /// Days until events are erased.
         event_days: u32,
+        /// Whether everyone except administrators must also sign in at the company.
+        company_sign_in_required: bool,
     }
 
     /// The state of the scheduled backups.
