@@ -27,6 +27,7 @@ deny = [
   # Plaintext crates are for clients only: the server must never depend on them (ADR 0003).
   { crate = "cyphrnex-vault", wrappers = ["cyphrnex-client-wasm", "cyphrnex-migration"] },
   { crate = "cyphrnex-migration", wrappers = ["cyphrnex-client-wasm"] },
+  { crate = "cyphrnex-client-wasm", wrappers = ["none"] },
 ]
 
 [sources]
