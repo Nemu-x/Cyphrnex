@@ -1,6 +1,6 @@
 # Contributing
 
-The project is in early development and its license is still open ([ADR 0002](docs/adr/0002-license.md)), so outside code contributions cannot be accepted yet. Reports and ideas are welcome.
+The project is in early development. Contributions are accepted under its license, [AGPL-3.0-only](LICENSE).
 
 ## Before you start
 

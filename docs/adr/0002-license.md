@@ -1,6 +1,6 @@
 # ADR 0002: Project license
 
-- Status: **Proposed**, needs the project owner's approval before any publication
+- Status: **Accepted** by the project owner on 2026-12-26
 - Date: 2026-12-26
 
 ## Context
@@ -13,13 +13,14 @@ The project must be fully open source without paid-only features. It is a networ
 - **Apache-2.0 or MIT**: the widest adoption, but closed commercial forks are allowed, and Vaultwarden code could not be reused.
 - **AGPL server with permissive client libraries**: easier third-party integrations, at the price of managing two licenses.
 
-## Proposed decision
+## Decision
 
 **AGPL-3.0-only for the whole repository.** It best protects the goal of keeping every feature free, and leaves the choice in [ADR 0001](0001-backend-approach.md) open.
 
 ## Consequences
 
-- There is deliberately no `LICENSE` file yet. Until one is added, no license is granted.
+- `LICENSE` holds the unmodified license text, and all package manifests declare `AGPL-3.0-only`.
+- The running application must offer its users the corresponding source code (section 13). Add a source link before the first deployable version.
 - Dependencies must be AGPL-compatible. CI enforces allowlists for Rust (`deny.toml`) and npm (`scripts/check-licenses.mjs`).
 - Psono is Apache-2.0. We studied its behaviour and copied no code.
-- Whether contributions need a sign-off (DCO) should be decided together with this ADR.
+- Contributions are accepted under the same license. Whether they need a sign-off (DCO) is decided before publication.

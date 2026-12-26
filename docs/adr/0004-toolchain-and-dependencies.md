@@ -14,6 +14,7 @@
 | Rust | 1.101.0 | Current stable |
 | axum, tokio | 0.8.9, 1.55.0 | Small, maintained, no custom macros around handlers |
 | totp-rs | 6.0.0 | RFC 6238 implementation, checked against the official vectors |
+| wasm-bindgen | 0.2.131 | Browser bindings; crate and CLI versions must match exactly |
 | secrecy | 0.10.3 | Erases secrets on drop and redacts them in debug output |
 | React, Vite, Vitest | 19.3.1, 8.4.6, 5.1.2 | Current stable |
 | TypeScript | 6.0.3, not 7.1 | typescript-eslint 8.77 supports versions below 6.1 only, and its type-aware rules matter more |

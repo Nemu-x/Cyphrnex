@@ -1,6 +1,6 @@
 # ADR 0003: Client core and encryption boundary
 
-- Status: **Proposed**; the plaintext-only crates already follow it
+- Status: **Accepted** by the project owner on 2026-12-26
 - Date: 2026-12-26
 
 ## Context
@@ -14,8 +14,14 @@ Web, desktop, extensions and PWA all need the same encryption, TOTP and import l
 3. QR decoding, TOTP generation and import parsing run on the client only.
 4. TypeScript owns presentation. It receives individual values when the user reveals or copies them, not the whole decrypted vault.
 
+## Implementation
+
+- `crates/client-wasm` exposes the core to browsers through wasm-bindgen, and `packages/client-core` wraps it for TypeScript. JavaScript holds opaque handles; the interface has no way to read a stored TOTP secret back.
+- `cargo deny` fails if the server depends on a plaintext crate (`deny.toml`).
+
 ## Consequences
 
+- The content security policy needs `'wasm-unsafe-eval'` in `script-src`. It permits compiling WebAssembly but not evaluating JavaScript strings.
 - One implementation is tested against official vectors once.
 - WebAssembly memory is readable by any script on the page, so this does not mitigate XSS.
 - Rust can erase its own buffers. JavaScript strings cannot be erased reliably, which is why point 4 matters.
