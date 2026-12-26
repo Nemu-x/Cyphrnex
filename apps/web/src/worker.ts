@@ -19,5 +19,9 @@ function workerUrl(): string {
 /** Without a worker the vault works the same, but cannot be installed everywhere. */
 export function registerWorker() {
   if (!('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.register(workerUrl()).catch(() => undefined);
+  try {
+    navigator.serviceWorker.register(workerUrl()).catch(() => undefined);
+  } catch {
+    // The browser refused the policy, for example because an add-on took its name.
+  }
 }
