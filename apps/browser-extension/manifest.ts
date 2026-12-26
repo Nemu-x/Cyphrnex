@@ -1,4 +1,4 @@
-import { version } from './package.json' with { type: 'json' };
+import extension from './package.json' with { type: 'json' };
 
 export const targets = ['chrome', 'edge', 'firefox'] as const;
 export type Target = (typeof targets)[number];
@@ -19,7 +19,7 @@ export function manifest(target: Target) {
   const shared = {
     manifest_version: 3,
     name: 'Cyphrnex',
-    version,
+    version: extension.version,
     description: 'Client for a self-hosted Cyphrnex vault. Experimental, not for real secrets.',
     icons,
     action: { default_title: 'Cyphrnex', default_icon: icons },

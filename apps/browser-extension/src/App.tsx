@@ -97,9 +97,11 @@ function Connect({ initial, onConnected }: ConnectProps) {
       return;
     }
     // Must be the first asynchronous call, or browsers no longer see the click.
+    const origins = [permissionPattern(server)];
     const granted = await chrome.permissions
-      .request({ origins: [permissionPattern(server)] })
-      .catch(() => false);
+      .request({ origins })
+      // Access may have been granted earlier in the settings of the browser.
+      .catch(() => chrome.permissions.contains({ origins }));
     if (!granted) {
       setError('serverDenied');
       return;
