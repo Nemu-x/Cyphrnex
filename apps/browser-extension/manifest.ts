@@ -55,9 +55,10 @@ export function manifest(target: Target) {
         gecko: {
           id: '{5d0c1a52-6f0e-4b7b-9a43-2f1f2c9b7e64}',
           strict_min_version: '140.0',
-          // Sent only to the server that the person connects.
+          // Sent only to the server that the person connects. The addresses are those of
+          // websites that the person saves, and encrypted.
           data_collection_permissions: {
-            required: ['authenticationInfo', 'personallyIdentifyingInfo'],
+            required: ['authenticationInfo', 'personallyIdentifyingInfo', 'browsingActivity'],
           },
         },
       },

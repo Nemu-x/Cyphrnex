@@ -13,7 +13,7 @@ What has to be true before `1.0.0-beta.1`, the first public release. Updated wit
 | Real devices: iPhone, Android, security keys | Open |
 | Files exported by real programs: Psono, Bitwarden, KeePass, browsers, Google Authenticator | Open. Use new accounts with invented records, never real exports |
 | Real identity provider, for example Entra ID | Open, needs an app registration of the owner |
-| Extension signed by Mozilla, store entries prepared | Open, needs accounts of the owner |
+| Extension signed by Mozilla, store entries | [Texts and reasons prepared](operations/extension-stores.md). Submitting needs approval and accounts of the owner |
 | Independent cryptographic review and security audit | **Open.** Without them, every release must warn against real secrets |
 | Personal data removed from history and archive | Yes. The private archive repository must never become public |
 | Decisions of the owner: publication, name and domain, contact for vulnerabilities | Open |

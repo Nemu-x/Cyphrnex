@@ -11,11 +11,11 @@ Updated 2026-12-27. Everything is experimental. **Do not store real secrets.**
 | Administration | First administrator at the first start, invitations, disabling accounts, rules, state of the backups, commands for emergencies |
 | Personal vault | Twelve record types with own fields, notes, tags, websites and one-time codes. Earlier versions, trash, generator, security report. **No attachments** |
 | Import and export | Psono, Bitwarden, KeePass (XML), CSV, QR codes and own exports, with preview, comparison, verification and undo. Export encrypted with a passphrase. **Importers tested with synthetic files only.** Shares and rights of Psono are not carried over |
-| Company accounts | OpenID Connect or a directory (LDAP, Active Directory) in addition to the master password, optionally required, optionally with creation of accounts. Disables accounts of people who left the directory. **Tested with a synthetic provider and OpenLDAP only**, not in the extension |
+| Company accounts | OpenID Connect or a directory (LDAP, Active Directory) in addition to the master password, optionally required, optionally with creation of accounts. Disables accounts of people who left the directory. **Tested with a synthetic provider and OpenLDAP only** |
 | Teams | Organizations with roles, invitations by link, groups, nested collections with inherited or own lists, inspection of access with reasons, preview before anyone gains access, automatic handover and replacement of keys, moving records, event log with filter and export |
 | Authenticator | Codes, countdown, search, adding by secret, link, picture or camera, also exports of Google Authenticator. Shows the QR code of a record again after the master password |
 | Web interface | Four themes, English and Russian, phone layout, installable. Automatic locking. Opens offline, but the vault itself needs the server |
-| Browser extension | Chrome, Edge, Firefox: search, copy, codes, filling in on request. Read-only, not in any store, no passkeys |
+| Browser extension | Chrome, Edge, Firefox: search, copy, codes, filling in on request, saving and updating logins, generator. Connects with a code from the web vault where a passkey or company account is needed. Not in any store. **Firefox and Edge hardly tested** |
 | Docker | One image with Nginx for AMD64 and ARM64, plus PostgreSQL. Encrypted scheduled backups with tested restore. Own certificate, one from an authority with ACME, or none behind a proxy |
 | Email | Invitations and notices through your own mail server. **Tested with a synthetic one only** |
 | Releases | Workflow for image, extension archives, deployment files and checksums. **Never run** |
@@ -35,7 +35,7 @@ Each milestone ends with something that can be started and tried locally in Dock
 | **0.3 Teams** | Organizations, collections, groups, rights and their inspection, key rotation, event log, isolation tests | Done |
 | **0.4 Company sign-in** | OpenID Connect, Entra ID, LDAP and Active Directory, then SAML 2.0. Identity providers and email in the administration. Certificates through ACME | Done except SAML, which waits for a [decision](#decisions-needed) |
 | **0.5 Migration** | Psono with dry run and comparison of rights, Bitwarden, CSV, KeePass, encrypted export. Camera and several QR codes at once, showing a QR code again | Done, except reading shares and rights from Psono, which needs [details](#decisions-needed) |
-| **0.6 Clients** | Extension saves and updates logins, generates passwords, is ready for the stores. Stricter web app | |
+| **0.6 Clients** | Extension saves and updates logins, generates passwords, is ready for the stores. Stricter web app | Implemented, review pending |
 | **0.7 Desktop** | Windows, macOS, Linux with Tauri | |
 | **0.8 Completeness** | Encrypted attachments, bulk changes, templates, export rules, search. Designs for sending, emergency access, stored passkeys, command line, SCIM and webhooks | |
 | **0.9 Hardening** | Complete review, clean-room run of all functions, [release readiness](RELEASE-READINESS.md) | |
@@ -43,6 +43,13 @@ Each milestone ends with something that can be started and tried locally in Dock
 | **1.0** | After an external cryptographic review and security audit | |
 
 Safari and native mobile applications follow later. Phones use the installable web app.
+
+## Notes on 0.6
+
+- Decisions: [ADR 0016](adr/0016-extension-sessions.md). Instructions: [browser extension](operations/browser-extension.md).
+- The extension never asks by itself whether to save a login. That needs permanent access to all pages, which it does not request.
+- Texts, reasons for permissions and open steps for the stores: [publishing](operations/extension-stores.md). Nothing was submitted.
+- Web app: Trusted Types forbid markup and scripts from text, the page is isolated from others, and an open page keeps its files during an update.
 
 ## Notes on 0.5
 

@@ -6,6 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- Browser extension: save logins, update passwords, generate passwords and fill them into a page, use a record for another website, refresh
+- Connect the browser extension with a code from the web vault, also with passkeys and required company accounts
 - Import from Psono, Bitwarden, KeePass (XML), CSV and QR codes, with preview, comparison with the vault, verification and undo
 - Export encrypted with a passphrase. It opens on any Cyphrnex server and with the program `age`
 - QR codes with the camera, several codes in one picture, and exports of Google Authenticator
@@ -33,6 +35,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Changed
 
+- Locking the browser extension keeps the session. The master password is enough to continue
 - Deleting a record moves it to the trash
 - New master passwords must not be easy to guess
 
