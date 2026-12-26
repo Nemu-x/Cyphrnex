@@ -30,6 +30,7 @@ use zeroize::Zeroizing;
 use crate::{
     AppState,
     auth::Credentials,
+    connection,
     error::ApiError,
     events::{Event, Kind},
     limits::Attempts,
@@ -536,6 +537,7 @@ pub(crate) async fn credentials_changed(
         .bind(account.session)
         .execute(&mut *connection)
         .await?;
+    connection::withdraw(&mut *connection, account.id).await?;
     account.replace_token(connection).await
 }
 

@@ -2,8 +2,8 @@
 //!
 //! Somebody who is signed in to the web vault gets a code there, and enters it in the
 //! browser extension together with the master password. The code replaces the second factor
-//! and the company account, because the session in the web vault already proved both. It
-//! never replaces the master password.
+//! and the company account, because the session in the web vault already proved what the
+//! server asked for. It never replaces the master password.
 
 use axum::{Json, extract::State, http::StatusCode};
 use cyphrnex_protocol::ConnectionCode;
@@ -40,6 +40,18 @@ pub(crate) async fn create(
         .await?;
     transaction.commit().await?;
     Ok((StatusCode::CREATED, Json(ConnectionCode { code })))
+}
+
+/// Withdraws an unused code. Whoever ends all other sessions does not expect a new one.
+pub(crate) async fn withdraw(
+    connection: &mut PgConnection,
+    account: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM connection_codes WHERE account_id = $1")
+        .bind(account)
+        .execute(connection)
+        .await?;
+    Ok(())
 }
 
 /// Uses a code up. Returns when the session began that asked for it: the new one must not

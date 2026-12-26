@@ -198,12 +198,17 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
       erase();
       // Contains the keys only encrypted with the master password.
       const kept: Session = { ...session, enrolmentRequired };
+      // Whoever finds the token of a locked client must not change how the account is opened.
+      // Without a connection, the confirmation ends by itself after ten minutes.
+      const released = send('DELETE', '/api/account/confirm').catch(() => undefined);
       // Outdated: the sender knows the current one.
       delete kept.token;
       return {
         email,
         async unlock(password) {
           const text = JSON.stringify(kept);
+          // Otherwise it could take back the new confirmation.
+          await released;
           const opened = await provePassword(send, email, password, (proof) => proof.open(text));
           const next = openVault(opened, send, kept);
           try {

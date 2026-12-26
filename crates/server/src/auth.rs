@@ -424,6 +424,10 @@ async fn connect(
         transaction.commit().await?;
         return Err(ApiError::WrongCode);
     }
+    Event::by(account, Kind::ConnectionCodeUsed)
+        .detail(&session::describe(headers))
+        .record(&mut transaction)
+        .await?;
     let response = open_session(&mut transaction, account, headers, since).await?;
     transaction.commit().await?;
     limiter.forgive(&subject);

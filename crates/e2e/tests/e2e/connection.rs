@@ -37,13 +37,24 @@ fn session(reply: &Reply) -> Session {
     reply.json::<LoginResult>().session.unwrap()
 }
 
-async fn reads_vault(extension: &Browser, token: &str) -> StatusCode {
+async fn by_token(extension: &Browser, method: Method, path: &str, token: &str) -> Reply {
     let bearer = format!("Bearer {token}");
     let headers = [CLIENT[0], ("authorization", bearer.as_str())];
-    let reply = extension
-        .send(Method::GET, "/api/vault", &(), &headers)
-        .await;
-    reply.status
+    extension.send(method, path, &(), &headers).await
+}
+
+async fn reads_vault(extension: &Browser, token: &str) -> StatusCode {
+    by_token(extension, Method::GET, "/api/vault", token)
+        .await
+        .status
+}
+
+async fn count(pool: &PgPool, kind: &str) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM events WHERE kind = $1")
+        .bind(kind)
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -72,12 +83,8 @@ async fn a_code_replaces_company_account_and_second_factor_once(pool: PgPool) {
     connect(&extension, EMAIL, Some(&code))
         .await
         .fails(StatusCode::FORBIDDEN, "wrongCode");
-    let wrong: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM events WHERE kind = 'wrongSecondFactor'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(wrong, 2);
+    assert_eq!(count(&pool, "wrongSecondFactor").await, 2);
+    assert_eq!(count(&pool, "connectionCodeUsed").await, 1);
     // Nobody else can use it.
     let code = new_code(&web).await;
     let other = Browser::new(&setting.app);
@@ -111,7 +118,23 @@ async fn a_connected_client_does_not_outlast_the_session(pool: PgPool) {
         .unwrap();
     assert_eq!(reads_vault(&extension, &token).await, StatusCode::OK);
     // Another code from the connected client gives no more time either.
+    let next = by_token(
+        &extension,
+        Method::POST,
+        "/api/account/connection-code",
+        &token,
+    )
+    .await;
+    let code = next.json::<ConnectionCode>().code;
+    let chained = session(&connect(&extension, EMAIL, Some(&code)).await)
+        .token
+        .unwrap();
+    assert_eq!(reads_vault(&extension, &chained).await, StatusCode::OK);
     age(61).await;
+    assert_eq!(
+        reads_vault(&extension, &chained).await,
+        StatusCode::UNAUTHORIZED
+    );
     assert_eq!(
         reads_vault(&extension, &token).await,
         StatusCode::UNAUTHORIZED
@@ -163,8 +186,9 @@ async fn a_code_needs_the_master_password_on_both_sides(pool: PgPool) {
     let body = json!({
         "attempt": challenge.attempt, "finalization": challenge.response, "connectionCode": code,
     });
-    let reply = web.post("/api/auth/login/finish", &body).await;
-    assert!(!reply.status.is_success());
+    web.post("/api/auth/login/finish", &body)
+        .await
+        .fails(StatusCode::FORBIDDEN, "invalidCredentials");
 
     // Guessing is limited even for somebody who knows the master password.
     let extension = Browser::new(&app);
@@ -176,4 +200,81 @@ async fn a_code_needs_the_master_password_on_both_sides(pool: PgPool) {
     connect(&extension, EMAIL, Some(&code))
         .await
         .fails(StatusCode::TOO_MANY_REQUESTS, "tooManyAttempts");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn ending_other_sessions_or_changing_the_account_withdraws_a_code(pool: PgPool) {
+    let app = server(pool.clone()).await;
+    let mut web = Browser::new(&app);
+    web.register(EMAIL, PASSWORD).await;
+    web.sign_in(EMAIL, PASSWORD).await.unwrap();
+    let extension = Browser::new(&app);
+
+    let code = new_code(&web).await;
+    let path = "/api/account/sessions";
+    let reply = web.call(Method::DELETE, path, &()).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    connect(&extension, EMAIL, Some(&code))
+        .await
+        .fails(StatusCode::FORBIDDEN, "wrongCode");
+
+    // A second factor is a change of the credentials, like a new password.
+    let code = new_code(&web).await;
+    web.enrol().await;
+    connect(&extension, EMAIL, Some(&code))
+        .await
+        .fails(StatusCode::FORBIDDEN, "wrongCode");
+
+    // A disabled account gets no session, and keeps nothing for later.
+    let code = new_code(&web).await;
+    sqlx::query("UPDATE accounts SET disabled = true")
+        .execute(&pool)
+        .await
+        .unwrap();
+    connect(&extension, EMAIL, Some(&code))
+        .await
+        .fails(StatusCode::FORBIDDEN, "accountDisabled");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn two_clients_cannot_use_one_code(pool: PgPool) {
+    let app = server(pool.clone()).await;
+    let mut web = Browser::new(&app);
+    web.register(EMAIL, PASSWORD).await;
+    web.sign_in(EMAIL, PASSWORD).await.unwrap();
+    let (first, second) = (Browser::new(&app), Browser::new(&app));
+    let code = new_code(&web).await;
+    let (one, two) = tokio::join!(
+        connect(&first, EMAIL, Some(&code)),
+        connect(&second, EMAIL, Some(&code)),
+    );
+    let mut opened = [one.status, two.status];
+    opened.sort();
+    assert_eq!(opened, [StatusCode::OK, StatusCode::FORBIDDEN]);
+    assert_eq!(count(&pool, "connectionCodeUsed").await, 1);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_locked_client_cannot_change_the_account(pool: PgPool) {
+    let app = server(pool).await;
+    let mut web = Browser::new(&app);
+    web.register(EMAIL, PASSWORD).await;
+    web.sign_in(EMAIL, PASSWORD).await.unwrap();
+    let extension = Browser::new(&app);
+    let code = new_code(&web).await;
+    let opened = session(&connect(&extension, EMAIL, Some(&code)).await);
+    let token = opened.token.unwrap();
+    let confirmation = "/api/account/confirm";
+    let reply = by_token(&extension, Method::DELETE, confirmation, &token).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    by_token(
+        &extension,
+        Method::POST,
+        "/api/account/connection-code",
+        &token,
+    )
+    .await
+    .fails(StatusCode::FORBIDDEN, "confirmationRequired");
+    // Only this session: the web vault is still open.
+    new_code(&web).await;
 }

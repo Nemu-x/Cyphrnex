@@ -172,6 +172,7 @@ pub fn router(state: AppState) -> Router {
             get(mail::read).put(mail::save).delete(mail::remove),
         )
         .route("/api/account/security", get(account::security))
+        .route("/api/account/confirm", delete(account::confirm_end))
         .route("/api/account/confirm/start", post(account::confirm_start))
         .route("/api/account/confirm/finish", post(account::confirm_finish))
         .route("/api/account/password/start", post(account::password_start))
