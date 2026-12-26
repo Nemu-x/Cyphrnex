@@ -1,9 +1,9 @@
 # Sign in with company accounts
 
 > [!WARNING]
-> Tested with a synthetic provider only, not with a real Microsoft Entra ID, Keycloak or Google.
+> Tested with a synthetic OpenID Connect provider and with OpenLDAP, not with a real Microsoft Entra ID, Active Directory, Keycloak or Google.
 
-People prove who they are at an OpenID Connect provider of the company. **The master password stays necessary**, because nobody but its owner can open a vault. Why: [ADR 0010](../adr/0010-company-sign-in.md).
+People prove who they are at an OpenID Connect provider of the company, or with the password of its directory. **The master password stays necessary**, because nobody but its owner can open a vault. Why: [ADR 0010](../adr/0010-company-sign-in.md).
 
 ## Connect a provider
 
@@ -32,13 +32,39 @@ Administrators can always sign in without the provider, with their second factor
 
 People need an email address in their Entra ID profile. Rules for conditional access apply as usual.
 
-### Own provider with an internal certificate
+### Active Directory and other directories
 
-The server trusts the certificates of its system. For an own certificate authority, mount a file with all trusted certificates and set `SSL_CERT_FILE` to its path in the container.
+If you can, connect an OpenID Connect provider instead, such as Entra ID or AD FS. With a directory, people type their company password into Cyphrnex, and a compromised server could read it. Details: [ADR 0011](../adr/0011-directories.md).
+
+1. Create an account in the directory that may only read. It needs no other rights.
+2. Under **Add provider**, choose the kind **Directory** and fill in:
+
+   | Field | Example |
+   | --- | --- |
+   | Address | `ldaps://dc1.example.com`, or `ldap://` for StartTLS. Unencrypted connections do not work |
+   | Account for searching | `cn=vault,ou=services,dc=example,dc=com`. Active Directory also accepts `vault@example.com` |
+   | Where to search | `dc=example,dc=com` |
+   | Who may sign in | Active Directory: `(&(objectCategory=person)(objectClass=user))`. Others: `(objectClass=inetOrgPerson)` |
+
+3. Only for members of a group, including nested ones, in Active Directory:
+
+   ```
+   (&(objectCategory=person)(objectClass=user)(memberOf:1.2.840.113556.1.4.1941:=cn=Vault,ou=groups,dc=example,dc=com))
+   ```
+
+Saving only works if the filter finds somebody. People need an email address (`mail`) in the directory.
+
+**Disabling accounts** happens every hour, for linked people who are missing, disabled or no longer match the filter. **A filter that is too narrow therefore disables people.** Enable them again under **Admin**. Administrators are never disabled this way.
+
+### Internal certificates
+
+The server trusts the usual public authorities. If your provider or directory has a certificate of an internal authority, put the certificate of that authority into `certs/ca.crt` next to `compose.server.yaml` and restart. Certificates are always checked, there is no setting to skip that.
+
+With `compose.yaml` alone, mount the directory yourself: `./certs:/certs:ro`.
 
 ## When people leave
 
-Disabling somebody at the provider prevents the next sign-in if the company account is required. An open session lasts up to twelve hours. **Disable the account under Admin as well** to end access at once.
+With a directory, accounts can be disabled automatically within an hour, see above. Otherwise: disabling somebody at the provider prevents the next sign-in if the company account is required. An open session lasts up to twelve hours. **Disable the account under Admin as well** to end access at once.
 
 ## When something does not work
 
@@ -50,6 +76,8 @@ The page only says that it failed. The log of the server names the reason: `dock
 | `the code was not accepted` | Client secret wrong or expired |
 | `no email address` | The person has none at the provider |
 | `the email address is not verified` | The provider says so, or says nothing: see the setting above |
+| `unknown, disabled or wrong password` | Directory: name, password, state, and whether the filter finds the person |
+| `a directory could not be asked` | Address, certificate, account for searching |
 | `the domain is not allowed` | Email domains in the settings |
 
 If someone got a new account at the provider, choose **Unlink company account** for them under **Admin**. The next sign-in links the new one.

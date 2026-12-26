@@ -33,4 +33,4 @@ Companies want to use the accounts they have, for example in Microsoft Entra ID,
 - Attempts are kept in memory. After a restart of the server, people start again.
 - `openidconnect` brings the crate `rsa`, which has an open advisory about timing when using *private* keys (RUSTSEC-2023-0071). The server only verifies signatures with public keys.
 - TLS towards providers uses `rustls` with `ring`. It is the first dependency of the server with C and assembly code, compiled with Clang in the image build.
-- Directory groups, LDAP and SAML are not part of this decision.
+- Directories follow in [ADR 0011](0011-directories.md). SAML is not decided yet.

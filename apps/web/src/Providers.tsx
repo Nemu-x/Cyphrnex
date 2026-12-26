@@ -16,6 +16,8 @@ interface Props {
 }
 
 const texts = ['name', 'issuer', 'clientId'] as const;
+/** People of Active Directory. Other directories need another one. */
+const defaultFilter = '(&(objectCategory=person)(objectClass=user))';
 const choices = ['trustsEmail', 'registers', 'enabled'] as const;
 
 function newProvider(): IdentityProvider {
@@ -24,6 +26,7 @@ function newProvider(): IdentityProvider {
     name: '',
     issuer: '',
     clientId: '',
+    directory: null,
     domains: [],
     trustsEmail: false,
     registers: false,
@@ -159,6 +162,17 @@ function ProviderForm({
   // Null: the stored secret stays. It is never shown.
   const [clientSecret, setClientSecret] = useState<string | null>(isNew ? '' : null);
 
+  const { directory } = values;
+
+  function changeKind(isDirectory: boolean) {
+    setValues({
+      ...values,
+      // A directory never says that addresses are verified.
+      trustsEmail: isDirectory,
+      directory: isDirectory ? { base: '', filter: defaultFilter, disables: true } : null,
+    });
+  }
+
   return (
     <form
       className="form"
@@ -173,10 +187,37 @@ function ProviderForm({
         });
       }}
     >
-      <p>{t('providers.callback', { address: `${location.origin}/api/auth/company/callback` })}</p>
+      {isNew && (
+        <div className="form-field">
+          <label htmlFor={`${id}-kind`}>{t('providers.kind')}</label>
+          <select
+            id={`${id}-kind`}
+            value={directory ? 'directory' : 'openid'}
+            onChange={(event) => {
+              changeKind(event.target.value === 'directory');
+            }}
+          >
+            <option value="openid">{t('providers.openid')}</option>
+            <option value="directory">{t('providers.directory')}</option>
+          </select>
+        </div>
+      )}
+      {!directory && (
+        <p>
+          {t('providers.callback', { address: `${location.origin}/api/auth/company/callback` })}
+        </p>
+      )}
       {texts.map((name) => (
         <div key={name} className="form-field">
-          <label htmlFor={`${id}-${name}`}>{t(`providers.${name}`)}</label>
+          <label htmlFor={`${id}-${name}`}>
+            {t(
+              directory && name === 'issuer'
+                ? 'providers.directoryIssuer'
+                : directory && name === 'clientId'
+                  ? 'providers.directoryClientId'
+                  : `providers.${name}`,
+            )}
+          </label>
           <input
             id={`${id}-${name}`}
             type={name === 'issuer' ? 'url' : 'text'}
@@ -190,17 +231,33 @@ function ProviderForm({
           />
           {name === 'issuer' && (
             <p id={`${id}-hint`} className="hint">
-              {t('providers.issuerHint')}
+              {t(directory ? 'providers.directoryIssuerHint' : 'providers.issuerHint')}
             </p>
           )}
         </div>
       ))}
       <SecretInput
-        label={t('providers.clientSecret')}
+        label={t(directory ? 'providers.directoryClientSecret' : 'providers.clientSecret')}
         value={clientSecret}
         onChange={setClientSecret}
         required={isNew}
       />
+      {directory &&
+        (['base', 'filter'] as const).map((name) => (
+          <div key={name} className="form-field">
+            <label htmlFor={`${id}-${name}`}>{t(`providers.${name}`)}</label>
+            <input
+              id={`${id}-${name}`}
+              autoComplete="off"
+              spellCheck={false}
+              required
+              value={directory[name]}
+              onChange={(event) => {
+                setValues({ ...values, directory: { ...directory, [name]: event.target.value } });
+              }}
+            />
+          </div>
+        ))}
       <div className="form-field">
         <label htmlFor={`${id}-domains`}>{t('providers.domains')}</label>
         <input
@@ -213,6 +270,21 @@ function ProviderForm({
           }}
         />
       </div>
+      {directory && (
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={directory.disables}
+            onChange={(event) => {
+              setValues({
+                ...values,
+                directory: { ...directory, disables: event.target.checked },
+              });
+            }}
+          />
+          {t('providers.disables')}
+        </label>
+      )}
       {choices.map((name) => (
         <label key={name} className="choice">
           <input

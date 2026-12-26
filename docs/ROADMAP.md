@@ -10,7 +10,7 @@ Updated 2026-12-26. Everything is experimental. **Do not store real secrets.**
 | Second factors | Authenticator apps, passkeys, backup codes. Required for administrators, optionally for everyone. Reset by administrators |
 | Administration | First administrator at the first start, invitations, disabling accounts, rules, state of the backups, commands for emergencies |
 | Personal vault | Twelve record types with own fields, notes, tags, websites and one-time codes. Earlier versions, trash, generator, security report. **No attachments or export** |
-| Company accounts | OpenID Connect in addition to the master password, optionally required, optionally with creation of accounts. **Tested with a synthetic provider only**, not in the extension |
+| Company accounts | OpenID Connect or a directory (LDAP, Active Directory) in addition to the master password, optionally required, optionally with creation of accounts. Disables accounts of people who left the directory. **Tested with a synthetic provider and OpenLDAP only**, not in the extension |
 | Teams | Organizations with roles, invitations by link, groups, nested collections with inherited or own lists, inspection of access with reasons, preview before anyone gains access, automatic handover and replacement of keys, moving records, event log with filter and export |
 | Authenticator | Codes, countdown, search, adding by secret, link or QR code picture. No camera, no Google Authenticator export |
 | Web interface | Four themes, English and Russian, phone layout, installable. Automatic locking. Opens offline, but the vault itself needs the server |
@@ -18,7 +18,7 @@ Updated 2026-12-26. Everything is experimental. **Do not store real secrets.**
 | Docker | One image with Nginx for AMD64 and ARM64, plus PostgreSQL. Encrypted scheduled backups with tested restore. Own certificate or none |
 | Releases | Workflow for image, extension archives, deployment files and checksums. **Never run** |
 | Psono import planning and effective rights | Rust libraries without an interface |
-| LDAP, SAML, email, automatic certificates, desktop, Safari | Not started |
+| SAML, email, automatic certificates, desktop, Safari | Not started |
 
 The encryption is **not externally reviewed**. Test coverage and untested platforms: [testing](TESTING.md). Known weaknesses: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md).
 
@@ -31,7 +31,7 @@ Each milestone ends with something that can be started and tried locally in Dock
 | **0.1 Personal vault** | Sign-in, records, recovery code, container, installable web app, first extension | Done |
 | **0.2 Account security** | Second factors, password change, sessions, rules, generator, history, trash, report, backups | Done |
 | **0.3 Teams** | Organizations, collections, groups, rights and their inspection, key rotation, event log, isolation tests | Done |
-| **0.4 Company sign-in** | OpenID Connect, Entra ID, LDAP and Active Directory, then SAML 2.0. Identity providers and email in the administration. Certificates through ACME | **In progress**: OpenID Connect is done |
+| **0.4 Company sign-in** | OpenID Connect, Entra ID, LDAP and Active Directory, then SAML 2.0. Identity providers and email in the administration. Certificates through ACME | **In progress**: OpenID Connect and directories are done |
 | **0.5 Migration** | Psono with dry run and comparison of rights, Bitwarden, CSV, KeePass, encrypted export. Camera and several QR codes at once, showing a QR code again | |
 | **0.6 Clients** | Extension saves and updates logins, generates passwords, is ready for the stores. Stricter web app | |
 | **0.7 Desktop** | Windows, macOS, Linux with Tauri | |
@@ -45,7 +45,8 @@ Safari and native mobile applications follow later. Phones use the installable w
 ## Notes on 0.4
 
 - OpenID Connect: [ADR 0010](adr/0010-company-sign-in.md), [setup](operations/company-sign-in.md). A test with a real Entra ID needs an app registration of the owner.
-- Remaining: LDAP and Active Directory, email delivery, ACME, trusted proxies, SAML, more of the administration, review of the milestone.
+- LDAP and Active Directory: [ADR 0011](adr/0011-directories.md). Groups of the directory do not become groups of organizations: that would hand over keys and needs a design of its own.
+- Remaining: email delivery, ACME, trusted proxies, SAML, more of the administration, review of the milestone.
 
 ## Notes on 0.3
 

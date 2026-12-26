@@ -9,6 +9,7 @@ mod attempts;
 mod authorization;
 mod basics;
 mod company;
+mod directory;
 mod factors;
 mod history;
 mod hostile_members;

@@ -24,6 +24,12 @@ if [ "$CYPHRNEX_TLS" = manual ]; then
   done
 fi
 
+# The own certificate authority of a company, for its directory or identity provider.
+if [ -e /certs/ca.crt ]; then
+  cat /etc/ssl/certs/ca-certificates.crt /certs/ca.crt > /tmp/authorities.crt
+  export SSL_CERT_FILE=/tmp/authorities.crt
+fi
+
 nginx -t -q -c "/etc/cyphrnex/$CYPHRNEX_TLS.conf"
 
 cyphrnex-server &

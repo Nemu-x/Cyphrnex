@@ -36,7 +36,7 @@ node scripts/check.mjs
 
 This runs everything that CI runs: formatting, lints, tests, licences, advisories, builds, and browser tests against a Docker stack of their own (project `cyphrnex-test`, port 8089). It needs `cargo-deny` and `gitleaks` in the path. Single commands are in the script, what they cover is in [testing](TESTING.md).
 
-The Rust tests create and remove their own databases. To run them alone, start a database as above and set `DATABASE_URL`.
+The Rust tests create and remove their own databases. To run them alone, start a database as above and set `DATABASE_URL`. The tests of directories also need `node scripts/test-directory.mjs`, which starts OpenLDAP and prints the variable to set.
 
 ## Layout
 

@@ -1,0 +1,269 @@
+//! Looking up people in a directory: LDAP, and with it Active Directory.
+//!
+//! Connections are always encrypted, and certificates always verified.
+
+use std::time::Duration;
+
+use cyphrnex_protocol::Directory;
+use ldap3::{
+    Ldap, LdapConnAsync, LdapConnSettings, Scope, SearchEntry, SearchOptions, ldap_escape,
+};
+use url::Url;
+use zeroize::Zeroizing;
+
+const TIMEOUT: Duration = Duration::from_secs(10);
+/// Identifiers that stay when somebody gets another name. Those of Active Directory first.
+const IDENTIFIERS: [&str; 2] = ["objectGUID", "entryUUID"];
+/// What people may type as their name.
+const NAMES: [&str; 4] = ["mail", "userPrincipalName", "sAMAccountName", "uid"];
+/// Bit of `userAccountControl` in Active Directory.
+const DISABLED: i64 = 2;
+/// Result code for a wrong password.
+const INVALID_CREDENTIALS: u32 = 49;
+
+/// Everything about it stays out of the log, because messages of a directory can contain
+/// names of people.
+#[derive(Debug, thiserror::Error)]
+#[error("the directory does not answer as expected")]
+pub(crate) struct Unavailable;
+
+impl From<ldap3::LdapError> for Unavailable {
+    fn from(_: ldap3::LdapError) -> Self {
+        Self
+    }
+}
+
+/// How to reach a directory.
+pub(crate) struct Connection {
+    pub(crate) address: String,
+    pub(crate) account: String,
+    pub(crate) password: Zeroizing<String>,
+    pub(crate) directory: Directory,
+}
+
+pub(crate) struct Person {
+    pub(crate) identifier: String,
+    pub(crate) email: Option<String>,
+    disabled: bool,
+    name: String,
+}
+
+/// Only addresses without a path or credentials. `ldap` means StartTLS here.
+pub(crate) fn is_address(address: &str) -> bool {
+    Url::parse(address).is_ok_and(|url| {
+        matches!(url.scheme(), "ldaps" | "ldap")
+            && url.host_str().is_some_and(|host| !host.is_empty())
+            && url.username().is_empty()
+            && url.password().is_none()
+            && matches!(url.path(), "" | "/")
+            && url.query().is_none()
+    })
+}
+
+/// Reads an entry without relying on the case of attribute names.
+fn person(entry: SearchEntry) -> Option<Person> {
+    let text = |name: &str| {
+        let found = entry
+            .attrs
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name));
+        found.and_then(|(_, values)| values.first())
+    };
+    let bytes = |name: &str| {
+        let found = entry
+            .bin_attrs
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name));
+        found
+            .and_then(|(_, values)| values.first().map(Vec::as_slice))
+            // Random bytes that happen to be valid text.
+            .or_else(|| text(name).map(String::as_bytes))
+            .filter(|value| !value.is_empty())
+    };
+    let identifier = IDENTIFIERS.iter().find_map(|name| {
+        let value = data_encoding::HEXLOWER.encode(bytes(name)?);
+        Some(format!("{name}:{value}"))
+    })?;
+    let disabled = text("userAccountControl")
+        .and_then(|flags| flags.parse::<i64>().ok())
+        .is_some_and(|flags| flags & DISABLED != 0);
+    Some(Person {
+        identifier,
+        email: text("mail").cloned(),
+        disabled,
+        name: entry.dn,
+    })
+}
+
+/// A condition for exactly the person with this identifier.
+fn by_identifier(identifier: &str) -> Option<String> {
+    let (name, value) = identifier.split_once(':')?;
+    let name = IDENTIFIERS.iter().find(|known| **known == name)?;
+    let value = data_encoding::HEXLOWER.decode(value.as_bytes()).ok()?;
+    let escaped: String = value.iter().map(|byte| format!("\\{byte:02x}")).collect();
+    Some(format!("({name}={escaped})"))
+}
+
+/// A condition for a name that somebody typed.
+fn by_name(name: &str) -> String {
+    let name = ldap_escape(name);
+    let names: String = NAMES
+        .iter()
+        .map(|attribute| format!("({attribute}={name})"))
+        .collect();
+    format!("(|{names})")
+}
+
+impl Connection {
+    /// Connects as the account for searching.
+    async fn open(&self) -> Result<Ldap, Unavailable> {
+        // An empty password would make it an anonymous connection.
+        if !is_address(&self.address) || self.password.is_empty() {
+            return Err(Unavailable);
+        }
+        let settings = LdapConnSettings::new()
+            .set_conn_timeout(TIMEOUT)
+            // Ignored for `ldaps`, which is encrypted from the beginning.
+            .set_starttls(true);
+        let (connection, mut ldap) = LdapConnAsync::with_settings(settings, &self.address).await?;
+        tokio::spawn(async move { connection.drive().await });
+        ldap.simple_bind(&self.account, &self.password)
+            .await?
+            .success()?;
+        Ok(ldap)
+    }
+
+    /// The people who match the condition and the filter of the configuration.
+    async fn find(
+        &self,
+        ldap: &mut Ldap,
+        condition: &str,
+        limit: i32,
+    ) -> Result<Vec<Person>, Unavailable> {
+        let attributes = [IDENTIFIERS.as_slice(), &["mail", "userAccountControl"]].concat();
+        let filter = format!("(&{}{condition})", self.directory.filter);
+        let result = ldap
+            .with_search_options(SearchOptions::new().sizelimit(limit))
+            .search(&self.directory.base, Scope::Subtree, &filter, attributes)
+            .await?;
+        // Reaching the limit is not a failure.
+        if result.1.rc != 0 && result.1.rc != 4 {
+            return Err(Unavailable);
+        }
+        Ok(result
+            .0
+            .into_iter()
+            .filter(|entry| !entry.is_ref() && !entry.is_intermediate())
+            .filter_map(|entry| person(SearchEntry::construct(entry)))
+            .collect())
+    }
+
+    /// Whether the configuration works. It has to find somebody.
+    pub(crate) async fn check(&self) -> Result<(), Unavailable> {
+        limited(async {
+            let mut ldap = self.open().await?;
+            let found = self.find(&mut ldap, "", 1).await?;
+            let _ = ldap.unbind().await;
+            if found.is_empty() {
+                Err(Unavailable)
+            } else {
+                Ok(())
+            }
+        })
+        .await
+    }
+
+    /// Returns the person if name and password are right.
+    pub(crate) async fn verify(
+        &self,
+        name: &str,
+        password: &str,
+    ) -> Result<Option<Person>, Unavailable> {
+        // Directories accept an empty password as an anonymous connection.
+        if name.is_empty() || password.is_empty() {
+            return Ok(None);
+        }
+        limited(async {
+            let mut ldap = self.open().await?;
+            let mut found = self.find(&mut ldap, &by_name(name), 2).await?;
+            // Several people with the same name: nobody can say who is meant.
+            let person = if found.len() == 1 { found.pop() } else { None };
+            let Some(person) = person.filter(|person| !person.disabled) else {
+                let _ = ldap.unbind().await;
+                return Ok(None);
+            };
+            let answer = ldap.simple_bind(&person.name, password).await?;
+            let _ = ldap.unbind().await;
+            match answer.rc {
+                0 => Ok(Some(person)),
+                INVALID_CREDENTIALS => Ok(None),
+                _ => Err(Unavailable),
+            }
+        })
+        .await
+    }
+
+    /// Those of the identifiers who are missing, disabled or no longer match the filter.
+    /// Fails unless the directory certainly works.
+    pub(crate) async fn missing(&self, identifiers: &[String]) -> Result<Vec<String>, Unavailable> {
+        // A changed base or lost rights look like an empty directory.
+        self.check().await?;
+        let mut ldap = limited(self.open()).await?;
+        let mut missing = Vec::new();
+        for identifier in identifiers {
+            let condition = by_identifier(identifier).ok_or(Unavailable)?;
+            let found = limited(self.find(&mut ldap, &condition, 2)).await?;
+            if !found.iter().any(|person| !person.disabled) {
+                missing.push(identifier.clone());
+            }
+        }
+        let _ = ldap.unbind().await;
+        Ok(missing)
+    }
+}
+
+async fn limited<T>(
+    action: impl Future<Output = Result<T, Unavailable>>,
+) -> Result<T, Unavailable> {
+    tokio::time::timeout(TIMEOUT, action)
+        .await
+        .unwrap_or(Err(Unavailable))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addresses_are_checked() {
+        for (address, expected) in [
+            ("ldaps://dc.example.com", true),
+            ("ldap://dc.example.com:389/", true),
+            ("https://dc.example.com", false),
+            ("ldapi:///var/run/ldap", false),
+            ("ldaps://user:secret@dc.example.com", false),
+            ("ldaps://dc.example.com/dc=example", false),
+            ("ldaps://", false),
+        ] {
+            assert_eq!(is_address(address), expected, "{address}");
+        }
+    }
+
+    #[test]
+    fn names_cannot_change_the_filter() {
+        let condition = by_name("*)(uid=admin");
+        assert!(!condition.contains('*'));
+        assert_eq!(condition.matches('(').count(), 1 + NAMES.len());
+    }
+
+    #[test]
+    fn identifiers_are_exact() {
+        assert_eq!(
+            by_identifier("objectGUID:2a00ff").unwrap(),
+            r"(objectGUID=\2a\00\ff)"
+        );
+        for wrong in ["", "objectGUID", "uid:2a", "objectGUID:*", "objectGUID:2"] {
+            assert_eq!(by_identifier(wrong), None, "{wrong}");
+        }
+    }
+}

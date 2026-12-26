@@ -33,6 +33,12 @@ export function connect(options: Options = {}): Accounts {
       return url;
     },
 
+    async signInToDirectory(provider, credentials) {
+      const { send } = createSender(options);
+      await send('POST', `/api/auth/company/${provider}/directory`, JSON.stringify(credentials));
+      return JSON.parse(await send('GET', '/api/auth/company')) as ProvenIdentity;
+    },
+
     async provenIdentity() {
       return JSON.parse(
         await createSender(options).send('GET', '/api/auth/company'),

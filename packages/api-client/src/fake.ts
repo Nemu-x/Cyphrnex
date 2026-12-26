@@ -318,12 +318,20 @@ interface FakeAccountOptions {
   invitation?: InvitationDetails;
   /** Requires a company sign-in, which returned this identity. */
   company?: ProvenIdentity;
+  /** The company has a directory, which accepts the code as password. */
+  directory?: boolean;
 }
 
 export function createFakeAccounts(
   vault: OpenVault,
   password: string,
-  { setupNeeded = false, secondFactor = false, invitation, company }: FakeAccountOptions = {},
+  {
+    setupNeeded = false,
+    secondFactor = false,
+    invitation,
+    company,
+    directory = false,
+  }: FakeAccountOptions = {},
 ): Accounts {
   let current = password;
   const pending = (next: string) =>
@@ -340,9 +348,13 @@ export function createFakeAccounts(
         needed: setupNeeded,
         minPasswordLength: 12,
         companySignInRequired: company !== undefined,
-        providers: company ? [{ id: 'company', name: company.provider }] : [],
+        providers: company ? [{ id: 'company', name: company.provider, directory }] : [],
       }),
     startCompany: () => Promise.reject(new CodedError('providerUnavailable')),
+    signInToDirectory: (_provider, { password: entered }) =>
+      company && entered === fakeCode
+        ? Promise.resolve(company)
+        : Promise.reject(new CodedError('invalidCredentials')),
     provenIdentity: () =>
       company ? Promise.resolve(company) : Promise.reject(new CodedError('attemptExpired')),
     openInvitation: () =>

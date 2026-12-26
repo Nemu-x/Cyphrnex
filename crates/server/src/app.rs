@@ -133,6 +133,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/auth/company", get(company::result))
         .route("/api/auth/company/callback", get(company::callback))
         .route("/api/auth/company/{provider}/start", post(company::start))
+        .route(
+            "/api/auth/company/{provider}/directory",
+            post(company::sign_in_to_directory),
+        )
         .route("/api/admin/identity-providers", get(company::providers))
         .route(
             "/api/admin/identity-providers/{id}",

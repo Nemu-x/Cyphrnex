@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use sqlx::PgPool;
 
+use crate::{AppState, synchronize};
+
 const INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 /// Erases what the policies no longer allow to keep, and what has expired.
@@ -41,16 +43,27 @@ pub async fn clean_up(pool: &PgPool) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-/// Cleans up now and then every hour. Never returns.
-pub async fn run(pool: PgPool) {
+/// Cleans up and compares accounts with directories now and then every hour. Never returns.
+pub async fn run(state: AppState) {
     let mut interval = tokio::time::interval(INTERVAL);
     loop {
         interval.tick().await;
-        if let Err(error) = clean_up(&pool).await {
-            let code = error
-                .as_database_error()
-                .and_then(sqlx::error::DatabaseError::code);
-            tracing::error!(?code, "cleaning up failed");
+        log("cleaning up failed", clean_up(&state.pool).await);
+        let state = state.clone();
+        // On its own, so that an answer the library cannot handle does not end this loop.
+        let compared = tokio::spawn(async move { synchronize(&state).await }).await;
+        match compared {
+            Ok(result) => log("comparing with directories failed", result),
+            Err(_) => tracing::error!("a directory sent an invalid answer"),
         }
+    }
+}
+
+fn log(message: &str, result: Result<(), sqlx::Error>) {
+    if let Err(error) = result {
+        let code = error
+            .as_database_error()
+            .and_then(sqlx::error::DatabaseError::code);
+        tracing::error!(?code, "{message}");
     }
 }

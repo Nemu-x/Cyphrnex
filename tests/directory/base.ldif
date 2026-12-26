@@ -1,0 +1,26 @@
+dn: dc=example,dc=com
+objectClass: dcObject
+objectClass: organization
+dc: example
+o: Example Ltd
+
+dn: ou=people,dc=example,dc=com
+objectClass: organizationalUnit
+ou: people
+
+dn: cn=search,dc=example,dc=com
+objectClass: organizationalRole
+objectClass: simpleSecurityObject
+cn: search
+userPassword: synthetic search password
+
+dn: cn=Grace,ou=people,dc=example,dc=com
+objectClass: inetOrgPerson
+objectClass: syntheticUser
+cn: Grace
+sn: Synthetic
+uid: grace
+sAMAccountName: grace
+mail: grace@example.test
+userAccountControl: 512
+userPassword: synthetic directory password
