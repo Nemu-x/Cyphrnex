@@ -392,6 +392,41 @@ impl Vault {
         write(&self.0.trash_requests(&records).map_err(to_js)?)
     }
 
+    /// Requests that take records out of the trash, or erase them for good.
+    #[wasm_bindgen(js_name = trashedRequests)]
+    pub fn trashed_requests(&self, records: &str, erase: bool) -> Result<String> {
+        write(
+            &self
+                .0
+                .trashed_requests(&read::<Vec<Uuid>>(records)?, erase)
+                .map_err(to_js)?,
+        )
+    }
+
+    /// Encrypts one change of several records. `change` is JSON.
+    #[wasm_bindgen(js_name = changeRequests)]
+    pub fn change_requests(&mut self, records: &str, change: &str) -> Result<String> {
+        let records: Vec<Uuid> = read(records)?;
+        write(
+            &self
+                .0
+                .change_requests(&records, &read(change)?)
+                .map_err(to_js)?,
+        )
+    }
+
+    /// Encrypts copies of several records for another collection.
+    #[wasm_bindgen(js_name = moveRequests)]
+    pub fn move_requests(&self, records: &str, target: &str) -> Result<String> {
+        let records: Vec<Uuid> = read(records)?;
+        write(
+            &self
+                .0
+                .move_requests(&records, record_id(target)?)
+                .map_err(to_js)?,
+        )
+    }
+
     /// The request path that deletes a record.
     #[wasm_bindgen(js_name = deletionPath)]
     pub fn deletion_path(&self, record: &str) -> Result<String> {

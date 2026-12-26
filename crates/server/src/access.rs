@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::{extract::FromRequestParts, http::request::Parts};
-use cyphrnex_protocol::{AccessChange, AccessEntry, Role};
+use cyphrnex_protocol::{AccessChange, AccessEntry, ExportRule, Role};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
@@ -117,6 +117,26 @@ pub(crate) fn role_from(name: &str) -> Result<Role, ApiError> {
     ]
     .into_iter()
     .find(|role| role_name(*role) == name)
+    .ok_or(ApiError::Internal)
+}
+
+/// As with roles, the names in the database are those of the protocol.
+pub(crate) const fn export_rule_name(rule: ExportRule) -> &'static str {
+    match rule {
+        ExportRule::Everyone => "everyone",
+        ExportRule::Managers => "managers",
+        ExportRule::Nobody => "nobody",
+    }
+}
+
+pub(crate) fn export_rule_from(name: &str) -> Result<ExportRule, ApiError> {
+    [
+        ExportRule::Everyone,
+        ExportRule::Managers,
+        ExportRule::Nobody,
+    ]
+    .into_iter()
+    .find(|rule| export_rule_name(*rule) == name)
     .ok_or(ApiError::Internal)
 }
 

@@ -26,7 +26,7 @@ pub use import::{
 pub use organization::{Invitation, NewInvitation, OrganizationSummary, Person, Request, Upkeep};
 pub use qr::{QrDrawing, draw_qr_code, read_qr_codes};
 pub use vault::{
-    CollectionSummary, Draft, DraftField, DraftOtp, FieldSummary, HistoryView, LoadReport,
+    Change, CollectionSummary, Draft, DraftField, DraftOtp, FieldSummary, HistoryView, LoadReport,
     OtpSummary, PreparedSave, Revision, Summary, Vault,
 };
 

@@ -19,6 +19,8 @@ struct Fixture {
     organization: Uuid,
     collection: Uuid,
     record: Uuid,
+    /// Another one, in the trash.
+    trashed: Uuid,
     /// A second collection, where everyone who asks may write.
     open: Uuid,
     open_record: Uuid,
@@ -59,6 +61,12 @@ impl Fixture {
                 Method::PUT,
                 organization.clone(),
                 json!({"name": "New"}),
+            ),
+            (
+                "set export rule",
+                Method::PUT,
+                format!("{organization}/export-rule"),
+                json!({"rule": "nobody"}),
             ),
             (
                 "invite",
@@ -199,6 +207,54 @@ impl Fixture {
                 json!({"records": [{"record": new, "body": save}]}),
             ),
             (
+                "change records",
+                Method::PUT,
+                format!("{collection}/records"),
+                json!({"records": [{"record": self.record, "body": {
+                    "keyVersion": 1, "revision": 2, "data": bytes(100),
+                }}]}),
+            ),
+            (
+                "restore record",
+                Method::POST,
+                format!("{}/trash", record_path(self.collection, self.trashed)),
+                nothing.clone(),
+            ),
+            (
+                "erase record",
+                Method::DELETE,
+                format!("{}/trash", record_path(self.collection, self.trashed)),
+                nothing.clone(),
+            ),
+            (
+                "restore records",
+                Method::POST,
+                format!("{collection}/records/restore"),
+                json!({"records": [self.trashed]}),
+            ),
+            (
+                "erase records",
+                Method::POST,
+                format!("{collection}/records/erase"),
+                json!({"records": [self.trashed]}),
+            ),
+            (
+                "move records",
+                Method::POST,
+                format!("{collection}/records/move"),
+                json!({"moves": [{"original": self.record, "to": {
+                    "collection": self.open, "record": new, "revision": 1, "copy": save,
+                }}]}),
+            ),
+            (
+                "move records here",
+                Method::POST,
+                format!("/api/collections/{}/records/move", self.open),
+                json!({"moves": [{"original": self.open_record, "to": {
+                    "collection": self.collection, "record": new, "revision": 1, "copy": save,
+                }}]}),
+            ),
+            (
                 "trash records",
                 Method::POST,
                 format!("{collection}/records/trash"),
@@ -237,6 +293,10 @@ async fn fixture(owner: &mut Person, name: &str, domain: &str) -> (Fixture, Pers
     let collection = owner.create_collection(organization, None, false).await;
     owner.grant(collection, &[(&victim, true, true)]).await;
     let record = owner.write(collection, "Router").await;
+    let trashed = owner.write(collection, "Old router").await;
+    let path = format!("{}?revision=1", record_path(collection, trashed));
+    done(&owner.call(Method::DELETE, &path, &json!(null)).await);
+    owner.sync().await;
     let open = owner.create_collection(organization, None, false).await;
     let open_record = owner.write(open, "Printer").await;
     let group = Uuid::new_v4();
@@ -254,6 +314,7 @@ async fn fixture(owner: &mut Person, name: &str, domain: &str) -> (Fixture, Pers
         organization,
         collection,
         record,
+        trashed,
         open,
         open_record,
         group,
@@ -324,6 +385,7 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
                 "details",
                 "events",
                 "rename",
+                "set export rule",
                 "invite",
                 "withdraw",
                 "report management key",
@@ -345,6 +407,13 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
                 "report key",
                 "create record",
                 "add records",
+                "change records",
+                "restore record",
+                "erase record",
+                "restore records",
+                "erase records",
+                "move records",
+                "move records here",
                 "trash records",
                 "delete record",
                 "move record",
@@ -359,6 +428,13 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
                 "report key",
                 "create record",
                 "add records",
+                "change records",
+                "restore record",
+                "erase record",
+                "restore records",
+                "erase records",
+                "move records",
+                "move records here",
                 "trash records",
                 "delete record",
                 "move record",
@@ -440,7 +516,7 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
             denied += 1;
         }
     }
-    assert!(denied > 130, "{denied}");
+    assert!(denied > 180, "{denied}");
     assert_eq!(state(&pool).await, before);
 
     // Then what must work, each on its own copy of the data.

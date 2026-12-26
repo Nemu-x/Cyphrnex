@@ -387,6 +387,9 @@ impl Vault {
         {
             return Err(ClientError::UnknownRecord);
         }
+        if collections.iter().any(|id| !self.exports(*id)) {
+            return Err(ClientError::NotAllowed);
+        }
         let records: Vec<_> = self
             .entries
             .values()

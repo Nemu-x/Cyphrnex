@@ -9,6 +9,7 @@ mod attempts;
 mod audit_04;
 mod authorization;
 mod basics;
+mod bulk;
 mod company;
 mod connection;
 mod directory;
@@ -19,6 +20,7 @@ mod import;
 mod mail;
 mod password;
 mod review;
+mod routes;
 mod teams;
 mod upgrade;
 

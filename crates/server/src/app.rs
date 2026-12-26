@@ -209,6 +209,10 @@ pub fn router(state: AppState) -> Router {
                 .delete(organizations::delete),
         )
         .route(
+            "/api/organizations/{organization}/export-rule",
+            put(organizations::set_export_rule),
+        )
+        .route(
             "/api/organizations/{organization}/events",
             get(events::of_organization),
         )
@@ -269,7 +273,22 @@ pub fn router(state: AppState) -> Router {
             post(collections::report_key),
         )
         .route("/api/vault", get(vault::read))
-        .route("/api/collections/{collection}/records", post(vault::add))
+        .route(
+            "/api/collections/{collection}/records",
+            post(vault::add).put(vault::change_several),
+        )
+        .route(
+            "/api/collections/{collection}/records/move",
+            post(vault::relocate_several),
+        )
+        .route(
+            "/api/collections/{collection}/records/restore",
+            post(vault::restore_several),
+        )
+        .route(
+            "/api/collections/{collection}/records/erase",
+            post(vault::erase_several),
+        )
         .route(
             "/api/collections/{collection}/records/trash",
             post(vault::delete_several),

@@ -63,6 +63,7 @@ kinds! {
     OrganizationDeleted = "organizationDeleted",
     // One organization.
     OrganizationRenamed = "organizationRenamed",
+    ExportRuleChanged = "exportRuleChanged",
     MemberInvited = "memberInvited",
     MemberInvitationWithdrawn = "memberInvitationWithdrawn",
     InvitationAccepted = "invitationAccepted",

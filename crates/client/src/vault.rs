@@ -1,6 +1,6 @@
 //! The decrypted vault, kept in memory until it is dropped.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use cyphrnex_crypto::{
     AccountContext, AccountKey, CollectionContext, CollectionKey, EncryptedRecord, RecordContext,
@@ -8,7 +8,8 @@ use cyphrnex_crypto::{
     unwrap_personal_key,
 };
 use cyphrnex_protocol::{
-    self as protocol, MAX_BATCH, MoveRecord, SaveRecord, TrashRecord, TrashRecords,
+    self as protocol, AddRecord, ExportRule, MAX_BATCH, MoveOne, MoveRecord, SaveRecord,
+    TrashRecord,
 };
 use cyphrnex_vault::{ExposeSecret, Field, FieldKind, Item, ItemKind, SecretString, TotpConfig};
 use serde::{Deserialize, Serialize};
@@ -225,6 +226,8 @@ pub struct CollectionSummary {
     pub writes: bool,
     /// Whether access can be managed.
     pub shares: bool,
+    /// Whether the organization allows to export the records.
+    pub exports: bool,
 }
 
 pub(crate) struct Entry {
@@ -467,10 +470,31 @@ impl Vault {
                 outdated: open.shared.as_ref().is_some_and(|shared| shared.outdated),
                 writes: open.writes,
                 shares: open.shared.as_ref().is_some_and(|shared| shared.shares),
+                exports: self.may_export(open),
             })
             .collect();
         collections.sort_by(|a, b| (a.organization, &a.name).cmp(&(b.organization, &b.name)));
         collections
+    }
+
+    /// Follows the rule of the organization. Not a barrier: whoever reads a record can copy it.
+    fn may_export(&self, collection: &OpenCollection) -> bool {
+        let Some(shared) = &collection.shared else {
+            return true;
+        };
+        let organization = self.organizations.get(&shared.organization);
+        match organization.map(|organization| organization.export_rule) {
+            Some(ExportRule::Everyone) => true,
+            Some(ExportRule::Managers) => shared.shares,
+            Some(ExportRule::Nobody) | None => false,
+        }
+    }
+
+    /// Whether the records of a collection may be saved in a file.
+    pub fn exports(&self, collection: Uuid) -> bool {
+        self.collections
+            .get(&collection)
+            .is_some_and(|open| self.may_export(open))
     }
 
     fn personal_collection(&self) -> Option<Uuid> {
@@ -521,34 +545,98 @@ impl Vault {
             .ok_or(ClientError::UnknownRecord)
     }
 
-    /// Requests that move records to the trash, one per collection and batch.
-    pub fn trash_requests(&self, records: &[Uuid]) -> Result<Vec<Request>, ClientError> {
-        let mut by_collection: BTreeMap<Uuid, Vec<TrashRecord>> = BTreeMap::new();
+    /// Sorts records by collection. Those that are already where they should go are left
+    /// out, so that repeating a request that failed halfway only needs the rest.
+    fn by_collection(
+        &self,
+        records: &[Uuid],
+        trashed: bool,
+    ) -> Result<BTreeMap<Uuid, BTreeSet<Uuid>>, ClientError> {
+        let mut sorted: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
         for record in records {
             let entry = self.entries.get(record).ok_or(ClientError::UnknownRecord)?;
-            // Repeating a request that failed halfway only needs the rest.
-            if entry.deleted_at.is_some() {
+            if entry.deleted_at.is_some() == trashed {
+                sorted.entry(entry.collection).or_default().insert(*record);
+            }
+        }
+        Ok(sorted)
+    }
+
+    /// Requests that move records to the trash, one per collection and batch.
+    pub fn trash_requests(&self, records: &[Uuid]) -> Result<Vec<Request>, ClientError> {
+        let mut requests = Vec::new();
+        for (collection, records) in self.by_collection(records, false)? {
+            let mut messages = Vec::new();
+            for record in records {
+                let (_, revision) = self.location(record)?;
+                messages.push(message(&TrashRecord { record, revision })?);
+            }
+            requests.extend(batches("POST", collection, "/trash", "records", messages));
+        }
+        Ok(requests)
+    }
+
+    /// Requests that take records out of the trash, or erase them for good.
+    pub fn trashed_requests(
+        &self,
+        records: &[Uuid],
+        erase: bool,
+    ) -> Result<Vec<Request>, ClientError> {
+        let path = if erase { "/erase" } else { "/restore" };
+        let mut requests = Vec::new();
+        for (collection, records) in self.by_collection(records, true)? {
+            let messages = records.iter().map(message).collect::<Result<_, _>>()?;
+            requests.extend(batches("POST", collection, path, "records", messages));
+        }
+        Ok(requests)
+    }
+
+    /// Encrypts the same change of several records. Call [`Self::commit`] for each record of
+    /// a request once it is stored. Records that already look like that are left out.
+    pub fn change_requests(
+        &mut self,
+        records: &[Uuid],
+        change: &Change,
+    ) -> Result<Vec<Request>, ClientError> {
+        let mut requests = Vec::new();
+        for (collection, records) in self.by_collection(records, false)? {
+            let mut messages = Vec::new();
+            for record in records {
+                let entry = &self.entries[&record];
+                let revision = entry.revision + 1;
+                let mut item = entry.item.clone();
+                if change.apply(&mut item) {
+                    let body = self.seal(record, collection, revision, item)?.body;
+                    messages.push(message(&AddRecord { record, body })?);
+                }
+            }
+            requests.extend(batches("PUT", collection, "", "records", messages));
+        }
+        Ok(requests)
+    }
+
+    /// Encrypts copies of several records for another collection, see
+    /// [`Self::prepare_move`]. Records that are already there are left out.
+    pub fn move_requests(
+        &self,
+        records: &[Uuid],
+        target: Uuid,
+    ) -> Result<Vec<Request>, ClientError> {
+        let mut requests = Vec::new();
+        for (collection, records) in self.by_collection(records, false)? {
+            if collection == target {
                 continue;
             }
-            let (collection, revision) = self.location(*record)?;
-            let old = TrashRecord {
-                record: *record,
-                revision,
-            };
-            by_collection.entry(collection).or_default().push(old);
-        }
-        let mut requests = Vec::new();
-        for (collection, records) in by_collection {
-            for batch in records.chunks(MAX_BATCH) {
-                let path = format!("/api/collections/{collection}/records/trash");
-                let records = batch.to_vec();
-                let body = serde_json::to_value(TrashRecords { records });
-                requests.push(Request {
-                    method: "POST",
-                    path,
-                    body: body.map_err(|_| ClientError::TooLarge)?,
-                });
+            // Refused before anything is sent, not halfway.
+            if !self.collections[&collection].writes {
+                return Err(ClientError::NotAllowed);
             }
+            let mut messages = Vec::new();
+            for original in records {
+                let to = self.prepare_move(original, target)?;
+                messages.push(message(&MoveOne { original, to })?);
+            }
+            requests.extend(batches("POST", collection, "/move", "moves", messages));
         }
         Ok(requests)
     }
@@ -815,6 +903,74 @@ impl Vault {
     pub fn remove(&mut self, record: Uuid) {
         self.entries.remove(&record);
         self.pending.remove(&record);
+    }
+}
+
+/// The server accepts requests of up to 1 MB.
+const MAX_BATCH_LENGTH: usize = 700_000;
+
+fn message(value: &impl Serialize) -> Result<serde_json::Value, ClientError> {
+    serde_json::to_value(value).map_err(|_| ClientError::TooLarge)
+}
+
+/// Splits a list into requests that the server accepts.
+fn batches(
+    method: &'static str,
+    collection: Uuid,
+    path: &str,
+    name: &str,
+    messages: Vec<serde_json::Value>,
+) -> Vec<Request> {
+    let mut lists: Vec<(usize, Vec<serde_json::Value>)> = Vec::new();
+    for message in messages {
+        let length = message.to_string().len();
+        match lists.last_mut() {
+            Some((total, list))
+                if list.len() < MAX_BATCH && *total + length <= MAX_BATCH_LENGTH =>
+            {
+                *total += length;
+                list.push(message);
+            }
+            _ => lists.push((length, vec![message])),
+        }
+    }
+    lists
+        .into_iter()
+        .map(|(_, list)| Request {
+            method,
+            path: format!("/api/collections/{collection}/records{path}"),
+            body: serde_json::Value::Object([(name.to_owned(), list.into())].into_iter().collect()),
+        })
+        .collect()
+}
+
+/// A change of several records at once. Tags are compared exactly.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Change {
+    /// The new favorite mark, or none to keep it.
+    #[serde(default)]
+    pub favorite: Option<bool>,
+    /// Tags to add.
+    #[serde(default)]
+    pub add_tags: Vec<String>,
+    /// Tags to remove.
+    #[serde(default)]
+    pub remove_tags: Vec<String>,
+}
+
+impl Change {
+    /// Returns whether anything is different now.
+    fn apply(&self, item: &mut Item) -> bool {
+        let before = (item.favorite, item.tags.clone());
+        item.favorite = self.favorite.unwrap_or(item.favorite);
+        item.tags.retain(|tag| !self.remove_tags.contains(tag));
+        for tag in trimmed(self.add_tags.clone()) {
+            if !item.tags.contains(&tag) {
+                item.tags.push(tag);
+            }
+        }
+        before != (item.favorite, item.tags.clone())
     }
 }
 
