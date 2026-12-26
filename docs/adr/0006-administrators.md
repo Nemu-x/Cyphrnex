@@ -22,7 +22,7 @@ All of them are configured in the administration, and all of them only prove ide
 | Protocol | Notes |
 | --- | --- |
 | OpenID Connect | Done, see [ADR 0010](0010-company-sign-in.md). Covers Microsoft Entra ID, Keycloak, Authentik, Google |
-| LDAP and Active Directory | Sign-in, groups, and disabling accounts that disappear |
+| LDAP and Active Directory | Done, see [ADR 0011](0011-directories.md). Sign-in, limited to a group if wanted, and disabling accounts that disappear |
 | SAML 2.0 | Last. Its XML signatures have a long history of severe flaws, and common libraries bring C code. Needs its own ADR and library review |
 
 A directory can narrow rights automatically, but an unreachable directory never widens them.

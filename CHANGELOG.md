@@ -6,6 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- Sign-in with the password of a directory (LDAP, Active Directory), in addition to the master password. Accounts of people who left can be disabled automatically
+- `certs/ca.crt` for an internal certificate authority
 - Sign-in with company accounts through OpenID Connect, for example Microsoft Entra ID, in addition to the master password. Optionally required, optionally for creating accounts without an invitation
 - Organizations: roles, groups, nested collections, invitations by link, moving records between collections
 - Inspection of access with reasons, and a preview before anyone gains access
