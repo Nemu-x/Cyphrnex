@@ -12,6 +12,7 @@ mod backups;
 mod collections;
 mod company;
 mod config;
+mod directory;
 mod error;
 mod events;
 mod factors;
@@ -27,6 +28,7 @@ mod vault;
 
 pub use admin::{grant_administrator, reset_second_factor_of};
 pub use app::{AppState, SetupError, router};
+pub use company::synchronize;
 pub use config::{Config, ConfigError};
 
 /// Database migrations, applied at startup.

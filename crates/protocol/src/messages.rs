@@ -170,6 +170,8 @@ messages! {
         id: Uuid,
         /// Its name.
         name: String,
+        /// Whether it is a directory, which needs name and password here.
+        directory: bool,
     }
 
     /// Where to go for signing in at the company.
@@ -190,6 +192,24 @@ messages! {
         registers: bool,
     }
 
+    /// Name and password for a directory. This password is not the master password.
+    DirectorySignIn {
+        /// Email address or name in the directory.
+        name: String,
+        /// The password in the directory.
+        password: Secret,
+    }
+
+    /// How to find people in a directory (LDAP, Active Directory).
+    Directory {
+        /// Where to search, for example `dc=example,dc=com`.
+        base: String,
+        /// Who may sign in, for example `(objectClass=person)`.
+        filter: String,
+        /// Whether to disable accounts of people who are missing or disabled there.
+        disables: bool,
+    }
+
     /// An identity provider, for administrators. Without its secret.
     IdentityProvider {
         /// The provider.
@@ -200,6 +220,9 @@ messages! {
         issuer: String,
         /// Identifies this server at the provider.
         client_id: String,
+        /// Only for directories. The issuer is their address then, and client ID and secret
+        /// are those of an account for searching.
+        directory: Option<Directory>,
         /// Accepted domains of email addresses.
         domains: Vec<String>,
         /// Whether to believe addresses that are not marked as verified.
@@ -220,6 +243,9 @@ messages! {
         client_id: String,
         /// Proves it. Without one, the stored secret stays.
         client_secret: Option<Secret>,
+        /// Only for directories. The issuer is their address then, and client ID and secret
+        /// are those of an account for searching.
+        directory: Option<Directory>,
         /// Accepted domains of email addresses.
         domains: Vec<String>,
         /// Whether to believe addresses that are not marked as verified.

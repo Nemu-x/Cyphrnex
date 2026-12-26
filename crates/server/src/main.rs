@@ -66,7 +66,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
 
     let state = AppState::new(&config, pool.clone()).await?;
 
-    tokio::spawn(maintenance::run(pool.clone()));
+    tokio::spawn(maintenance::run(state.clone()));
 
     let listener = TcpListener::bind(config.bind).await?;
     tracing::info!(address = %listener.local_addr()?, "listening");

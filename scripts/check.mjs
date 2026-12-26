@@ -7,6 +7,7 @@
 // "could not run", never as passed.
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { startDirectory, stopDirectory } from './test-directory.mjs';
 
 const database = 'cyphrnex-check-db';
 const image = /image: (postgres:\S+)/.exec(readFileSync('deploy/docker/compose.yaml', 'utf8'))[1];
@@ -66,6 +67,7 @@ if (started.code !== 0) {
 }
 const environment = {
   DATABASE_URL: 'postgres://postgres:synthetic@127.0.0.1:55433/postgres',
+  ...startDirectory(),
 };
 
 const results = [];
@@ -84,4 +86,5 @@ for (const group of groups) {
 }
 if (!withStack) console.log('skipped       Docker stack and browsers');
 await run(`docker rm --force ${database}`);
+stopDirectory();
 process.exitCode = results.every((state) => state === 'passed') ? 0 : 1;

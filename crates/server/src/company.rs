@@ -1,7 +1,7 @@
-//! Signing in through an identity provider of a company, with OpenID Connect.
+//! Signing in through an identity provider of a company, with OpenID Connect or a directory.
 //!
 //! It only proves who somebody is. The vault still opens with the master password alone,
-//! because no provider may hold a key. See ADR 0010.
+//! because no provider may hold a key. See ADR 0010 and ADR 0011.
 
 use std::time::Duration;
 
@@ -12,8 +12,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use cyphrnex_protocol::{
-    CompanyRedirect, IdentityProvider, ProvenIdentity, ProviderChoice, SaveIdentityProvider,
-    normalize_email,
+    CompanyRedirect, Directory, DirectorySignIn, IdentityProvider, ProvenIdentity, ProviderChoice,
+    SaveIdentityProvider, normalize_email,
 };
 use openidconnect::{
     AuthType, AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, Nonce,
@@ -27,11 +27,13 @@ use serde::Deserialize;
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::{
     AppState, SetupError,
     access::{Administrator, ConfirmedAdministrator},
     auth::client_address,
+    directory::{self, Connection},
     error::ApiError,
     events::{Event, Kind},
     limits::{Attempts, Limiter},
@@ -45,6 +47,8 @@ const COOKIE: &str = "__Host-cyphrnex-company";
 const CALLBACK: &str = "/api/auth/company/callback";
 /// Starting makes the server send requests, so it is limited for each address.
 const MAX_STARTS: u32 = 30;
+/// Wrong passwords for one name in a directory. Few, because directories lock people out.
+const MAX_GUESSES: u32 = 5;
 /// Tokens signed with a shared secret are never accepted.
 const ALGORITHMS: [Algorithm; 9] = [
     Algorithm::RsaSsaPkcs1V15Sha256,
@@ -102,9 +106,66 @@ impl CompanyState {
 struct Provider {
     issuer: String,
     client_id: String,
-    client_secret: ClientSecret,
+    client_secret: Zeroizing<String>,
     domains: Vec<String>,
     trusts_email: bool,
+    directory: Option<Directory>,
+}
+
+impl Provider {
+    fn connection(&self) -> Option<Connection> {
+        Some(Connection {
+            address: self.issuer.clone(),
+            account: self.client_id.clone(),
+            password: self.client_secret.clone(),
+            directory: self.directory.clone()?,
+        })
+    }
+
+    /// Decides whether to believe who somebody is.
+    fn accept(
+        &self,
+        provider: Uuid,
+        subject: &str,
+        email: Option<&str>,
+        verified: Option<bool>,
+    ) -> Result<Proven, ApiError> {
+        let refused = |reason| refuse(provider, reason);
+        let email = email
+            .and_then(normalize_email)
+            .ok_or_else(|| refused("no email address"))?;
+        if !verified.unwrap_or(self.trusts_email) {
+            return Err(refused("the email address is not verified"));
+        }
+        let domain = email.rsplit('@').next().unwrap_or_default();
+        if !self.domains.iter().any(|allowed| allowed == domain) {
+            return Err(refused("the domain is not allowed"));
+        }
+        if subject.is_empty() || subject.len() > 255 {
+            return Err(refused("the subject is invalid"));
+        }
+        Ok(Proven {
+            provider,
+            subject: subject.to_owned(),
+            email,
+        })
+    }
+}
+
+fn refuse(provider: Uuid, reason: &'static str) -> ApiError {
+    tracing::warn!(%provider, reason, "refused a company sign-in");
+    ApiError::InvalidCredentials
+}
+
+fn directory_from(row: &PgRow) -> Result<Option<Directory>, sqlx::Error> {
+    let base: Option<String> = row.try_get("directory_base")?;
+    let filter: Option<String> = row.try_get("directory_filter")?;
+    let disables = row.try_get("directory_disables")?;
+    Ok(base.zip(filter).map(|(base, filter)| Directory {
+        base,
+        filter,
+        disables,
+    }))
 }
 
 async fn load(state: &AppState, provider: Uuid) -> Result<Provider, ApiError> {
@@ -120,11 +181,13 @@ async fn load(state: &AppState, provider: Uuid) -> Result<Provider, ApiError> {
     Ok(Provider {
         issuer: row.try_get("issuer")?,
         client_id: row.try_get("client_id")?,
-        client_secret: ClientSecret::new(
-            String::from_utf8(secret.to_vec()).map_err(|_| ApiError::Internal)?,
-        ),
+        client_secret: std::str::from_utf8(&secret)
+            .map_err(|_| ApiError::Internal)?
+            .to_owned()
+            .into(),
         domains: row.try_get("domains")?,
         trusts_email: row.try_get("trusts_email")?,
+        directory: directory_from(&row)?,
     })
 }
 
@@ -172,12 +235,16 @@ fn auth_type(metadata: &CoreProviderMetadata) -> AuthType {
 
 macro_rules! client {
     ($state:expr, $metadata:expr, $id:expr, $secret:expr) => {
-        CoreClient::from_provider_metadata($metadata.clone(), ClientId::new($id), Some($secret))
-            .set_auth_type(auth_type(&$metadata))
-            .set_redirect_uri(
-                RedirectUrl::new(format!("{}{CALLBACK}", $state.origin))
-                    .map_err(|_| ApiError::Internal)?,
-            )
+        CoreClient::from_provider_metadata(
+            $metadata.clone(),
+            ClientId::new($id),
+            Some(ClientSecret::new($secret.to_string())),
+        )
+        .set_auth_type(auth_type(&$metadata))
+        .set_redirect_uri(
+            RedirectUrl::new(format!("{}{CALLBACK}", $state.origin))
+                .map_err(|_| ApiError::Internal)?,
+        )
     };
 }
 
@@ -207,17 +274,21 @@ pub(crate) fn used(state: &AppState, headers: &HeaderMap) {
 pub(crate) async fn choices(
     connection: &mut PgConnection,
 ) -> Result<Vec<ProviderChoice>, ApiError> {
-    sqlx::query("SELECT id, name FROM identity_providers WHERE enabled ORDER BY name")
-        .fetch_all(connection)
-        .await?
-        .iter()
-        .map(|row| {
-            Ok(ProviderChoice {
-                id: row.try_get("id")?,
-                name: row.try_get("name")?,
-            })
+    sqlx::query(
+        "SELECT id, name, directory_base IS NOT NULL AS directory
+         FROM identity_providers WHERE enabled ORDER BY name",
+    )
+    .fetch_all(connection)
+    .await?
+    .iter()
+    .map(|row| {
+        Ok(ProviderChoice {
+            id: row.try_get("id")?,
+            name: row.try_get("name")?,
+            directory: row.try_get("directory")?,
         })
-        .collect()
+    })
+    .collect()
 }
 
 pub(crate) async fn start(
@@ -233,6 +304,9 @@ pub(crate) async fn start(
         return Err(ApiError::TooManyAttempts);
     }
     let known = load(&state, provider).await?;
+    if known.directory.is_some() {
+        return Err(ApiError::NotFound);
+    }
     let metadata = discover(&state, &known.issuer).await?;
     let client = client!(state, metadata, known.client_id, known.client_secret);
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
@@ -254,6 +328,104 @@ pub(crate) async fn start(
     });
     let body = Json(CompanyRedirect { url: url.into() });
     Ok(([(header::SET_COOKIE, set_cookie(attempt)?)], body).into_response())
+}
+
+/// Proves an identity with the password of the directory. Unlike the master password, the
+/// server sees it, so it must be another one.
+pub(crate) async fn sign_in_to_directory(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(provider): Path<Uuid>,
+    Json(body): Json<DirectorySignIn>,
+) -> Result<Response, ApiError> {
+    let name = body.name.trim();
+    if name.is_empty() || name.len() > 254 || body.password.len() > 1000 {
+        return Err(ApiError::BadRequest);
+    }
+    let known = load(&state, provider).await?;
+    let connection = known.connection().ok_or(ApiError::NotFound)?;
+    let limiter = &state.company.limiter;
+    let guesses = format!("{provider} {}", name.to_lowercase());
+    if !limiter.allow(client_address(&headers), MAX_STARTS) || !limiter.allow(&guesses, MAX_GUESSES)
+    {
+        return Err(ApiError::TooManyAttempts);
+    }
+    let person = connection
+        .verify(name, &body.password)
+        .await
+        .map_err(|error| {
+            tracing::warn!(%provider, %error, "a directory could not be asked");
+            ApiError::ProviderUnavailable
+        })?
+        .ok_or_else(|| refuse(provider, "unknown, disabled or wrong password"))?;
+    let proven = known.accept(provider, &person.identifier, person.email.as_deref(), None)?;
+    limiter.reset(&guesses);
+    let cookie = set_cookie(state.company.proven.insert(proven))?;
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
+}
+
+/// Disables the accounts of people who left the directory. Never enables anybody, and
+/// leaves administrators alone. If a directory does not answer, nothing changes.
+pub async fn synchronize(state: &AppState) -> Result<(), sqlx::Error> {
+    let providers: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM identity_providers
+         WHERE enabled AND directory_disables AND directory_base IS NOT NULL",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    for provider in providers {
+        let subjects: Vec<String> = sqlx::query_scalar(
+            "SELECT subject FROM identities JOIN accounts a ON a.id = account_id
+             WHERE provider_id = $1 AND NOT disabled AND NOT administrator",
+        )
+        .bind(provider)
+        .fetch_all(&state.pool)
+        .await?;
+        if subjects.is_empty() {
+            continue;
+        }
+        let missing = match load(state, provider).await.map(|known| known.connection()) {
+            Ok(Some(connection)) => connection.missing(&subjects).await.ok(),
+            _ => None,
+        };
+        let Some(missing) = missing else {
+            tracing::warn!(%provider, "a directory could not be compared with the accounts");
+            continue;
+        };
+        for subject in missing {
+            disable(state, provider, &subject).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn disable(state: &AppState, provider: Uuid, subject: &str) -> Result<(), sqlx::Error> {
+    let mut transaction = state.pool.begin().await?;
+    let account: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE accounts SET disabled = true FROM identities
+         WHERE provider_id = $1 AND subject = $2 AND account_id = id
+           AND NOT disabled AND NOT administrator
+         RETURNING id",
+    )
+    .bind(provider)
+    .bind(subject)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let Some(account) = account else {
+        return Ok(());
+    };
+    sqlx::query("DELETE FROM sessions WHERE account_id = $1")
+        .bind(account)
+        .execute(&mut *transaction)
+        .await?;
+    Event::on_server(Kind::AccountChanged)
+        .subject(account)
+        .detail("disabled directory")
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    tracing::warn!(%provider, %account, "disabled an account that is missing in the directory");
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -298,14 +470,11 @@ async fn finish(state: &AppState, headers: &HeaderMap, answer: Answer) -> Result
     if known.issuer != started.metadata.issuer().as_str() {
         return Err(ApiError::AttemptExpired);
     }
-    let refused = |reason: &'static str| {
-        tracing::warn!(provider = %started.provider, reason, "refused a company sign-in");
-        ApiError::InvalidCredentials
-    };
+    let refused = |reason| refuse(started.provider, reason);
     let client = client!(
         state,
         started.metadata,
-        known.client_id,
+        known.client_id.clone(),
         known.client_secret
     );
     let tokens = client
@@ -320,27 +489,12 @@ async fn finish(state: &AppState, headers: &HeaderMap, answer: Answer) -> Result
         .ok_or_else(|| refused("no identity token"))?
         .claims(&verifier, &started.nonce)
         .map_err(|_| refused("the identity token is invalid"))?;
-    let email = claims
-        .email()
-        .and_then(|email| normalize_email(email.as_str()))
-        .ok_or_else(|| refused("no email address"))?;
-    let verified = claims.email_verified().unwrap_or(known.trusts_email);
-    if !verified {
-        return Err(refused("the email address is not verified"));
-    }
-    let domain = email.rsplit('@').next().unwrap_or_default();
-    if !known.domains.iter().any(|allowed| allowed == domain) {
-        return Err(refused("the domain is not allowed"));
-    }
-    let subject = claims.subject().as_str();
-    if subject.is_empty() || subject.len() > 255 {
-        return Err(refused("the subject is invalid"));
-    }
-    Ok(Proven {
-        provider: started.provider,
-        subject: subject.to_owned(),
-        email,
-    })
+    known.accept(
+        started.provider,
+        claims.subject().as_str(),
+        claims.email().map(|email| email.as_str()),
+        claims.email_verified(),
+    )
 }
 
 /// Tells the browser that was at the provider what comes next.
@@ -474,6 +628,7 @@ fn provider_from(row: &PgRow) -> Result<IdentityProvider, ApiError> {
         name: row.try_get("name")?,
         issuer: row.try_get("issuer")?,
         client_id: row.try_get("client_id")?,
+        directory: directory_from(row)?,
         domains: row.try_get("domains")?,
         trusts_email: row.try_get("trusts_email")?,
         registers: row.try_get("registers")?,
@@ -493,6 +648,14 @@ pub(crate) async fn providers(
         .map(provider_from)
         .collect::<Result<_, _>>()
         .map(Json)
+}
+
+fn is_directory(address: &str, directory: &Directory) -> bool {
+    directory::is_address(address)
+        && (1..=500).contains(&directory.base.len())
+        && (1..=1000).contains(&directory.filter.len())
+        && directory.filter.starts_with('(')
+        && directory.filter.ends_with(')')
 }
 
 fn check_domain(domain: &str) -> Result<String, ApiError> {
@@ -525,12 +688,12 @@ pub(crate) async fn save(
         && (1..=500).contains(&client_id.len())
         && (1..=50).contains(&domains.len())
         && body.issuer.len() <= 500
-        && is_secure(&body.issuer);
+        && body.directory.as_ref().map_or_else(
+            || is_secure(&body.issuer),
+            |d| is_directory(&body.issuer, d),
+        );
     if !valid {
         return Err(ApiError::BadRequest);
-    }
-    if body.enabled {
-        discover(&state, &body.issuer).await?;
     }
     let sealed = body
         .client_secret
@@ -577,14 +740,43 @@ pub(crate) async fn save(
     if taken {
         return Err(ApiError::Conflict);
     }
+    if body.enabled {
+        match body.directory.clone() {
+            None => {
+                discover(&state, &body.issuer).await?;
+            }
+            Some(directory) => {
+                let password = state
+                    .secret
+                    .open(Purpose::IdentityProvider, &secret, provider)?;
+                let connection = Connection {
+                    address: body.issuer.clone(),
+                    account: client_id.to_owned(),
+                    password: std::str::from_utf8(&password)
+                        .map_err(|_| ApiError::Internal)?
+                        .to_owned()
+                        .into(),
+                    directory,
+                };
+                connection
+                    .check()
+                    .await
+                    .map_err(|_| ApiError::ProviderUnavailable)?;
+            }
+        }
+    }
     sqlx::query(
         "INSERT INTO identity_providers
-            (id, name, issuer, client_id, client_secret, domains, trusts_email, registers, enabled)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            (id, name, issuer, client_id, client_secret, domains, trusts_email, registers, enabled,
+             directory_base, directory_filter, directory_disables)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, coalesce($12, false))
          ON CONFLICT (id) DO UPDATE SET name = excluded.name, issuer = excluded.issuer,
             client_id = excluded.client_id, client_secret = excluded.client_secret,
             domains = excluded.domains, trusts_email = excluded.trusts_email,
-            registers = excluded.registers, enabled = excluded.enabled",
+            registers = excluded.registers, enabled = excluded.enabled,
+            directory_base = excluded.directory_base,
+            directory_filter = excluded.directory_filter,
+            directory_disables = excluded.directory_disables",
     )
     .bind(provider)
     .bind(name)
@@ -595,6 +787,9 @@ pub(crate) async fn save(
     .bind(body.trusts_email)
     .bind(body.registers)
     .bind(body.enabled)
+    .bind(body.directory.as_ref().map(|directory| &directory.base))
+    .bind(body.directory.as_ref().map(|directory| &directory.filter))
+    .bind(body.directory.as_ref().map(|directory| directory.disables))
     .execute(&mut *transaction)
     .await?;
     Event::by(administrator.id(), Kind::IdentityProviderChanged)

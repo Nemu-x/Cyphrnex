@@ -15,6 +15,7 @@ cyphrnex-protocol.workspace = true
 data-encoding.workspace = true
 getrandom.workspace = true
 hkdf.workspace = true
+ldap3.workspace = true
 openidconnect.workspace = true
 reqwest.workspace = true
 serde.workspace = true
