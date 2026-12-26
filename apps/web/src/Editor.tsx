@@ -11,6 +11,8 @@ import { IconButton } from '@cyphrnex/ui';
 import {
   Generator,
   isMultiline,
+  isTemplate,
+  isTemplateTag,
   SecretInput,
   templates,
   useCollectionNames,
@@ -78,6 +80,11 @@ export function Editor({ vault, source, collection: suggested, onSaved, onCancel
   // What the form started from. The list may load a newer state while it is open.
   const [revision] = useState(record?.revision);
   const [kind, setKind] = useState(typeof source === 'string' ? source : source.kind);
+  // Records of people with a certain tag. Their concealed values are never copied.
+  const [ownTemplates] = useState(() =>
+    record ? [] : vault.records().filter((known) => known.deletedAt === null && isTemplate(known)),
+  );
+  const [template, setTemplate] = useState('');
   const writable = vault.collections().filter(({ writes }) => writes);
   const collectionNames = useCollectionNames(vault);
   // Never a shared one that nobody asked for: others would read what is saved there.
@@ -108,6 +115,24 @@ export function Editor({ vault, source, collection: suggested, onSaved, onCancel
 
   function change(key: number, update: Partial<EditedField>) {
     setFields(fields.map((field) => (field.key === key ? { ...field, ...update } : field)));
+  }
+
+  function applyTemplate(chosen: string) {
+    const from = ownTemplates.find((known) => known.id === chosen);
+    setTemplate(from ? chosen : '');
+    if (!from) return;
+    setKind(from.kind);
+    setUrls(from.urls.join('\n'));
+    setTags(from.tags.filter((tag) => !isTemplateTag(tag)).join(', '));
+    setFields(
+      storedFields(from).map(({ key, name, concealed, value, custom }) => ({
+        key,
+        name,
+        concealed,
+        value: value ?? '',
+        custom,
+      })),
+    );
   }
 
   async function save() {
@@ -153,6 +178,25 @@ export function Editor({ vault, source, collection: suggested, onSaved, onCancel
       }}
     >
       <h1>{t(record ? 'editor.editTitle' : 'editor.newTitle')}</h1>
+      {ownTemplates.length > 0 && (
+        <div className="form-field">
+          <label htmlFor={`${id}-template`}>{t('editor.template')}</label>
+          <select
+            id={`${id}-template`}
+            value={template}
+            onChange={(event) => {
+              applyTemplate(event.target.value);
+            }}
+          >
+            <option value="">{t('editor.noTemplate')}</option>
+            {ownTemplates.map((known) => (
+              <option key={known.id} value={known.id}>
+                {known.title}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       {!record && (
         <div className="form-field">
           <label htmlFor={`${id}-kind`}>{t('editor.kind')}</label>
@@ -163,6 +207,7 @@ export function Editor({ vault, source, collection: suggested, onSaved, onCancel
               const next = recordKinds.find((known) => known === event.target.value);
               if (!next) return;
               setKind(next);
+              setTemplate('');
               // Values entered so far stay if the new kind has the same field.
               setFields(
                 templateFields(next).map((field) => ({
@@ -376,6 +421,7 @@ export function Editor({ vault, source, collection: suggested, onSaved, onCancel
             setTags(event.target.value);
           }}
         />
+        <p className="hint">{t('editor.templateHint')}</p>
       </div>
       <label className="choice">
         <input

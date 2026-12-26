@@ -217,6 +217,43 @@ export const en = {
     rejected_other:
       '{{count}} items could not be verified and are hidden. The server returned modified or outdated data.',
   },
+  search: {
+    filter: 'Filter and sort',
+    order: 'Order',
+    name: 'By name',
+    newest: 'Last changed first',
+    oldest: 'Longest unchanged first',
+    withCode: 'With one-time codes',
+    withoutCode: 'Without one-time codes',
+    withNotes: 'With notes',
+    old: 'Not changed for a year',
+    hint: 'In the search field, all words have to match. Also possible: "exact words", tag:work, user:alice, url:example, title:mail, type:server, is:favorite, older:90 (days). A minus excludes: -tag:work.',
+  },
+  bulk: {
+    start: 'Select several',
+    end: 'End selection',
+    all: 'Select all shown',
+    title: 'Selected records',
+    count_one: '{{count}} record selected',
+    count_other: '{{count}} records selected',
+    trash: 'Move to trash',
+    move: 'Move…',
+    tag: 'Tags…',
+    favorite: 'Mark as favorite',
+    unfavorite: 'Remove from favorites',
+    addTag: 'Add this tag',
+    removeTag: 'Remove a tag',
+    apply: 'Apply',
+    eraseQuestion_one: 'Delete {{count}} record and its earlier versions? This cannot be undone.',
+    eraseQuestion_other:
+      'Delete {{count}} records and their earlier versions? This cannot be undone.',
+    failed: '{{reason}} Some of the records may have been changed already.',
+  },
+  exportRule: {
+    everyone: 'Everyone, what they can read',
+    managers: 'Only people who manage access to a collection',
+    nobody: 'Nobody',
+  },
   kind: {
     websiteLogin: 'Website logins',
     applicationLogin: 'Application logins',
@@ -265,6 +302,10 @@ export const en = {
     title: 'Title',
     urls: 'Websites, one per line',
     tags: 'Tags, separated by commas',
+    template: 'Your template',
+    noTemplate: 'None',
+    templateHint:
+      'A record with the tag “template” is offered as a template for new records. Concealed values are not copied from it.',
     unchanged: 'Unchanged',
     fieldName: 'Field name',
     fieldValue: 'Value',
@@ -432,6 +473,10 @@ export const en = {
     manageAccess: 'Manage',
     noShareRight:
       'You see who has access, but only people who manage this collection can change it.',
+    exportRule: 'Who may export records',
+    exportSubmit: 'Save rule',
+    exportHint:
+      'Applies to encrypted exports in Cyphrnex. It does not stop anyone from copying what they can read.',
     renameSubmit: 'Rename',
     access: 'Access',
     grantee: 'Person or group',
@@ -564,6 +609,7 @@ export const en = {
     organizationCreated: 'Organization created',
     organizationDeleted: 'Organization deleted',
     organizationRenamed: 'Organization renamed',
+    exportRuleChanged: 'Rule for exports changed',
     memberInvited: 'Member invited',
     memberInvitationWithdrawn: 'Invitation withdrawn',
     invitationAccepted: 'Invitation accepted',
@@ -794,6 +840,8 @@ export const en = {
     passphrase: 'Passphrase for the file',
     passphraseHint:
       'Choose one that you use nowhere else, for example several random words. Without it nobody can open the file.',
+    refused:
+      'An organization does not allow you to export the collections that cannot be selected.',
     repeat: 'Repeat the passphrase',
     passphrasesDiffer: 'The two passphrases differ.',
     passphraseWeak: 'This passphrase is easy to guess. Use several random words.',

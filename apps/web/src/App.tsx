@@ -20,11 +20,13 @@ import {
   UnlockForm,
   useAutoLock,
   useCollectionNames,
+  type RecordOrder,
   type View,
 } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Administration } from './Administration.tsx';
 import { Authenticator } from './Authenticator.tsx';
+import { BulkActions } from './BulkActions.tsx';
 import { Editor } from './Editor.tsx';
 import { Enrolment } from './Enrolment.tsx';
 import { Organizations } from './organization/Organizations.tsx';
@@ -241,6 +243,9 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
   const [refreshed, setRefreshed] = useState(0);
   const [view, setView] = useState<View>({ by: 'all' });
   const [query, setQuery] = useState('');
+  const [order, setOrder] = useState<RecordOrder>('name');
+  /** Records chosen for a change of several at once, or null outside of that mode. */
+  const [picked, setPicked] = useState<string[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<RecordSummary | RecordKind | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -290,7 +295,7 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
   }, [editing]);
 
   const active = activeRecords(records);
-  const visible = filterRecords(records, view, query);
+  const visible = filterRecords(records, view, query, order);
   const selected = records.find((record) => record.id === selectedId);
   const tags = [...new Set(active.flatMap((record) => record.tags))].sort();
   const kinds = recordKinds.filter((kind) => active.some((record) => record.kind === kind));
@@ -312,6 +317,7 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
 
   function show(target: typeof page) {
     setPage(target);
+    setPicked(null);
     setEditing(null);
     setSelectedId(null);
   }
@@ -471,11 +477,40 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
             records={visible}
             empty={view.by === 'trash' ? 'emptyTrash' : active.length === 0 ? 'new' : 'empty'}
             query={query}
+            order={order}
+            onOrderChange={setOrder}
+            picked={picked}
+            onPick={(next) => {
+              // An unfinished editor must not disappear by accident.
+              if (editing) return;
+              setSelectedId(null);
+              setPicked(next);
+            }}
+            bulk={
+              picked && (
+                <BulkActions
+                  vault={vault}
+                  // Only what is visible: nobody changes records without seeing them.
+                  records={visible.filter(({ id }) => picked.includes(id))}
+                  isTrash={view.by === 'trash'}
+                  onChanged={() => {
+                    setRecords(vault.records());
+                  }}
+                  onDone={() => {
+                    setPicked(null);
+                  }}
+                />
+              )
+            }
+            isWritable={(record) =>
+              collections.some(({ id, writes }) => writes && id === record.collection)
+            }
             searchRef={searchRef}
             selectedId={selected?.id}
             onQueryChange={setQuery}
             onSelect={(id) => {
               setEditing(null);
+              setPicked(null);
               setSelectedId(id);
             }}
             onAdd={() => {

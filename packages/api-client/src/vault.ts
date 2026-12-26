@@ -6,6 +6,7 @@ import {
   type Vault,
 } from '@cyphrnex/client-core';
 import { administration } from './administration.ts';
+import { createBulk } from './bulk.ts';
 import { errorCode, type ErrorCode } from './errors.ts';
 import { organization } from './organization.ts';
 import { accountSecurity, provePassword } from './security.ts';
@@ -96,6 +97,7 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
 
   return {
     ...transfer,
+    ...createBulk(vault, send, reload),
     account: vault.account,
     email: vault.email,
     policies: session.policies,

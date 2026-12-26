@@ -72,6 +72,7 @@ export function Export({ vault }: { vault: OpenVault }) {
               <input
                 type="checkbox"
                 checked={chosen.includes(item.id)}
+                disabled={!item.exports}
                 onChange={(event) => {
                   setChosen(
                     event.target.checked
@@ -83,6 +84,9 @@ export function Export({ vault }: { vault: OpenVault }) {
               {full(item)}
             </label>
           ))}
+          {collections.some((known) => !known.exports) && (
+            <p className="hint">{t('export.refused')}</p>
+          )}
         </fieldset>
       )}
       <SecretInput

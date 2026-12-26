@@ -127,6 +127,46 @@
 .add {
   color: var(--accent);
 }
+.list-modes {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 6px 0;
+}
+.list-filter {
+  margin: 8px 0;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.list-filter select {
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+}
+.list > .choice {
+  margin-left: 11px;
+}
+.entry input {
+  flex: none;
+  accent-color: var(--accent);
+}
+.bulk {
+  margin: 4px 0 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.bulk .form-actions {
+  flex-wrap: wrap;
+  margin: 0;
+}
+.bulk .form {
+  margin-top: 12px;
+}
 .detail-title {
   flex: 1;
   min-width: 0;

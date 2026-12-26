@@ -78,6 +78,13 @@ export interface PassphraseRules {
   number: boolean;
 }
 
+/** One change of several records. Everything else about them stays. */
+export interface BulkChange {
+  favorite?: boolean;
+  addTags?: string[];
+  removeTags?: string[];
+}
+
 /** `keep` refers to a position in the stored record whose value stays unchanged. */
 export interface RecordDraft {
   id: string | null;
@@ -206,14 +213,21 @@ export interface CollectionSummary {
   writes: boolean;
   /** Whether access can be managed. */
   shares: boolean;
+  /** Whether the organization allows to export the records. */
+  exports: boolean;
   /** Someone who lost access still knows the key. Only known to those who share. */
   outdated: boolean;
 }
+
+/** Who may export records of an organization. */
+export const exportRules = ['everyone', 'managers', 'nobody'] as const;
+export type ExportRule = (typeof exportRules)[number];
 
 export interface OrganizationSummary {
   id: string;
   name: string;
   role: Role;
+  exportRule: ExportRule;
   /** Collections whose key somebody still has to hand over. */
   waiting: number;
   /** Everyone whose keys were certified, also former members. */
@@ -319,6 +333,8 @@ export interface Organization {
   details(): Promise<OrganizationDetails>;
   events: LoadEvents;
   rename(name: string): Promise<void>;
+  /** Needs the master password again. */
+  setExportRule(rule: ExportRule): Promise<void>;
   /** Deletes all collections and records. Needs the master password again. */
   remove(): Promise<void>;
   /** Returns the link for the invited person. It cannot be shown again. */
@@ -567,6 +583,13 @@ export interface OpenVault {
   remove(record: string): Promise<void>;
   /** Moves several records to the trash. */
   removeSeveral(records: string[]): Promise<void>;
+  /** Takes several records out of the trash. */
+  restoreSeveral(records: string[]): Promise<void>;
+  /** Deletes several records in the trash for good. */
+  eraseSeveral(records: string[]): Promise<void>;
+  changeSeveral(records: string[], change: BulkChange): Promise<void>;
+  /** Copies several records into another collection. The originals go to the trash. */
+  moveSeveral(records: string[], collection: string): Promise<void>;
   /** Reads a file of another program, or an export, which needs its passphrase. */
   openImport(file: Blob, passphrase?: string): Promise<ImportFile>;
   /** Reads the texts of QR codes with authenticators. */

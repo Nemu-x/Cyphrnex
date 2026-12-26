@@ -55,6 +55,7 @@ export const fakePersonal: CollectionSummary = {
   name: 'Personal',
   writes: true,
   shares: false,
+  exports: true,
   outdated: false,
 };
 
@@ -341,6 +342,25 @@ export function createFakeVault(
     async removeSeveral(ids) {
       await Promise.resolve();
       for (const id of ids) get(id).deletedAt = 1_700_000_100;
+    },
+    async restoreSeveral(ids) {
+      await Promise.resolve();
+      for (const id of ids) get(id).deletedAt = null;
+    },
+    async eraseSeveral(ids) {
+      await Promise.resolve();
+      for (const id of ids) stored.delete(id);
+    },
+    async changeSeveral(ids, { favorite, addTags = [], removeTags = [] }) {
+      await Promise.resolve();
+      for (const id of ids) {
+        const old = current(id);
+        const tags = [...old.tags.filter((tag) => !removeTags.includes(tag)), ...addTags];
+        get(id).revisions.unshift({ ...old, favorite: favorite ?? old.favorite, tags });
+      }
+    },
+    async moveSeveral(ids, collection) {
+      for (const id of ids) await vault.move(id, collection);
     },
     async openImport(_, passphrase) {
       await Promise.resolve();

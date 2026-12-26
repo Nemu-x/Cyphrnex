@@ -1,4 +1,5 @@
 import type { RecordKind, RecordSummary } from '@cyphrnex/api-client';
+import { parseQuery } from './search.ts';
 
 export type View =
   | { by: 'all' }
@@ -18,9 +19,28 @@ export function activeRecords(records: RecordSummary[]) {
   return records.filter((record) => record.deletedAt === null);
 }
 
-/** Summaries contain no concealed values, so a query never matches them. */
-export function filterRecords(records: RecordSummary[], view: View, query: string) {
-  const needle = query.trim().toLocaleLowerCase();
+export const recordOrders = ['name', 'newest', 'oldest'] as const;
+export type RecordOrder = (typeof recordOrders)[number];
+
+/** Records with one of these tags are templates of people for new records. */
+const templateTags = ['template', 'шаблон'];
+
+export function isTemplateTag(tag: string) {
+  return templateTags.includes(tag.toLocaleLowerCase());
+}
+
+export function isTemplate(record: Pick<RecordSummary, 'tags'>) {
+  return record.tags.some(isTemplateTag);
+}
+
+/** Queries are explained at `parseQuery`. */
+export function filterRecords(
+  records: RecordSummary[],
+  view: View,
+  query: string,
+  order: RecordOrder = 'name',
+) {
+  const age = { name: 0, newest: -1, oldest: 1 }[order];
   return records
     .filter((record) => (record.deletedAt !== null) === (view.by === 'trash'))
     .filter((record) => {
@@ -38,15 +58,8 @@ export function filterRecords(records: RecordSummary[], view: View, query: strin
           return record.collection === view.collection;
       }
     })
-    .filter((record) =>
-      [
-        record.title,
-        ...record.urls,
-        ...record.tags,
-        ...record.fields.map((field) => field.value ?? ''),
-      ].some((text) => text.toLocaleLowerCase().includes(needle)),
-    )
-    .sort((a, b) => a.title.localeCompare(b.title));
+    .filter(parseQuery(query))
+    .sort((a, b) => age * (a.updatedAt - b.updatedAt) || a.title.localeCompare(b.title));
 }
 
 export interface OtpEntry {

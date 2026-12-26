@@ -136,6 +136,78 @@ test('a team shares records', { timeout: 120_000 }, async (t) => {
     assert.equal(await former.getByRole('button', { name: /Shared portal/ }).count(), 0);
   });
 
+  await t.test('change, move and erase several records', async () => {
+    const { page } = owner;
+    await click(page, 'All items');
+    for (const title of [`${name} one`, `${name} two`]) {
+      await click(page, 'Add record');
+      await page.getByLabel('Title').fill(title);
+      await page.getByLabel('Password', { exact: true }).fill(secret);
+      await click(page, 'Save');
+      await page.getByRole('heading', { name: title }).waitFor();
+    }
+    const select = async () => {
+      await click(page, 'Select several');
+      await page.getByRole('checkbox', { name: 'Select all shown' }).check();
+      await page.getByText('2 records selected').waitFor();
+    };
+    await page.getByLabel('Search vault').fill(`title:"${name}"`);
+    await select();
+    await screenshot(page, 'bulk');
+    await click(page, 'Tags…');
+    await page.getByLabel('Add this tag').fill('bulk');
+    await click(page, 'Apply');
+    await select();
+    await click(page, 'Move…');
+    await page
+      .getByRole('combobox', { name: 'Move to another collection' })
+      .selectOption({ label: `${name} / ${name}` });
+    await click(page, 'Move');
+    await click(page, 'Select several');
+
+    // Another session of the same person sees the copies with their content.
+    await click(page, 'Lock');
+    await administer(page);
+    await page.locator('.nav-secondary').getByRole('button', { name, exact: true }).click();
+    await page.getByLabel('Search vault').fill('tag:bulk');
+    await page.getByRole('button', { name: `${name} one` }).click();
+    await click(page, 'Show Password');
+    await page.getByText(secret).waitFor();
+    await click(page, 'Filter and sort');
+    await screenshot(page, 'search-filter');
+    await click(page, 'Filter and sort');
+    await select();
+    await click(page, 'Move to trash');
+    await page.getByText('No matching items').waitFor();
+    // The originals are there as well.
+    await click(page, 'Trash');
+    await page.getByLabel('Search vault').fill(`tag:bulk title:"${name}"`);
+    await click(page, 'Select several');
+    await page.getByRole('checkbox', { name: 'Select all shown' }).check();
+    await page.getByText('4 records selected').waitFor();
+    await click(page, 'Delete now');
+    await click(page, 'Delete permanently');
+    await page
+      .getByRole('status')
+      .filter({ hasText: /trash is empty/ })
+      .waitFor();
+    await page.getByLabel('Search vault').fill('');
+  });
+
+  await t.test('forbid exports', async () => {
+    const { page } = owner;
+    await click(page, 'Organizations');
+    const choice = page.getByLabel('Organization', { exact: true });
+    if (await choice.count()) await choice.selectOption({ label: name });
+    await section(page, 'General');
+    await page.getByLabel('Who may export records').selectOption('nobody');
+    await click(page, 'Save rule');
+    await page.getByRole('button', { name: 'Save rule', disabled: true }).waitFor();
+    await click(page, 'Import and export');
+    // Reading stays possible, saving a file does not.
+    await page.getByRole('checkbox', { name: `${name} / ${name}`, disabled: true }).waitFor();
+  });
+
   await t.test('export the event log', async () => {
     const { page } = owner;
     await click(page, 'Organizations');

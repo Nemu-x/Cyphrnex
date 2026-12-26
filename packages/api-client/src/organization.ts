@@ -42,6 +42,9 @@ export function organization(
     async rename(name) {
       await change('PUT', base, JSON.stringify({ name }));
     },
+    async setExportRule(rule) {
+      await change('PUT', `${base}/export-rule`, JSON.stringify({ rule }));
+    },
     async remove() {
       await change('DELETE', base);
     },
