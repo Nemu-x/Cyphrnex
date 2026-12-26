@@ -40,6 +40,42 @@ describe('filling in', () => {
     expect(fill('<input autocomplete="one-time-code">').values).toEqual([login.code]);
   });
 
+  it.each([
+    '<input name="otp">',
+    '<input type="tel" id="mfaCode">',
+    '<input type="password" name="totp_code">',
+    '<input type="number" placeholder="Verification code">',
+    '<label>Код из приложения <input></label>',
+  ])('recognizes a code that is not marked: %s', (html) => {
+    expect(fill(html).values).toEqual([login.code]);
+  });
+
+  it.each([
+    '<input name="postal_code">',
+    '<input name="promoCode">',
+    '<input name="countryCode" type="tel">',
+    '<input name="hotpink">',
+  ])('does not take something else for a code: %s', (html) => {
+    expect(fill(html).values).toEqual(['']);
+  });
+
+  it('still fills a password whose label mentions one-time codes', () => {
+    const html = '<label>Password or one-time code <input type="password" name="pass"></label>';
+    expect(fill(html).values).toEqual([login.password]);
+  });
+
+  it('spreads a code over single digits', () => {
+    const cell = '<input maxlength="1">';
+    expect(fill(`<form>${cell.repeat(6)}</form>`).values).toEqual(Array.from(login.code));
+    expect(fill(`<form>${cell.repeat(4)}</form>`).values).toEqual(['', '', '', '']);
+  });
+
+  it('follows a sign-in in several steps', () => {
+    expect(fill('<input type="email" autocomplete="username">').values).toEqual([login.username]);
+    expect(fill('<input type="password">').values).toEqual([login.password]);
+    expect(fill('<input inputmode="numeric" name="otpCode">').values).toEqual([login.code]);
+  });
+
   it('notifies the page like typing does', () => {
     document.body.innerHTML = '<input type="password">';
     const events: string[] = [];

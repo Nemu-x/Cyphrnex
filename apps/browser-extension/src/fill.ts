@@ -73,7 +73,28 @@ export function accessPage(origin: string, request: PageRequest): PageAnswer | n
       .concat([...(input.labels ?? [])].map((label) => label.textContent))
       .join(' ')
       .toLowerCase();
-  const isCode = (input: HTMLInputElement) => purpose(input).includes('one-time-code');
+  /** An input for a one-time code that is not marked as one. */
+  function looksLikeCode(input: HTMLInputElement): boolean {
+    const isConcealed = input.type === 'password';
+    if (!isConcealed && !['text', 'tel', 'number'].includes(input.type)) return false;
+    // A label of a password may mention codes as an alternative.
+    const text = isConcealed
+      ? `${input.name} ${input.id}`
+      : [input.name, input.id, input.placeholder, input.ariaLabel]
+          .concat([...(input.labels ?? [])].map((label) => label.textContent))
+          .join(' ');
+    const words = text
+      .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .toLowerCase();
+    return (
+      /\b(otp|totp|mfa|2fa|two factor|one time|(auth|authentication|authenticator|verification) code)\b/.test(
+        words,
+      ) || /одноразов|код (подтверждения|проверки|аутентификации|из приложения)/.test(words)
+    );
+  }
+  const isCode = (input: HTMLInputElement) =>
+    purpose(input).includes('one-time-code') || looksLikeCode(input);
   const isPassword = (input: HTMLInputElement) =>
     input.type === 'password' && !isCode(input) && !/cvv|cvc|csc/.test(names(input));
   const isNew = (input: HTMLInputElement) => purpose(input).includes('new-password');
@@ -114,7 +135,7 @@ export function accessPage(origin: string, request: PageRequest): PageAnswer | n
     }
     if (request.kind === 'read' && passwords.some((input) => input.value)) return 5;
     if (current(form)) return passwords.length === 1 ? 4 : 3;
-    if (own.some(isCode)) return 2;
+    if (own.some(isCode) || cells(form).length > 0) return 2;
     // A page that asks for the username first, or for a new account.
     const asks = own.some((input) => purpose(input).includes('username'));
     if (asks || (request.kind === 'read' && passwords.length > 0)) return 2;
@@ -136,6 +157,16 @@ export function accessPage(origin: string, request: PageRequest): PageAnswer | n
       null,
     )?.form;
 
+  /** Some pages have an input of its own for every digit. */
+  function cells({ own }: Form): HTMLInputElement[] {
+    const single = own.filter(
+      (input) =>
+        input.maxLength === 1 && ['text', 'tel', 'number', 'password'].includes(input.type),
+    );
+    const length = request.kind === 'fill' ? request.login.code.length : 0;
+    return length > 0 && single.length === length ? single : [];
+  }
+
   const answer: PageAnswer = { filled: 0, username: '', password: '' };
   if (!chosen) return answer;
 
@@ -154,6 +185,14 @@ export function accessPage(origin: string, request: PageRequest): PageAnswer | n
   }
 
   const { own, passwords } = chosen;
+  const digits = cells(chosen);
+  if (request.kind === 'fill' && digits.length > 0) {
+    // Such a page asks for nothing else. The cells must not be taken for a username.
+    digits.forEach((input, index) => {
+      set(input, request.login.code[index] ?? '');
+    });
+    return answer;
+  }
   let password: HTMLInputElement | undefined;
   if (request.kind === 'fill') {
     password = current(chosen);

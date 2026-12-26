@@ -29,7 +29,7 @@ After **Lock**, or ten minutes without input, the master password is enough to c
 
 Click the icon in the toolbar on each page first. This gives the extension access to that page.
 
-- **Fill in** a login. You submit the page yourself.
+- **Fill in** a login. You submit the page yourself. If a website asks for username, password and one-time code on separate pages, choose it again on each.
 - **Save login of this page** takes over what you typed there. If a record of this website has the same username, the extension suggests to update its password. It never suggests records that others can read: choose those yourself. The old password stays among the earlier versions in the web vault.
 - **Change password** in a record, or while saving: generate one, choose **Fill into …**, then save it here and submit the page. Filling in is offered only on the website of the record. A generated password that you did not save is lost when the panel locks or closes.
 - **Also use for …** in a record, if a website has a second address. Compare both addresses before you confirm.
