@@ -1,6 +1,6 @@
 # ADR 0015: Import and encrypted export
 
-Status: **proposed**, 2026-12-27. Implemented within milestone 0.5, as the approved roadmap asks for it. The format of the export is a choice of ours: the owner should confirm it before the first release, because files that people keep have to stay readable.
+Status: **accepted**, 2026-12-27. The owner approved the format of the export. Files that people keep have to stay readable, so it can no longer be changed without support for older ones.
 
 ## Context
 

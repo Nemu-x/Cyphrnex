@@ -1,6 +1,6 @@
 # Threat model
 
-Status: 2026-12-27, for the planned system. Controls for SAML and signed releases are requirements, not existing features. What was found: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md), [review of 0.4](architecture/audit-0.4.md), [review of 0.5](architecture/audit-0.5.md), [review of 0.6](architecture/audit-0.6.md). Review it whenever a trust boundary changes.
+Status: 2026-12-27, for the planned system. Controls for SAML and signed releases are requirements, not existing features. What was found: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md), [review of 0.4](architecture/audit-0.4.md), [review of 0.5](architecture/audit-0.5.md), [review of 0.6](architecture/audit-0.6.md), [review of 0.7](architecture/audit-0.7.md). Review it whenever a trust boundary changes.
 
 ## What we protect
 
@@ -20,7 +20,7 @@ Status: 2026-12-27, for the planned system. Controls for SAML and signed release
    plaintext and keys live here    |      ciphertext and metadata      |    ACME, DNS provider
 ```
 
-Within the device, the extension crosses a further boundary: web pages and content scripts are untrusted.
+Within the device, there are two further boundaries. The extension: web pages and content scripts are untrusted. The desktop application: its window may only use ten commands of the program around it, see [ADR 0017](adr/0017-desktop.md).
 
 ## Attackers and required controls
 
@@ -39,6 +39,7 @@ Within the device, the extension crosses a further boundary: web pages and conte
 | Compromised server with a connected directory | Collect company passwords | Encrypted connections, nothing stored or logged, OpenID Connect recommended instead | **Reading the directory passwords that people type while it is compromised** |
 | Colleague with a stolen master password | Sign in as somebody else | With a required company account: the identity must belong to the account | Without that rule, only the second factor helps |
 | Script injection (XSS) | Steal an unlocked vault | Strict CSP with Trusted Types, no raw HTML, no third-party scripts, isolated page, short unlock time | Full access to an unlocked vault if it succeeds |
+| Script injection into the desktop application | Control the computer, send away an open vault | The same policy, no code from the server, no network, no files, no other pages, ten narrow commands | Reading an open vault, and sending it away by choosing another server |
 | Malicious website | Trigger autofill, forge requests, get itself added to a record | Exact origin matching, user action before filling, a question with both addresses before a website is added, no permanent script in pages, SameSite cookies and CSRF checks, no framing | User deceived into copying manually or into confirming a wrong address |
 | Somebody who asks for a connection code | Sign in without the second factor or company account | The master password stays necessary, one use, five minutes, warning next to the code, event log, notice by email | People who give away both, for up to twelve hours |
 | Malicious import file | Crash or exploit the parser | Size and depth limits, memory-safe parser, property tests, dry run before import | Plausible but false records |
@@ -56,7 +57,7 @@ Within the device, the extension crosses a further boundary: web pages and conte
 
 These must stay visible in user documentation:
 
-- **We do not claim zero knowledge.** The web client is delivered by the server, so a compromised server can defeat end-to-end encryption for web and PWA users.
+- **We do not claim zero knowledge.** The web client is delivered by the server, so a compromised server can defeat end-to-end encryption for web and PWA users. The extension and the desktop application bring their own code, but updates of them have to be trusted as well.
 - Revoking access cannot recall data someone has already seen.
 - Losing the master password without an enrolled recovery method means losing the personal vault.
 - The browser cannot guarantee that decrypted values are erased from memory.

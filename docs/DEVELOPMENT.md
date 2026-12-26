@@ -25,6 +25,8 @@ cargo run -p cyphrnex-server      # API on 127.0.0.1:8080
 pnpm dev                          # web vault on http://localhost:5173, in a second terminal
 ```
 
+`pnpm --filter @cyphrnex/desktop tauri dev` starts the desktop application. On Windows it needs the C++ build tools of Visual Studio, on Linux the packages that `apps/desktop/linux/Dockerfile` installs.
+
 Server settings are listed in `.env.example`. The server reads real environment variables and does not load `.env` files. The whole stack runs with [Docker](operations/docker.md).
 
 ## Check
@@ -44,6 +46,7 @@ The Rust tests create and remove their own databases. To run them alone, start a
 | --- | --- |
 | `apps/web` | Web vault, installable as an app |
 | `apps/browser-extension` | Side panel for Chrome, Edge and Firefox, see [its documentation](operations/browser-extension.md) |
+| `apps/desktop` | Desktop application, see [its documentation](operations/desktop.md). `src-tauri` is a Rust project of its own |
 | `packages/vault-ui` | Vault components shared by the web vault and the extension |
 | `packages/api-client` | Accounts and vault operations for all TypeScript clients |
 | `packages/ui`, `themes`, `i18n` | Shared components, colour tokens, translations |
@@ -57,6 +60,7 @@ The Rust tests create and remove their own databases. To run them alone, start a
 | `crates/migration` | Client-side import planning |
 | `deploy/docker` | Image and Compose files |
 | `tests/browser` | Tests of the running stack in Chromium |
+| `tests/desktop` | Tests of the desktop application on Windows and Linux |
 | `design/prototype` | Original design reference, not production code |
 
-Planned, created together with their first real content: `apps/admin`, `apps/desktop`, `apps/safari`, `crates/identity`, `crates/sync`.
+Planned, created together with its first real content: `apps/safari`.
