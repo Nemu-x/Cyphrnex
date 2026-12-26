@@ -22,6 +22,12 @@ export function isLanguageId(value: unknown): value is LanguageId {
   return languages.some((language) => language.id === value);
 }
 
+/** The first supported language that the browser asks for. */
+export function systemLanguage(): LanguageId {
+  const preferred = navigator.languages.map((tag) => tag.split('-')[0]);
+  return preferred.find(isLanguageId) ?? 'en';
+}
+
 /** All locales are bundled: air-gapped installations cannot fetch them later. */
 export function createI18n(language: LanguageId): i18n {
   const instance = i18next.createInstance();

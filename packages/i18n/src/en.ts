@@ -144,6 +144,28 @@ export const en = {
     license: 'Free software under the AGPL-3.0.',
     source: 'Source code',
   },
+  extension: {
+    connect: 'Connect to your server',
+    server: 'Server address',
+    serverHint:
+      'For example https://vault.example.com. The browser then asks whether the extension may contact this server, and no other one.',
+    connectSubmit: 'Connect',
+    changeServer: 'Change server',
+    noAccount: 'Create accounts and recover access in the web vault.',
+    matches: 'For this page',
+    noMatches: 'No record belongs to {{site}}.',
+    noPage: 'To fill in a login, open its page and click the Cyphrnex icon in the toolbar.',
+    all: 'All records',
+    fill: 'Fill in {{name}}',
+    fillShort: 'Fill in',
+    filled: 'Filled in. Check the page and submit it yourself.',
+    fillNothing: 'No suitable input was found on this page.',
+    fillFailed:
+      'The page cannot be filled in. Click the Cyphrnex icon in the toolbar and try again.',
+    serverInvalid: 'Enter an https:// address. Plain http:// is accepted for localhost only.',
+    serverDenied: 'The browser did not allow access to this server.',
+    serverUnknown: 'No Cyphrnex server answers at this address.',
+  },
   error: {
     attemptExpired: 'This took too long. Please start again.',
     badRequest: 'The server did not accept the input.',

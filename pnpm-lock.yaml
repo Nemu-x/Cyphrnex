@@ -11,6 +11,9 @@ importers:
       '@eslint/js':
         specifier: 10.0.1
         version: 10.0.1(eslint@10.17.0)
+      '@types/chrome':
+        specifier: 0.3.10
+        version: 0.3.10
       '@types/node':
         specifier: 24.10.4
         version: 24.10.4
@@ -26,6 +29,9 @@ importers:
       jsdom:
         specifier: 29.1.1
         version: 29.1.1
+      playwright-core:
+        specifier: 1.66.1
+        version: 1.66.1
       prettier:
         specifier: 3.10.3
         version: 3.10.3
@@ -42,6 +48,43 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.10.4)(jsdom@29.1.1)(vite@8.4.6(@types/node@24.10.4))
 
+  apps/browser-extension:
+    dependencies:
+      '@cyphrnex/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
+      '@cyphrnex/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      '@cyphrnex/themes':
+        specifier: workspace:*
+        version: link:../../packages/themes
+      '@cyphrnex/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@cyphrnex/vault-ui':
+        specifier: workspace:*
+        version: link:../../packages/vault-ui
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: 19.3.0
+        version: 19.3.0(@types/react@19.3.4)
+      '@vitejs/plugin-react':
+        specifier: 6.4.0
+        version: 6.4.0(vite@8.4.6(@types/node@24.10.4))
+      vite:
+        specifier: 8.4.6
+        version: 8.4.6(@types/node@24.10.4)
+
   apps/web:
     dependencies:
       '@cyphrnex/api-client':
@@ -56,6 +99,9 @@ importers:
       '@cyphrnex/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@cyphrnex/vault-ui':
+        specifier: workspace:*
+        version: link:../../packages/vault-ui
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -116,6 +162,25 @@ importers:
 
   packages/ui:
     dependencies:
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+    devDependencies:
+      '@types/react':
+        specifier: 19.3.4
+        version: 19.3.4
+
+  packages/vault-ui:
+    dependencies:
+      '@cyphrnex/api-client':
+        specifier: workspace:*
+        version: link:../api-client
+      '@cyphrnex/i18n':
+        specifier: workspace:*
+        version: link:../i18n
+      '@cyphrnex/ui':
+        specifier: workspace:*
+        version: link:../ui
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -492,11 +557,17 @@ packages:
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
 
+  '@types/chrome@0.3.10':
+    resolution: {integrity: sha512-hDbSZEGS5M89m2NiUliZNYjaLE9f2cKuJnjlk3gVMwtvTNvPA3xm3K8t0Pa6V5X9xsrvqJz3A5lGqUdaccoslw==}
+
   '@types/deep-eql@4.0.2':
     resolution: {integrity: sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==}
 
   '@types/estree@1.0.11':
     resolution: {integrity: sha512-YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg==}
+
+  '@types/har-format@1.2.16':
+    resolution: {integrity: sha512-fluxdy7ryD3MV6h8pTfTYpy/xQzCFC7m89nOH9y94cNqJ1mDIDPut7MnRHI3F6qRmh/cT2fUjG1MLdCNb4hE9A==}
 
   '@types/json-schema@7.0.15':
     resolution: {integrity: sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA==}
@@ -1079,6 +1150,11 @@ packages:
   picomatch@4.0.7:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
+
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   postcss@8.5.35:
     resolution: {integrity: sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==}
@@ -1707,9 +1783,15 @@ snapshots:
       '@types/deep-eql': 4.0.2
       assertion-error: 2.0.1
 
+  '@types/chrome@0.3.10':
+    dependencies:
+      '@types/har-format': 1.2.16
+
   '@types/deep-eql@4.0.2': {}
 
   '@types/estree@1.0.11': {}
+
+  '@types/har-format@1.2.16': {}
 
   '@types/json-schema@7.0.15': {}
 
@@ -2258,6 +2340,8 @@ snapshots:
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
+
+  playwright-core@1.66.1: {}
 
   postcss@8.5.35:
     dependencies:

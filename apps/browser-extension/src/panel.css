@@ -1,0 +1,35 @@
+main {
+  padding: 16px 14px;
+}
+h2 {
+  margin: 18px 4px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.panel-header .brand {
+  padding: 0;
+}
+.panel-header h1 {
+  flex: 1;
+  font-size: 18px;
+}
+.match {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.match .entry {
+  flex: 1;
+  min-width: 0;
+}
