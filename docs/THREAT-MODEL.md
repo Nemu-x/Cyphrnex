@@ -1,6 +1,6 @@
 # Threat model
 
-Status: initial version for the planned system, 2026-12-26. Most controls below are requirements, not existing features. Review it whenever a trust boundary changes.
+Status: 2026-12-26, for the planned system. Controls for organizations, identity providers, imports and signed releases are requirements, not existing features. What exists and what was found: [internal review](architecture/audit-0.2.md). Review it whenever a trust boundary changes.
 
 ## What we protect
 
@@ -27,6 +27,7 @@ Within the device, the extension crosses a further boundary: web pages and conte
 | Attacker | Goal | Required controls | What remains possible |
 | --- | --- | --- | --- |
 | Anonymous network user | Guess passwords, enumerate accounts, exhaust resources | Rate limits per account and address, uniform responses, size and time limits, MFA | Slow distributed guessing of weak passwords |
+| Thief of a password, session or recovery code | Take over an account | Second factor, master password again for sensitive changes, versioned credentials, list of sessions | A stolen session can read ciphertext until it ends; an old recovery code works until it is renewed |
 | Database or backup thief | Decrypt vaults offline | Client-side encryption, memory-hard key derivation, encrypted backups | Offline guessing of weak master passwords; readable metadata |
 | Member of another organization | Cross-tenant access | Tenant id in every query, central authorization, denial tests | Unknown bugs |
 | Member of the same organization | Exceed their rights | Per-collection keys, server-enforced writes and sharing | Copying anything they may read |

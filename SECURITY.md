@@ -12,4 +12,4 @@ We will confirm receipt, keep you informed, agree on a disclosure date with you,
 
 ## Scope and known limits
 
-The [threat model](docs/architecture/threat-model.md) describes what Cyphrnex is meant to protect against and which limits are accepted.
+The [threat model](docs/THREAT-MODEL.md) describes what Cyphrnex is meant to protect against and which limits are accepted.

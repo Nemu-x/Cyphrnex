@@ -3,7 +3,7 @@
 Open-source, self-hosted password and access management for individuals and IT teams.
 
 > [!WARNING]
-> **Early development. Do not store real secrets.** A personal vault works, but its encryption has not been reviewed externally, and important parts such as MFA and sharing are missing.
+> **Early development. Do not store real secrets.** A personal vault works, but its encryption has not been reviewed externally, and important parts such as sharing are missing.
 
 ## Goals
 
@@ -21,14 +21,15 @@ sh setup.sh                                 # Windows: powershell -ExecutionPoli
 docker compose up --detach --wait --build
 ```
 
-Then open <http://localhost:8088> and create the administrator with the setup code that the first command printed. See [Docker](docs/operations/docker.md) for servers, backup and restore, [browser extension](docs/operations/browser-extension.md), and [development](docs/DEVELOPMENT.md).
+Then open <http://localhost:8088> and create the administrator with the setup code that the first command printed. See [Docker](docs/operations/docker.md) for servers, [backups](docs/operations/backup.md), [browser extension](docs/operations/browser-extension.md), and [development](docs/DEVELOPMENT.md).
 
 ## Documentation
 
 - [Roadmap and current state](docs/ROADMAP.md)
 - [Product specification](docs/PRODUCT-SPEC.md)
+- [Architecture](docs/ARCHITECTURE.md), [testing](docs/TESTING.md), [release readiness](docs/RELEASE-READINESS.md)
 - [Architecture decisions](docs/adr/README.md)
-- [Threat model](docs/architecture/threat-model.md), [security architecture](docs/architecture/security-architecture.md), [cryptographic design](docs/architecture/cryptography.md), [authorization model](docs/architecture/authorization-model.md)
+- [Threat model](docs/THREAT-MODEL.md), [security architecture](docs/architecture/security-architecture.md), [cryptographic design](docs/architecture/cryptography.md), [authorization model](docs/architecture/authorization-model.md)
 - [Psono migration](docs/migration/psono.md)
 - [Contributing](CONTRIBUTING.md), [security policy](SECURITY.md)
 

@@ -30,23 +30,13 @@ Server settings are listed in `.env.example`. The server reads real environment 
 ## Check
 
 ```sh
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-DATABASE_URL=postgres://postgres:synthetic@127.0.0.1:55432/postgres cargo test --workspace --locked
-node crates/crypto/tests/vectors/generate.mjs --check
-pnpm format:check && pnpm typecheck && pnpm lint && pnpm test && pnpm build
+pnpm exec playwright-core install --no-shell chromium   # once
+node scripts/check.mjs
 ```
 
-The Rust tests create and remove their own databases. The browser tests use a Docker stack of their own on port 8089, with synthetic data:
+This runs everything that CI runs: formatting, lints, tests, licences, advisories, builds, and browser tests against a Docker stack of their own (project `cyphrnex-test`, port 8089). It needs `cargo-deny` and `gitleaks` in the path. Single commands are in the script, what they cover is in [testing](TESTING.md).
 
-```sh
-pnpm exec playwright-core install --no-shell chromium
-pnpm --filter @cyphrnex/browser-extension build
-docker compose --project-name cyphrnex-test --env-file deploy/docker/test.env --file deploy/docker/compose.yaml up --detach --wait --build
-pnpm test:browser
-```
-
-CI also runs `cargo deny check`, `pnpm audit`, `pnpm run licenses` and gitleaks.
+The Rust tests create and remove their own databases. To run them alone, start a database as above and set `DATABASE_URL`.
 
 ## Layout
 

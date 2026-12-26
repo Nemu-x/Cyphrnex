@@ -4,6 +4,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ## Unreleased
 
+### Added
+
+- Second factors: authenticator apps, passkeys and backup codes. **Administrators have to set one up at the next sign-in**
+- Rules for everyone: required second factor, shortest master password, time until locking, trash, earlier versions
+- Settings for sessions, master password, recovery code, locking and clearing the clipboard
+- Generator for passwords and passphrases
+- Earlier versions of records, and a trash that is emptied automatically
+- Security report, computed on the device
+- Encrypted, scheduled backups with `backup verify` and `backup restore`
+- Commands `cyphrnex-server reset-second-factor` and `node scripts/check.mjs`
+
+### Changed
+
+- Deleting a record moves it to the trash
+- New master passwords must not be easy to guess
+
+### Security
+
+- A recovery or sign-in that was started before a change of password or recovery code can no longer be completed afterwards. Before, an old recovery code could be enough to take over an account
+
 ## 0.1.0-alpha.1
 
 First version that can be tried as a whole. **Do not store real secrets.**

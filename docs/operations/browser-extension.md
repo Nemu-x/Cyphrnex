@@ -15,6 +15,7 @@ Click the Cyphrnex icon in the toolbar and enter the address of your server, for
 
 - Search records, copy fields and read one-time codes in the side panel.
 - To fill in a login, open its page, click the icon in the toolbar, then **Fill in**. The extension never fills in or submits anything by itself.
+- If your account has a second factor, enter a code from your authenticator app or a backup code. Passkeys do not work in the extension yet.
 - Creating accounts and editing records happens in the web vault.
 
 ## Security
