@@ -240,6 +240,119 @@ kbd {
   background: var(--field);
 }
 
+.authenticator {
+  width: 100%;
+  max-width: 760px;
+  padding: 28px clamp(18px, 4vw, 54px);
+  overflow-y: auto;
+}
+.authenticator .search {
+  margin-top: 18px;
+}
+.otp-list {
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.otp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.otp .entry-text {
+  flex: 1 1 140px;
+}
+.otp-code {
+  min-width: 9ch;
+  color: var(--accent);
+  font-size: 22px;
+  font-weight: 600;
+  text-align: right;
+}
+.otp-timer {
+  display: grid;
+  gap: 4px;
+  width: 104px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+}
+.otp-timer[data-expiring] {
+  color: var(--warning);
+}
+.otp-timer progress {
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--raised);
+}
+/* Browsers ignore rules that list another vendor's pseudo-element. */
+.otp-timer progress::-webkit-progress-bar {
+  background: var(--raised);
+}
+.otp-timer progress::-webkit-progress-value {
+  background: currentColor;
+}
+.otp-timer progress::-moz-progress-bar {
+  background: currentColor;
+}
+.add-otp {
+  margin-top: 22px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.add-otp h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.add-otp > p {
+  margin: 4px 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.add-otp > .error {
+  min-height: 1.5em;
+  margin: 8px 0;
+  color: var(--danger);
+}
+.add-otp label {
+  display: grid;
+  flex: 1 1 180px;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.add-otp input {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--text);
+}
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}
+.primary {
+  padding: 9px 16px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
 /* Phones: one pane at a time, navigation at the bottom. */
 @media (max-width: 760px) {
   .shell {
@@ -258,7 +371,7 @@ kbd {
   }
   .nav-primary {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .nav-item {
     flex-direction: column;
@@ -277,11 +390,16 @@ kbd {
   .list {
     border-right: 0;
   }
+  .otp-code {
+    flex: 1;
+    text-align: left;
+  }
   .back {
     display: inline-grid;
   }
   /* Smaller text makes iOS zoom into focused inputs. */
   .search input,
+  .add-otp input,
   .select select {
     font-size: 16px;
   }

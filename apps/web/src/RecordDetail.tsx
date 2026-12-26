@@ -1,20 +1,11 @@
 import { useTranslation } from '@cyphrnex/i18n';
 import { ConcealedField, IconButton, TextField } from '@cyphrnex/ui';
-import { useState } from 'react';
 import type { DemoRecord } from './demo.ts';
+import { useCopy } from './useCopy.ts';
 
 export function RecordDetail({ record, onBack }: { record: DemoRecord; onBack: () => void }) {
   const { t } = useTranslation();
-  const [message, setMessage] = useState('');
-
-  async function copy(field: string, value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setMessage(t('field.copied', { field }));
-    } catch {
-      setMessage(t('field.copyFailed'));
-    }
-  }
+  const { message, copy } = useCopy();
 
   return (
     <>

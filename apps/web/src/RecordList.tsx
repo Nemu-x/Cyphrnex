@@ -2,6 +2,7 @@ import { useTranslation } from '@cyphrnex/i18n';
 import { Icon, type IconName } from '@cyphrnex/ui';
 import type { KeyboardEvent, RefObject } from 'react';
 import type { DemoRecord, RecordType } from './demo.ts';
+import { SearchField } from './SearchField.tsx';
 
 interface Props {
   records: DemoRecord[];
@@ -34,22 +35,12 @@ export function RecordList({
   const { t } = useTranslation();
   return (
     <section className="list" aria-label={t('vault.records')}>
-      <label className="search">
-        <Icon name="search" />
-        <input
-          ref={searchRef}
-          type="search"
-          aria-label={t('vault.search')}
-          placeholder={t('vault.search')}
-          autoComplete="off"
-          spellCheck={false}
-          value={query}
-          onChange={(event) => {
-            onQueryChange(event.target.value);
-          }}
-        />
-        <kbd>Ctrl K</kbd>
-      </label>
+      <SearchField
+        label={t('vault.search')}
+        value={query}
+        inputRef={searchRef}
+        onChange={onQueryChange}
+      />
       <p className="count" role="status">
         {records.length > 0 ? t('vault.items', { count: records.length }) : t('vault.empty')}
       </p>

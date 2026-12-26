@@ -1,8 +1,10 @@
 import { createI18n, I18nextProvider, useTranslation } from '@cyphrnex/i18n';
 import { Icon, type IconName } from '@cyphrnex/ui';
+import { Authenticator } from './Authenticator.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { demoRecords, recordTypes, type RecordType } from './demo.ts';
 import { filterRecords, type View } from './filter.ts';
+import type { OtpEntry } from './otps.ts';
 import { loadLanguage, loadTheme, saveTheme } from './preferences.ts';
 import { RecordDetail } from './RecordDetail.tsx';
 import { RecordList } from './RecordList.tsx';
@@ -29,10 +31,11 @@ export function App() {
 function Shell() {
   const { t, i18n } = useTranslation();
   const [theme, setTheme] = useState(loadTheme);
-  const [page, setPage] = useState<'vault' | 'settings'>('vault');
+  const [page, setPage] = useState<'vault' | 'authenticator' | 'settings'>('vault');
   const [view, setView] = useState<View>({ kind: 'all' });
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [otps, setOtps] = useState<OtpEntry[] | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -49,7 +52,7 @@ function Shell() {
       // `code` keeps the shortcut working on non-Latin keyboard layouts.
       if ((event.ctrlKey || event.metaKey) && event.code === 'KeyK') {
         event.preventDefault();
-        setPage('vault');
+        setPage((current) => (current === 'authenticator' ? current : 'vault'));
         setSelectedId(null);
         // Focus after the list is visible again on small screens.
         requestAnimationFrame(() => searchRef.current?.focus());
@@ -84,19 +87,21 @@ function Shell() {
     );
   }
 
-  const settingsButton = (
-    <button
-      type="button"
-      className="nav-item"
-      aria-current={page === 'settings' ? 'page' : undefined}
-      onClick={() => {
-        setPage('settings');
-      }}
-    >
-      <Icon name="palette" />
-      {t('nav.settings')}
-    </button>
-  );
+  function pageItem(label: string, icon: IconName, target: 'authenticator' | 'settings') {
+    return (
+      <button
+        type="button"
+        className="nav-item"
+        aria-current={page === target ? 'page' : undefined}
+        onClick={() => {
+          setPage(target);
+        }}
+      >
+        <Icon name={icon} />
+        {label}
+      </button>
+    );
+  }
 
   return (
     <div className="shell">
@@ -109,7 +114,8 @@ function Shell() {
         <div className="nav-primary">
           {navItem(t('nav.allItems'), 'layers', { kind: 'all' })}
           {navItem(t('nav.favorites'), 'star', { kind: 'favorites' })}
-          {settingsButton}
+          {pageItem(t('nav.authenticator'), 'clock', 'authenticator')}
+          {pageItem(t('nav.settings'), 'palette', 'settings')}
         </div>
         <div className="nav-secondary">
           <h2>{t('nav.types')}</h2>
@@ -120,9 +126,11 @@ function Shell() {
           {collections.map((name) => navItem(name, 'folder', { kind: 'collection', name }))}
         </div>
       </nav>
-      {page === 'settings' ? (
-        <Settings theme={theme} onThemeChange={setTheme} />
-      ) : (
+      {page === 'settings' && <Settings theme={theme} onThemeChange={setTheme} />}
+      {page === 'authenticator' && (
+        <Authenticator entries={otps} setEntries={setOtps} searchRef={searchRef} />
+      )}
+      {page === 'vault' && (
         <main className="vault" data-pane={selected ? 'detail' : 'list'}>
           <RecordList
             records={records}
