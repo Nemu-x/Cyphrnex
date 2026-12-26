@@ -5,12 +5,10 @@ import './app.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
+import { registerWorker } from './worker.ts';
 
 // Only in production builds: a cached development page is confusing.
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  // Without it the vault works the same, but cannot be installed everywhere.
-  navigator.serviceWorker.register('/sw.js').catch(() => undefined);
-}
+if (import.meta.env.PROD) registerWorker();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
