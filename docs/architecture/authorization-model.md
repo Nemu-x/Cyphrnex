@@ -1,6 +1,6 @@
 # Authorization model
 
-Status: **implemented** in version 0.3, not externally reviewed. Decisions: [ADR 0006](../adr/0006-administrators.md) for server administrators, [ADR 0009](../adr/0009-teams.md) for organizations. The only definition of access is the view `access_reasons` in `crates/server/migrations/0004_teams.sql`.
+Status: **implemented** since version 0.3, not externally reviewed. Decisions: [ADR 0006](../adr/0006-administrators.md) for server administrators, [ADR 0009](../adr/0009-teams.md) for organizations. The only definition of access is the view `access_reasons` in `crates/server/migrations/0004_teams.sql`.
 
 ## Two questions, answered separately
 
@@ -21,6 +21,32 @@ A role never implies a key. An administrator who manages members cannot read a c
 
 Server administrators configure the installation and create organizations. They get no rights inside the organizations of others.
 
+## Who may do what
+
+Tested by `every_role_is_denied_what_it_must_not_do`, which sends every request as every person below. Anything not listed is denied. *Reads*, *writes* and *shares* are rights in the collection, for a member.
+
+| Action | Administrator without rights | Manager without rights | Reads | Writes | Shares |
+| --- | --- | --- | --- | --- | --- |
+| See members, groups and rights | yes | | | | of the own collections |
+| Event log, name, rule for exports, invitations, groups, roles below the own | yes | | | | |
+| Create a collection at the top | yes | yes | | | |
+| Create one below, rename, change access, hand over keys | | | | | yes |
+| Read records and earlier versions | | | yes | yes | yes |
+| Create, change, trash, restore, erase records, one or several | | | | yes | yes |
+| Move records | | | | with this right in both collections | with this right in both collections |
+
+- A read-only member stays a reader, whatever a list grants. Suspended members and strangers can do nothing, and learn nothing: what they ask for is reported as missing.
+- Rule for exports, delete the organization and similar changes also need the master password again.
+- Requests for several records are carried out completely or not at all.
+
+**The rule for exports is not protection against readers.** The server hands encrypted records to everyone who may read them, and cannot know what happens then. The rule stops the export in clients of Cyphrnex. It stops neither copying by hand nor a changed client.
+
+## Limits of withdrawing access
+
+- The server refuses requests at once, also of clients that were offline and come back.
+- What somebody has read, or has open in an unlocked client, stays known to them. The security report lists such records until they are changed.
+- The key is replaced when the next client that may share comes online. Until then new records use the old key. The former reader knows it, but the server no longer gives them records.
+
 ## Collections and inheritance
 
 - Rights are `read`, `write` and `share`, granted to users or groups on a collection.
@@ -37,7 +63,7 @@ Psono allows overrides per user. The migration represents them by writing the co
 
 ## Invariants
 
-Tested in `authorization.rs` and `hostile_members.rs` in `crates/e2e/tests/e2e`: every role and right against every request, attempts across organizations, and random structures compared with an independent model.
+Tested in `authorization.rs`, `bulk.rs`, `routes.rs` and `hostile_members.rs` in `crates/e2e/tests/e2e`: every role and right against every request, attempts across organizations, and random structures compared with an independent model.
 
 1. Default is denial; unknown users, groups and resources get nothing.
 2. No request can reference a resource of another organization, directly or through a group, collection or import.

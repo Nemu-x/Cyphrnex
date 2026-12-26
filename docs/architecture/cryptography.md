@@ -58,7 +58,7 @@ The server releases ciphertext only after OPAQUE has succeeded. A stolen corpora
 Each installation holds one OPAQUE server setup.
 
 - A stolen database **without** this secret does not allow password guessing. It is therefore stored outside the database.
-- **If it is lost, no master password can unlock anything.** Only recovery codes and enrolled organization recovery still work.
+- **If it is lost, no master password can unlock anything.** Only recovery codes still work.
 
 Backups must include it, encrypted, and a restore test must unlock a test account. This is the main operational cost of OPAQUE.
 
@@ -66,7 +66,7 @@ Backups must include it, encrypted, and a restore test must unlock a test accoun
 
 **Personal recovery code** (default). 160 random bits in Base32 with a checksum. It opens the account key and forces a new master password and a new code. The key and a separate proof are both derived from the code. The server stores only the SHA-256 hash of the proof, so it can require a valid code and limit attempts. Without the password and the code, a personal vault is lost.
 
-**Organization recovery** (off by default).
+**Organization recovery** (off by default). **Designed, not implemented:** today nobody but the person can restore access.
 
 1. An owner enables it. The client creates a recovery key pair and seals the private key to named recovery officers.
 2. Every affected member sees who the officers are and enrols explicitly. Only then is their account key sealed to the recovery public key.

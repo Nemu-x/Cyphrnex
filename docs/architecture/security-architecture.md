@@ -1,6 +1,6 @@
 # Security architecture
 
-Status: **draft for review**. Password sign-in, second factors, sessions, the web baseline and the recovery code are implemented; OIDC, LDAP and trusted devices are not. Real secrets must not be stored before this design is approved and externally reviewed. See the [threat model](../THREAT-MODEL.md).
+Status: **implemented**, except organization recovery and trusted devices, see the [implementation status](../STATUS.md). Not externally reviewed, so real secrets must not be stored. See the [threat model](../THREAT-MODEL.md).
 
 ## Authentication is not decryption
 
@@ -27,7 +27,7 @@ Server-set `HttpOnly`, `Secure`, `SameSite=Strict` session cookies; origin check
 
 | Layer | Method | State |
 | --- | --- | --- |
-| Primitives and formats | Official vectors, tampering tests | TOTP done |
+| Primitives and formats | Official vectors, vectors of a second implementation, tampering tests | Done |
 | Parsers | Property tests, later continuous fuzzing | Property tests done |
 | Authorization | Matrix of role, resource and action, including cross-tenant and revoked users | Done for personal vaults and organizations |
 | Client | No secrets in storage or DOM, accessibility | Tested in a real browser |

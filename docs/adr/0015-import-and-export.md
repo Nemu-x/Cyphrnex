@@ -37,6 +37,6 @@ People bring passwords from other programs, and must be able to leave. Files of 
 ## Consequences
 
 - The question for the master password protects against somebody at an unlocked device who uses the interface. It is no cryptographic barrier: the client already holds the keys, so malicious software or script injection is not stopped by it.
-- Everyone who can read a shared collection can export it, as they could copy it by hand. Rules for organizations follow in 0.8. The server cannot notice an export.
+- Everyone who can read a shared collection can export it, as they could copy it by hand. Organizations can limit that since 0.8, but only for clients that follow the rule. The server cannot notice an export.
 - The client download grows by about 200 KB, compressed.
 - The memory of parsers holds plain text and is not erased explicitly.
