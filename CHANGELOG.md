@@ -1,0 +1,13 @@
+# Changelog
+
+Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow semantic versioning.
+
+## Unreleased
+
+### Added
+
+- Rust libraries for TOTP configurations and for planning Psono imports, including effective rights
+- API server foundation with a liveness endpoint
+- Web interface shell with synthetic data, four themes, English and Russian
+- Architecture decisions, threat model, security and migration documentation
+- Continuous integration with dependency, license and secret checks

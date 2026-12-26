@@ -1,0 +1,57 @@
+# Threat model
+
+Status: initial version for the planned system, 2026-12-26. Most controls below are requirements, not existing features. Review it whenever a trust boundary changes.
+
+## What we protect
+
+1. Record contents, TOTP secrets, recovery codes and attachments
+2. Keys: master password, account keys, collection keys
+3. Access rights: who can read, change and share what
+4. Metadata: titles, URLs, who shares with whom
+5. Server secrets: TLS keys, DNS tokens, SMTP and identity provider credentials
+6. Integrity of the software users run
+7. Availability, including working backups
+
+## Trust boundaries
+
+```
+ user device                       | server host                       | outside
+ web / PWA / desktop / extension --|--> Nginx --> API --> PostgreSQL --|--> OIDC, LDAP, SMTP
+   plaintext and keys live here    |      ciphertext and metadata      |    ACME, DNS provider
+```
+
+Within the device, the extension crosses a further boundary: web pages and content scripts are untrusted.
+
+## Attackers and required controls
+
+| Attacker | Goal | Required controls | What remains possible |
+| --- | --- | --- | --- |
+| Anonymous network user | Guess passwords, enumerate accounts, exhaust resources | Rate limits per account and address, uniform responses, size and time limits, MFA | Slow distributed guessing of weak passwords |
+| Database or backup thief | Decrypt vaults offline | Client-side encryption, memory-hard key derivation, encrypted backups | Offline guessing of weak master passwords; readable metadata |
+| Member of another organization | Cross-tenant access | Tenant id in every query, central authorization, denial tests | Unknown bugs |
+| Member of the same organization | Exceed their rights | Per-collection keys, server-enforced writes and sharing | Copying anything they may read |
+| Removed member | Keep access | Session revocation, key rotation for future data | Data already decrypted or copied |
+| Organization administrator | Read personal vaults | Separate personal keys, no implicit recovery, visible recovery enrolment | Actions within their documented rights, which are audited |
+| Compromised server or administrator | Read vaults | Ciphertext-only storage, authenticated public keys, signed desktop and extension releases | **Serving malicious web code that captures the master password** |
+| Script injection (XSS) | Steal an unlocked vault | Strict CSP, no raw HTML, no third-party scripts, short unlock time | Full access to an unlocked vault if it succeeds |
+| Malicious website | Trigger autofill, forge requests | Exact origin matching, user action before filling, SameSite cookies and CSRF checks, no framing | User deceived into copying manually |
+| Malicious import file | Crash or exploit the parser | Size and depth limits, memory-safe parser, fuzzing, dry run before import | Plausible but false records |
+| Malicious configured endpoint | Reach internal services (SSRF) | Administrator-only settings, no server-side favicon or URL fetching | Administrators reaching hosts they configure |
+| Supply chain | Ship malicious code | Lockfiles, install scripts disabled, release delay, audits, pinned actions, later signing and SBOM | A trusted maintainer turning malicious |
+| Device thief or local malware | Read an unlocked vault | Automatic locking, no plaintext at rest, clipboard clearing where supported | Malware on an unlocked device wins |
+
+## Accepted limits
+
+These must stay visible in user documentation:
+
+- **We do not claim zero knowledge.** The web client is delivered by the server, so a compromised server can defeat end-to-end encryption for web and PWA users.
+- Revoking access cannot recall data someone has already seen.
+- Losing the master password without an enrolled recovery method means losing the personal vault.
+- The browser cannot guarantee that decrypted values are erased from memory.
+- Clipboard contents are visible to other software and may be synchronized by the operating system.
+
+## Rules for development
+
+- No plaintext secret in logs, errors, URLs, browser storage, caches or telemetry.
+- Every endpoint denies by default and has a test for the denied case.
+- Only synthetic data in tests, fixtures and screenshots.
