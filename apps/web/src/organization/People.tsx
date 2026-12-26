@@ -126,8 +126,8 @@ export function People({ vault, organization, server, details, names, onChanged 
                     onChange={(event) => {
                       const next = roles.find((known) => known === event.target.value);
                       if (next) {
-                        void change.run((confirmed) =>
-                          server.changeMember(account, { role: next, suspended }, confirmed),
+                        void change.run((seen) =>
+                          server.changeMember(account, { role: next, suspended }, seen),
                         );
                       }
                     }}
@@ -144,8 +144,8 @@ export function People({ vault, organization, server, details, names, onChanged 
                     disabled={busy}
                     aria-label={`${t(suspended ? 'organization.resume' : 'organization.suspend')}: ${email}`}
                     onClick={() =>
-                      void change.run((confirmed) =>
-                        server.changeMember(account, { role, suspended: !suspended }, confirmed),
+                      void change.run((seen) =>
+                        server.changeMember(account, { role, suspended: !suspended }, seen),
                       )
                     }
                   >

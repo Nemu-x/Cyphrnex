@@ -189,7 +189,7 @@ it('invites people with a link and manages members', async () => {
   expect(invite).toHaveBeenCalledWith('dave@example.com', 'manager');
 
   await user.selectOptions(screen.getByLabelText('Role of bob@example.com'), 'Read only');
-  expect(changeMember).toHaveBeenCalledWith('bob', { role: 'readOnly', suspended: false }, false);
+  expect(changeMember).toHaveBeenCalledWith('bob', { role: 'readOnly', suspended: false }, []);
   await user.click(await screen.findByRole('button', { name: 'Remove: bob@example.com' }));
   expect(removeMember).not.toHaveBeenCalled();
   const question = screen.getByRole('group', { name: 'Remove: bob@example.com' });
@@ -209,13 +209,13 @@ it('lets administrators manage only people below them', async () => {
 it('shows who gains access before a change is carried out', async () => {
   const changeAccess = vi
     .fn<Organization['changeAccess']>()
-    .mockImplementation((_id, _access, confirmed) =>
+    .mockImplementation((_id, _access, seen) =>
       Promise.resolve({
         gained: [
           { collection: 'servers', account: 'bob', reads: true, writes: true, shares: false },
         ],
         lost: [],
-        applied: confirmed,
+        applied: seen.length > 0,
       }),
     );
   const user = await open('Collections', teamVault({ changeAccess }));
@@ -240,8 +240,8 @@ it('shows who gains access before a change is carried out', async () => {
   };
   await waitFor(() => {
     expect(changeAccess.mock.calls).toEqual([
-      ['servers', access, false],
-      ['servers', access, true],
+      ['servers', access, []],
+      ['servers', access, [expect.objectContaining({ account: 'bob' })]],
     ]);
   });
   expect(await screen.findByText('Saved.')).toBeTruthy();
@@ -319,7 +319,7 @@ it('creates and previews groups', async () => {
   await user.type(screen.getByLabelText('Name'), 'Support');
   await user.click(screen.getByLabelText('bob@example.com'));
   await user.click(button('Save'));
-  expect(saveGroup).toHaveBeenCalledWith({ id: null, name: 'Support', members: ['bob'] }, false);
+  expect(saveGroup).toHaveBeenCalledWith({ id: null, name: 'Support', members: ['bob'] }, []);
   await waitFor(() => {
     expect(screen.queryByLabelText('Name')).toBeNull();
   });

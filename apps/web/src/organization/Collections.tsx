@@ -474,7 +474,7 @@ function AccessEditor({
             grants: isInherited ? [] : grants,
           };
           onSaved(false);
-          void change.run((confirmed) => server.changeAccess(collection, access, confirmed));
+          void change.run((seen) => server.changeAccess(collection, access, seen));
         }}
       >
         <ParentField

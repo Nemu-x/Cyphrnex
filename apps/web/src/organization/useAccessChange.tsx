@@ -1,10 +1,11 @@
-import type { AccessChange, AccountSecurity } from '@cyphrnex/api-client';
+import type { AccessChange, AccessEntry, AccountSecurity } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { useState } from 'react';
 import { useConfirmed } from '../useConfirmed.tsx';
 import type { Names } from './names.ts';
 
-type Action = (confirmed: boolean) => Promise<AccessChange>;
+/** Receives what the person saw that others gain, at first nothing. */
+type Action = (seen: AccessEntry[]) => Promise<AccessChange>;
 
 /** Shows who gains and loses access before a change that gives anyone more rights. */
 export function useAccessChange(
@@ -16,11 +17,12 @@ export function useAccessChange(
   const confirmed = useConfirmed(security);
   const [open, setOpen] = useState<{ action: Action; change: AccessChange } | null>(null);
 
-  function run(action: Action, isConfirmed = false) {
+  function run(action: Action, seen: AccessEntry[] = []) {
     setOpen(null);
     return confirmed.run(async () => {
-      const change = await action(isConfirmed);
+      const change = await action(seen);
       if (change.applied) await onApplied();
+      // Also if somebody else changed more meanwhile: then there is something new to see.
       else setOpen({ action, change });
     });
   }
@@ -47,7 +49,7 @@ export function useAccessChange(
         type="button"
         className="primary"
         disabled={confirmed.busy}
-        onClick={() => void run(open.action, true)}
+        onClick={() => void run(open.action, open.change.gained)}
       >
         {t('organization.confirmChange')}
       </button>

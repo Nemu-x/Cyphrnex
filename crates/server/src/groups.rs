@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
-    access::{Approval, Change, Member, Membership},
+    access::{Approval, Change, Member, Membership, Seen},
     error::ApiError,
     events::{Event, Kind},
     organizations::check_name,
@@ -65,7 +65,7 @@ pub(crate) async fn save(
         .finish(
             &mut transaction,
             Approval::ManagingPeople(member.id),
-            body.confirmed,
+            Seen::Entries(body.confirmed),
         )
         .await?;
     if result.applied {
@@ -129,7 +129,11 @@ pub(crate) async fn delete(
     .await?
     .ok_or(ApiError::NotFound)?;
     let result = change
-        .finish(&mut transaction, Approval::ManagingPeople(member.id), true)
+        .finish(
+            &mut transaction,
+            Approval::ManagingPeople(member.id),
+            Seen::NotNeeded,
+        )
         .await?;
     Event::by(member.id, Kind::GroupDeleted)
         .organization(organization)

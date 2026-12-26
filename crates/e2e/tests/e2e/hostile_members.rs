@@ -629,3 +629,64 @@ async fn the_log_of_the_server_does_not_need_a_member(pool: PgPool) {
     let vault: protocol::Vault = owner.browser.fetch().await;
     assert!(vault.organizations.is_empty());
 }
+
+/// Between the preview and the answer, somebody else adds a person to the group.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn only_what_was_shown_is_confirmed(pool: PgPool) {
+    let app = server(pool).await;
+    let mut owner = Person::first(&app).await;
+    let organization = owner.create_organization("Example").await;
+    let bob = owner
+        .add(organization, "bob@example.com", Role::Member)
+        .await;
+    let carol = owner
+        .add(organization, "carol@example.com", Role::Member)
+        .await;
+    let collection = owner.create_collection(organization, None, false).await;
+    let group = format!(
+        "/api/organizations/{organization}/groups/{}",
+        Uuid::new_v4()
+    );
+    let members = |people: &[&Person]| {
+        let people: Vec<_> = people.iter().map(|p| p.vault.account()).collect();
+        json!({"name": "Operators", "members": people, "confirmed": true})
+    };
+    done(&owner.call(Method::PUT, &group, &members(&[&bob])).await);
+
+    let path = format!("/api/collections/{collection}/access");
+    let grant = |confirmed: &Value| {
+        json!({"parent": null, "inherits": false, "confirmed": confirmed, "grants": [
+            {"account": owner.vault.account(), "group": null, "writes": true, "shares": true},
+            {"account": null, "group": group.rsplit('/').next(), "writes": false, "shares": false},
+        ]})
+    };
+    let shown: AccessChange = owner
+        .call(Method::PUT, &path, &grant(&json!([])))
+        .await
+        .json();
+    assert_eq!((shown.gained.len(), shown.applied), (1, false));
+    done(
+        &owner
+            .call(Method::PUT, &group, &members(&[&bob, &carol]))
+            .await,
+    );
+
+    let change: AccessChange = owner
+        .call(Method::PUT, &path, &grant(&json!(shown.gained)))
+        .await
+        .json();
+    assert_eq!((change.gained.len(), change.applied), (2, false));
+    // More rights than shown count as well.
+    let mut less = change.gained.clone();
+    less[0].reads = false;
+    let again: AccessChange = owner
+        .call(Method::PUT, &path, &grant(&json!(less)))
+        .await
+        .json();
+    assert!(!again.applied);
+    let change: AccessChange = owner
+        .call(Method::PUT, &path, &grant(&json!(change.gained)))
+        .await
+        .json();
+    assert!(change.applied);
+}

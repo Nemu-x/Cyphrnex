@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
-    access::{Approval, Change, Collection, Member, Membership, lock_organization},
+    access::{Approval, Change, Collection, Member, Membership, Seen, lock_organization},
     error::ApiError,
     events::{Event, Kind},
     organizations::{SEALED_KEY_LEN, check_lengths},
@@ -243,7 +243,7 @@ pub(crate) async fn change_access(
         .finish(
             &mut transaction,
             Approval::Sharing(member.id),
-            body.confirmed,
+            Seen::Entries(body.confirmed),
         )
         .await?;
     if result.applied {
