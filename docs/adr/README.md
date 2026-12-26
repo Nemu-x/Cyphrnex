@@ -18,3 +18,4 @@ An ADR records one decision, the evidence behind it and its consequences. *Propo
 | [0012](0012-certificates.md) | Manual and automatic certificates, trusted proxies | Accepted within the roadmap |
 | [0013](0013-email.md) | Email for invitations and notices, never for recovery | Accepted within the roadmap |
 | [0014](0014-saml.md) | Leave SAML out of the first beta | **Proposed**, decision of the owner |
+| [0015](0015-import-and-export.md) | Import on the device, export in the format of age | **Proposed**, implemented, format to be confirmed before a release |

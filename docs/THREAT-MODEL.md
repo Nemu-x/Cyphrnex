@@ -1,6 +1,6 @@
 # Threat model
 
-Status: 2026-12-26, for the planned system. Controls for SAML, imports and signed releases are requirements, not existing features. What was found: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md), [review of 0.4](architecture/audit-0.4.md). Review it whenever a trust boundary changes.
+Status: 2026-12-27, for the planned system. Controls for SAML and signed releases are requirements, not existing features. What was found: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md), [review of 0.4](architecture/audit-0.4.md), [review of 0.5](architecture/audit-0.5.md). Review it whenever a trust boundary changes.
 
 ## What we protect
 
@@ -40,7 +40,10 @@ Within the device, the extension crosses a further boundary: web pages and conte
 | Colleague with a stolen master password | Sign in as somebody else | With a required company account: the identity must belong to the account | Without that rule, only the second factor helps |
 | Script injection (XSS) | Steal an unlocked vault | Strict CSP, no raw HTML, no third-party scripts, short unlock time | Full access to an unlocked vault if it succeeds |
 | Malicious website | Trigger autofill, forge requests | Exact origin matching, user action before filling, SameSite cookies and CSRF checks, no framing | User deceived into copying manually |
-| Malicious import file | Crash or exploit the parser | Size and depth limits, memory-safe parser, fuzzing, dry run before import | Plausible but false records |
+| Malicious import file | Crash or exploit the parser | Size and depth limits, memory-safe parser, property tests, dry run before import | Plausible but false records |
+| Finder of an export file | Guess its passphrase offline | Standard format with memory-hard key derivation, weak passphrases refused | Offline guessing, without any limit and for as long as the file exists |
+| Finder of a file of another program | Read every password | Reminder to delete it after the import | The file itself, which is outside our control |
+| Somebody at an unlocked device | Take the whole vault or an authenticator away | Master password before an export or a QR code, short unlock time | Copying records one by one; malicious software is not stopped by the question |
 | Malicious configured endpoint | Reach internal services (SSRF) | Administrator-only settings, HTTPS, no redirects, no contents in errors, no server-side favicon or URL fetching | Administrators reaching hosts they configure |
 | Reader of a mailbox | Use an invitation, learn about accounts | Codes work once, for seven days and one address, no recovery by email, notices without links | Creating the invited account first, which is empty |
 | Thief of the DNS token | Get certificates for the name | Token for one zone only, never logged, optional | Certificates for every name in the zone, until the token is revoked |

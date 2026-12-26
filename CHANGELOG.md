@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- Import from Psono, Bitwarden, KeePass (XML), CSV and QR codes, with preview, comparison with the vault, verification and undo
+- Export encrypted with a passphrase. It opens on any Cyphrnex server and with the program `age`
+- QR codes with the camera, several codes in one picture, and exports of Google Authenticator
+- The QR code of a stored authenticator can be shown again after entering the master password
 - Email through your own mail server: invitations, and notices when the password, recovery code or second factors of an account change
 - Certificates from Let's Encrypt and other authorities, renewed automatically, with a proof on port 80 or through Cloudflare. The previous certificate returns if a new one does not work
 - `CYPHRNEX_TRUSTED_PROXIES`, so that limits work for each person behind a reverse proxy

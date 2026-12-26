@@ -13,6 +13,7 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 
 | Area | How | Where |
 | --- | --- | --- |
+| Import and export | Hostile and damaged files, every format, comparison, undo, batches that must fail as a whole, export into another account. A simulated camera | `crates/migration/tests`, `import.rs` in `crates/e2e/tests/e2e`, `tests/browser/transfer.test.mjs` |
 | Encryption formats | Fixed vectors from a second implementation, tampering | `crates/crypto` |
 | TOTP, imports, generator | Official vectors, property tests with arbitrary input | `crates/vault`, `crates/migration` |
 | Accounts, factors, sessions, history, trash | Real client core against the server and PostgreSQL, including denied and interrupted cases | `crates/e2e` |
@@ -39,11 +40,14 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Web vault in Firefox | Opened by hand in 0.1, no automatic tests |
 | Safari, iOS, Android | **Not tested** |
 | Identity providers | Synthetic OpenID Connect provider and OpenLDAP. Entra ID, Active Directory, Keycloak, Google: **not tested** |
+| Files of other programs | Synthetic ones after public descriptions. Files written by the real programs: **not tested** |
+| Camera | Simulated one in Chromium. Real cameras, phones, Firefox: **not tested** |
 | Mail servers | Synthetic one only. Microsoft 365, Exchange, Postfix: **not tested** |
 | Passkeys | Virtual authenticator only. Real security keys and phones: **not tested** |
 
 ## Done once by hand
 
+- 2026-12-27: an export with 231 synthetic records was decrypted with the program `age` 1.x and was complete.
 - 2026-12-26, before 0.4: packaging steps of the release workflow on the development computer, without publishing. Archives for Chrome, Edge, Firefox and Docker were created, images built for AMD64 and ARM64. The workflow itself never ran.
 - 2026-12-26: a copy of a 0.1 installation with 9 accounts and 9 records was migrated to 0.3. All records stayed identical and the server started. Such an installation has no administrator afterwards: use `grant-admin`. Signing in was not part of this.
 

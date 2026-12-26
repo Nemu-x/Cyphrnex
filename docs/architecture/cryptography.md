@@ -122,6 +122,10 @@ The associated data, HPKE info, HKDF info and signed messages all start with `cy
 
 Padding is `0x80` followed by zeros.
 
+## Exports
+
+An export is a file in the format of [age](https://age-encryption.org/v1) with a passphrase, written by the crate `age` with a work factor of 2^17. Files with more than 2^19 are refused: whoever wrote the file chose the cost. No key of the account is involved. See [ADR 0015](../adr/0015-import-and-export.md).
+
 ## On the device
 
 - Keys exist only in the memory of the client core. Locking erases them. JavaScript receives single values on reveal or copy.

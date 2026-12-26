@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated 2026-12-26. Everything is experimental. **Do not store real secrets.**
+Updated 2026-12-27. Everything is experimental. **Do not store real secrets.**
 
 ## What works today
 
@@ -9,19 +9,20 @@ Updated 2026-12-26. Everything is experimental. **Do not store real secrets.**
 | Accounts | OPAQUE sign-in, recovery code, change of password and code, list of sessions. No deletion of accounts by administrators |
 | Second factors | Authenticator apps, passkeys, backup codes. Required for administrators, optionally for everyone. Reset by administrators |
 | Administration | First administrator at the first start, invitations, disabling accounts, rules, state of the backups, commands for emergencies |
-| Personal vault | Twelve record types with own fields, notes, tags, websites and one-time codes. Earlier versions, trash, generator, security report. **No attachments or export** |
+| Personal vault | Twelve record types with own fields, notes, tags, websites and one-time codes. Earlier versions, trash, generator, security report. **No attachments** |
+| Import and export | Psono, Bitwarden, KeePass (XML), CSV, QR codes and own exports, with preview, comparison, verification and undo. Export encrypted with a passphrase. **Importers tested with synthetic files only.** Shares and rights of Psono are not carried over |
 | Company accounts | OpenID Connect or a directory (LDAP, Active Directory) in addition to the master password, optionally required, optionally with creation of accounts. Disables accounts of people who left the directory. **Tested with a synthetic provider and OpenLDAP only**, not in the extension |
 | Teams | Organizations with roles, invitations by link, groups, nested collections with inherited or own lists, inspection of access with reasons, preview before anyone gains access, automatic handover and replacement of keys, moving records, event log with filter and export |
-| Authenticator | Codes, countdown, search, adding by secret, link or QR code picture. No camera, no Google Authenticator export |
+| Authenticator | Codes, countdown, search, adding by secret, link, picture or camera, also exports of Google Authenticator. Shows the QR code of a record again after the master password |
 | Web interface | Four themes, English and Russian, phone layout, installable. Automatic locking. Opens offline, but the vault itself needs the server |
 | Browser extension | Chrome, Edge, Firefox: search, copy, codes, filling in on request. Read-only, not in any store, no passkeys |
 | Docker | One image with Nginx for AMD64 and ARM64, plus PostgreSQL. Encrypted scheduled backups with tested restore. Own certificate, one from an authority with ACME, or none behind a proxy |
 | Email | Invitations and notices through your own mail server. **Tested with a synthetic one only** |
 | Releases | Workflow for image, extension archives, deployment files and checksums. **Never run** |
-| Psono import planning and effective rights | Rust libraries without an interface |
+| Effective rights of Psono | Rust library without a data source |
 | SAML, desktop, Safari | Not started |
 
-The encryption is **not externally reviewed**. Test coverage and untested platforms: [testing](TESTING.md). Known weaknesses: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md), [review of 0.4](architecture/audit-0.4.md).
+The encryption is **not externally reviewed**. Test coverage and untested platforms: [testing](TESTING.md). Known weaknesses: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md), [review of 0.4](architecture/audit-0.4.md), [review of 0.5](architecture/audit-0.5.md).
 
 ## Plan
 
@@ -33,7 +34,7 @@ Each milestone ends with something that can be started and tried locally in Dock
 | **0.2 Account security** | Second factors, password change, sessions, rules, generator, history, trash, report, backups | Done |
 | **0.3 Teams** | Organizations, collections, groups, rights and their inspection, key rotation, event log, isolation tests | Done |
 | **0.4 Company sign-in** | OpenID Connect, Entra ID, LDAP and Active Directory, then SAML 2.0. Identity providers and email in the administration. Certificates through ACME | Done except SAML, which waits for a [decision](#decisions-needed) |
-| **0.5 Migration** | Psono with dry run and comparison of rights, Bitwarden, CSV, KeePass, encrypted export. Camera and several QR codes at once, showing a QR code again | |
+| **0.5 Migration** | Psono with dry run and comparison of rights, Bitwarden, CSV, KeePass, encrypted export. Camera and several QR codes at once, showing a QR code again | Done, except reading shares and rights from Psono, which needs [details](#decisions-needed) |
 | **0.6 Clients** | Extension saves and updates logins, generates passwords, is ready for the stores. Stricter web app | |
 | **0.7 Desktop** | Windows, macOS, Linux with Tauri | |
 | **0.8 Completeness** | Encrypted attachments, bulk changes, templates, export rules, search. Designs for sending, emergency access, stored passkeys, command line, SCIM and webhooks | |
@@ -42,6 +43,13 @@ Each milestone ends with something that can be started and tried locally in Dock
 | **1.0** | After an external cryptographic review and security audit | |
 
 Safari and native mobile applications follow later. Phones use the installable web app.
+
+## Notes on 0.5
+
+- Decisions: [ADR 0015](adr/0015-import-and-export.md). Instructions: [import and export](migration/README.md).
+- **Not included: shares and rights of Psono.** Its export does not contain them. People choose a collection for each folder instead, so access is never widened silently, see [Psono](migration/psono.md#moving-a-team-today).
+- Not included: attachments (0.8), passkeys of other programs, `.kdbx` files, dates of creation and change.
+- New requests add up to 100 records at once or move them to the trash. Bulk changes in 0.8 will use them.
 
 ## Notes on 0.4
 
@@ -80,4 +88,5 @@ Safari and native mobile applications follow later. Phones use the installable w
 | Access to a Mac with Xcode, and an Apple Developer membership (paid yearly) | Building, testing and distributing the Safari extension |
 | Sign the extension at Mozilla and publish it in the stores | Installing it permanently in Firefox, and simply everywhere else |
 | Who performs the external cryptographic review | Storing real secrets |
-| Psono version, edition and size, see [migration](migration/psono.md) | Planning of milestone 0.5 |
+| Confirm the format of the export, [ADR 0015](adr/0015-import-and-export.md) | First release |
+| Psono version, edition and size, and a test installation without real data, see [migration](migration/psono.md) | Reading shares and rights from Psono |

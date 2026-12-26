@@ -1,16 +1,17 @@
 # Release readiness
 
-What has to be true before `1.0.0-beta.1`, the first public release. Updated with every milestone, last on 2026-12-26 after 0.4. **Nothing is published without the approval of the owner.**
+What has to be true before `1.0.0-beta.1`, the first public release. Updated with every milestone, last on 2026-12-27 after 0.5. **Nothing is published without the approval of the owner.**
 
 | Requirement | State |
 | --- | --- |
-| Milestones 0.2 to 0.8 | 0.2 to 0.4 done, except a decision about SAML, see the [roadmap](ROADMAP.md) |
-| Findings of the internal reviews of high and medium severity fixed or accepted by the owner | Yes for [0.2](architecture/audit-0.2.md), [0.3](architecture/audit-0.3.md) and [0.4](architecture/audit-0.4.md) |
+| Milestones 0.2 to 0.8 | 0.2 to 0.5 done, except a decision about SAML and reading rights from Psono, see the [roadmap](ROADMAP.md) |
+| Findings of the internal reviews of high and medium severity fixed or accepted by the owner | Yes for [0.2](architecture/audit-0.2.md), [0.3](architecture/audit-0.3.md), [0.4](architecture/audit-0.4.md) and [0.5](architecture/audit-0.5.md) |
 | All checks pass on a clean computer | Pass on the development computer. Clean one: open |
 | CI runs | **Blocked** by the billing of the GitHub account |
 | Release workflow run once | **Never run**, for the same reason. Its packaging steps worked locally, see [testing](TESTING.md) |
 | Install, update, back up and restore with the documentation only | Restore is tested automatically, an update from 0.1 worked on a copy, a run by an uninvolved person is open |
 | Real devices: iPhone, Android, security keys | Open |
+| Files exported by real programs: Psono, Bitwarden, KeePass, browsers, Google Authenticator | Open. Use new accounts with invented records, never real exports |
 | Real identity provider, for example Entra ID | Open, needs an app registration of the owner |
 | Extension signed by Mozilla, store entries prepared | Open, needs accounts of the owner |
 | Independent cryptographic review and security audit | **Open.** Without them, every release must warn against real secrets |

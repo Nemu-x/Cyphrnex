@@ -57,13 +57,25 @@ TOTP secrets shorter than 128 bits are accepted with a warning. Many services is
 
 | Step | State |
 | --- | --- |
-| Format detection, local parsing, validation | Implemented (JSON) |
-| Conversion preview, unsupported records, duplicate TOTP | Implemented as a library, no interface |
+| Format detection, local parsing, validation | Implemented (JSON), in the web vault |
+| Conversion preview, unsupported records, duplicate TOTP | Implemented |
 | Effective rights calculation | Implemented as a library, no data source yet |
-| Duplicate records other than TOTP | Not started |
-| User, group and collection mapping | Not started |
-| Confirmation, encrypted import, verification, rollback | Planned for milestone 0.5 |
+| Duplicate records other than TOTP | Implemented: identical records are skipped, similar ones are shown |
+| Choosing a collection for each folder | Implemented |
+| Mapping of users, groups and shares | Not started, see below |
+| Confirmation, encrypted import, verification, rollback | Implemented |
 | Attachments | Not started |
+
+## Moving a team today
+
+Because the export contains no rights, people decide them again. This cannot widen access by accident:
+
+1. One person who can read all shares exports them, with shared records included.
+2. In Cyphrnex, create the organization, its groups and collections, and check the access in the preview.
+3. Import the file and choose a collection for each shared folder. Leave out personal ones.
+4. Everyone exports and imports their personal records themselves, without shared ones.
+
+A tool that reads the shares and rights through the interface of Psono would save step 2. It needs a test installation with the same version and edition as yours, see the end of this page. `rights.rs` contains the calculation it would use.
 
 ## Acceptance criteria
 
