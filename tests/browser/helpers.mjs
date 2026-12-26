@@ -80,12 +80,20 @@ export async function administer(page) {
   await page.getByRole('button', { name: 'Admin', exact: true }).click();
 }
 
-function serverCommand(...command) {
+/** Runs Docker Compose for a stack with synthetic data. */
+export function compose(project, command, { input = '', environment = {} } = {}) {
   const docker = join(import.meta.dirname, '../../deploy/docker');
-  const compose = ['compose', '--project-name', 'cyphrnex-test'];
   const files = ['--env-file', join(docker, 'test.env'), '--file', join(docker, 'compose.yaml')];
-  const target = ['exec', '--no-TTY', 'cyphrnex', 'cyphrnex-server'];
-  execFileSync('docker', [...compose, ...files, ...target, ...command], { stdio: 'pipe' });
+  return execFileSync('docker', ['compose', '--project-name', project, ...files, ...command], {
+    encoding: 'utf8',
+    env: { ...process.env, ...environment },
+    input,
+    stdio: 'pipe',
+  });
+}
+
+function serverCommand(...command) {
+  compose('cyphrnex-test', ['exec', '--no-TTY', 'cyphrnex', 'cyphrnex-server', ...command]);
 }
 
 /** Registers a new person through an invitation, like a company does. */

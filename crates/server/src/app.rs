@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
@@ -16,6 +16,7 @@ use crate::{
     account::{self, AccountState},
     admin,
     auth::{self, AuthState},
+    backups,
     error::ApiError,
     factors::{self, FactorState},
     policies,
@@ -85,6 +86,7 @@ pub struct AppState {
     pub(crate) auth: Arc<AuthState>,
     pub(crate) account: Arc<AccountState>,
     pub(crate) factors: Arc<FactorState>,
+    pub(crate) backups: Option<Arc<Path>>,
 }
 
 impl AppState {
@@ -100,6 +102,7 @@ impl AppState {
             auth: Arc::default(),
             account: Arc::default(),
             factors: Arc::new(FactorState::new(&config.origin)),
+            backups: config.backups.as_deref().map(Into::into),
         })
     }
 }
@@ -129,6 +132,7 @@ pub fn router(state: AppState) -> Router {
             "/api/admin/policies",
             get(policies::read).put(policies::change),
         )
+        .route("/api/admin/backups", get(backups::state))
         .route("/api/account/security", get(account::security))
         .route("/api/account/confirm/start", post(account::confirm_start))
         .route("/api/account/confirm/finish", post(account::confirm_finish))

@@ -8,6 +8,7 @@ mod account;
 mod admin;
 mod app;
 mod auth;
+mod backups;
 mod config;
 mod error;
 mod factors;

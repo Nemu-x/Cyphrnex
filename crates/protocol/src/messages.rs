@@ -244,6 +244,18 @@ messages! {
         history_limit: u32,
     }
 
+    /// The state of the scheduled backups.
+    BackupState {
+        /// Whether backups are scheduled.
+        enabled: bool,
+        /// Unix time of the newest backup.
+        latest_at: Option<i64>,
+        /// Number of stored backups.
+        count: u32,
+        /// Whether the last attempt did not finish.
+        failed: bool,
+    }
+
     /// The second factors and sessions of an account.
     AccountSecurity {
         /// Whether an authenticator app is set up.

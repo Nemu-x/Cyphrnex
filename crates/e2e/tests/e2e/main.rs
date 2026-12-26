@@ -10,6 +10,7 @@ mod basics;
 mod factors;
 mod history;
 mod password;
+mod upgrade;
 
 use std::{
     cell::RefCell,
@@ -51,6 +52,7 @@ pub(crate) fn config(secret_file: PathBuf) -> Config {
         origin: ORIGIN.into(),
         setup_code: Some(CODE.into()),
         secret_file,
+        backups: None,
     }
 }
 

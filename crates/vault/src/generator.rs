@@ -250,7 +250,10 @@ mod tests {
         // them joined are rated like other combinations of words.
         assert!(password_strength("vault.example.com", &[]) >= 3);
         for weak in ["vault.example.com", "Vault.Example.com1"] {
-            assert!(password_strength(weak, &["vault.example.com"]) < 3, "{weak}");
+            assert!(
+                password_strength(weak, &["vault.example.com"]) < 3,
+                "{weak}"
+            );
         }
         let strong = generate_password(&ALL).unwrap();
         assert_eq!(password_strength(strong.expose_secret(), &[]), 4);

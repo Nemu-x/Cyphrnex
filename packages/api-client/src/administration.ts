@@ -1,5 +1,5 @@
 import type { Send } from './send.ts';
-import type { Administration, Policies } from './types.ts';
+import type { Administration, BackupState, Policies } from './types.ts';
 
 export function administration(send: Send): Administration {
   return {
@@ -24,6 +24,9 @@ export function administration(send: Send): Administration {
     },
     async policies() {
       return JSON.parse(await send('GET', '/api/admin/policies')) as Policies;
+    },
+    async backups() {
+      return JSON.parse(await send('GET', '/api/admin/backups')) as BackupState;
     },
     async setPolicies(policies) {
       await send('PUT', '/api/admin/policies', JSON.stringify(policies));

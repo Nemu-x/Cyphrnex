@@ -261,6 +261,9 @@ it('lets administrators set rules and reset second factors', async () => {
     change: vi.fn<Administration['change']>(),
     resetSecondFactor: vi.fn<Administration['resetSecondFactor']>().mockResolvedValue(),
     policies: vi.fn<Administration['policies']>().mockResolvedValue(fakePolicies),
+    backups: vi
+      .fn<Administration['backups']>()
+      .mockResolvedValue({ enabled: true, latestAt: 1_700_000_000, count: 3, failed: true }),
     setPolicies: vi.fn<Administration['setPolicies']>().mockResolvedValue(),
   };
   const user = await unlock(createFakeVault([], { administration }));
@@ -269,6 +272,8 @@ it('lets administrators set rules and reset second factors', async () => {
     await screen.findByRole('button', { name: 'Reset second factor: bob@example.com' }),
   );
   expect(administration.resetSecondFactor).toHaveBeenCalledWith('1');
+  expect(await screen.findByText(/The last attempt failed/)).toBeTruthy();
+  expect(screen.getByText(/3 backups/)).toBeTruthy();
   await user.click(await screen.findByLabelText(/Require a second factor/));
   await user.clear(screen.getByLabelText(/Days until records/));
   await user.type(screen.getByLabelText(/Days until records/), '7');

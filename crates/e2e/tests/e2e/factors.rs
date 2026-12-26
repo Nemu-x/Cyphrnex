@@ -160,6 +160,10 @@ async fn rules_can_require_a_second_factor(pool: PgPool) {
         .call(Method::PUT, "/api/admin/policies", &policies(json!({})))
         .await
         .fails(StatusCode::NOT_FOUND, "notFound");
+    alice
+        .call(Method::GET, "/api/admin/backups", &())
+        .await
+        .fails(StatusCode::NOT_FOUND, "notFound");
     for invalid in [
         json!({"minPasswordLength": 11}),
         json!({"maxLockMinutes": 0}),

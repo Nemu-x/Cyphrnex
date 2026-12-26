@@ -30,6 +30,10 @@ cyphrnex-server &
 server=$!
 nginx -c "/etc/cyphrnex/$CYPHRNEX_TLS.conf" -g 'daemon off;' &
 proxy=$!
+# A failing backup is reported, but must not take the vault offline.
+if [ -n "${CYPHRNEX_BACKUP_RECIPIENT:-}" ]; then
+  backup schedule &
+fi
 
 stopping=
 stop() {

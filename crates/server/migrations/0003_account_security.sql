@@ -31,6 +31,8 @@ ALTER TABLE sessions
     ADD COLUMN client text NOT NULL DEFAULT '',
     -- When the person last proved to know the master password.
     ADD COLUMN confirmed_at timestamptz NOT NULL DEFAULT now();
+-- An update is no proof of the master password.
+UPDATE sessions SET confirmed_at = created_at;
 
 CREATE TABLE policies (
     only_row boolean PRIMARY KEY DEFAULT true CHECK (only_row),

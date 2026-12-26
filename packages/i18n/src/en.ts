@@ -298,6 +298,13 @@ export const en = {
     hasSecondFactor: 'Second factor active',
     noSecondFactor: 'No second factor',
     resetSecondFactor: 'Reset second factor',
+    backups: 'Backups',
+    backupsOff:
+      'No backups are scheduled. If the server is lost, all vaults are lost. The documentation explains how to set them up.',
+    backupsNone: 'Scheduled, but there is no backup yet.',
+    backupsLatest_one: 'Last backup {{time}}, {{count}} backup stored',
+    backupsLatest_other: 'Last backup {{time}}, {{count}} backups stored',
+    backupsFailed: 'The last attempt failed or is still running. The log of the server shows why.',
     rules: 'Rules for everyone',
     secondFactorRequired: 'Require a second factor from everyone. Administrators always need one.',
     minPasswordLength: 'Shortest master password, in characters',

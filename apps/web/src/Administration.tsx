@@ -7,6 +7,7 @@ import {
 import { useTranslation } from '@cyphrnex/i18n';
 import { useCopy } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useId, useState } from 'react';
+import { Backups } from './Backups.tsx';
 import { Rules } from './Rules.tsx';
 
 interface Props {
@@ -130,6 +131,7 @@ export function Administration({ server, email }: Props) {
           </ul>
         </>
       )}
+      <Backups server={server} />
       <Rules server={server} />
     </main>
   );

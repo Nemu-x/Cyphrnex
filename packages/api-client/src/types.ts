@@ -114,6 +114,14 @@ export interface Policies {
   historyLimit: number;
 }
 
+/** Times are seconds since 1970. */
+export interface BackupState {
+  enabled: boolean;
+  latestAt: number | null;
+  count: number;
+  failed: boolean;
+}
+
 /** Managing the server. Gives no access to anyone's vault. */
 export interface Administration {
   people(): Promise<{ accounts: AccountEntry[]; invitations: InvitationEntry[] }>;
@@ -125,6 +133,7 @@ export interface Administration {
   resetSecondFactor(account: string): Promise<void>;
   policies(): Promise<Policies>;
   setPolicies(policies: Policies): Promise<void>;
+  backups(): Promise<BackupState>;
 }
 
 /** Times are seconds since 1970. */
