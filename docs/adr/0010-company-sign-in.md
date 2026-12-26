@@ -9,13 +9,13 @@ Companies want to use the accounts they have, for example in Microsoft Entra ID,
 ## Decision
 
 1. **A provider proves an identity and nothing else.** It opens no vault and creates no session. With the rule "company account required", a sign-in needs the provider *and* the master password, and the second factor if there is one.
-2. **OpenID Connect with the authorization code flow**, PKCE, state and nonce, through the library `openidconnect`. Only asymmetric signatures are accepted. Providers need HTTPS, except on the same machine. The server follows no redirects.
+2. **OpenID Connect with the authorization code flow**, PKCE, state and nonce, through the library `openidconnect`. Only asymmetric signatures are accepted. Providers need HTTPS, except on the same machine. The server follows no redirects, checks every address before a request, and gives each provider a redirect address of its own, so that none can use the answers of another one.
 3. **An identity is the pair of provider and subject**, never an email address. The address is used once, to find the account that belongs to a new identity.
 4. **Linking needs proof from both sides:** the master password of the account, with its second factor, and an identity whose address equals that of the account. An address alone never leads to an account. Somebody with a stolen password and an own company account is refused.
 5. **Addresses must be verified and belong to a listed domain.** Some providers, among them Entra ID, do not say whether an address is verified. An administrator can choose to believe them. An address that the provider marks as *not* verified is always refused.
 6. **Creating accounts without an invitation is a separate choice** for each provider, and only possible for the address the provider confirmed. Such accounts are never administrators.
 7. **Administrators of the server can always sign in without the provider.** Otherwise a broken or hijacked provider would lock out those who have to repair it. They need a second factor in any case.
-8. **The client secret** is encrypted with a key derived from the server secret, with the method of [ADR 0007](0007-second-factors-and-sessions.md), and never returned. Changing the issuer needs a new secret, so that a stored one is never sent elsewhere. Changing issuer or client removes all links, because the same subject may be somebody else there.
+8. **The client secret** is encrypted with a key derived from the server secret, with the method of [ADR 0007](0007-second-factors-and-sessions.md), and never returned. Changing the issuer needs a new secret, so that a stored one is never sent elsewhere. Changing issuer or client removes all links, because the same subject may be somebody else there. The same applies to identities that were proven, but not used yet.
 9. **The result stays on the server.** The browser gets an identifier in a cookie for ten minutes, replaced after the visit at the provider. No address contains an identity or a token.
 
 ## Alternatives

@@ -14,7 +14,7 @@ Many companies run Active Directory or another LDAP directory without an OpenID 
 4. **People are found by an account for searching**, by address, user principal name, account name or `uid`. Exactly one person must match. Then the server signs in as that person to check the password. Empty passwords are refused, because directories treat them as anonymous.
 5. **The identity is `objectGUID` or `entryUUID`**, which stay when somebody gets another name or address.
 6. **A filter decides who may sign in**, for example the members of a group.
-7. **Five wrong passwords for a name in 15 minutes** stop further attempts, so that nobody can lock people out of the directory through Cyphrnex.
+7. **Five wrong passwords for a person in 15 minutes**, under whichever name, stop further attempts, so that nobody can lock people out of the directory through Cyphrnex.
 8. **People who leave are disabled**, if switched on: every hour the server looks for the linked people. Whoever is missing, disabled or outside the filter loses the account and all sessions. The directory must first prove that it works by finding anybody. Administrators are never disabled this way, and nobody is enabled automatically.
 
 ## Alternatives

@@ -6,6 +6,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod attempts;
+mod audit_04;
 mod authorization;
 mod basics;
 mod company;

@@ -85,7 +85,7 @@ test('people sign in with their company account', { timeout: 120_000 }, async (t
     await administer(page);
     await page.getByRole('button', { name: 'Add provider' }).click();
     const form = page.getByRole('form', { name: 'Company accounts' });
-    await form.getByText(`${url}/api/auth/company/callback`).waitFor();
+    await form.getByText(/\/api\/auth\/company\/[0-9a-f-]{36}\/callback$/).waitFor();
     await form.getByLabel('Name for the sign-in page').fill('Example Ltd');
     await form.getByLabel('Issuer address').fill(issuer);
     await form.getByLabel('Client ID').fill('synthetic-client');

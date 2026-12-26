@@ -100,11 +100,6 @@ pub(crate) async fn check_code(
             Err(ApiError::RegistrationClosed)
         };
     }
-    if let Some(proven) = proven
-        && company::may_register(&mut connection, &proven, email).await?
-    {
-        return Ok(Admission::Company(proven));
-    }
     let admission = sqlx::query_scalar(
         "SELECT id FROM invitations
          WHERE email = $1 AND code_hash = $2 AND created_at > now() - interval '7 days'",
@@ -117,17 +112,27 @@ pub(crate) async fn check_code(
     if let Some(admission) = admission {
         return Ok(admission);
     }
-    let access = access.map_err(|_| ApiError::RegistrationClosed)?;
-    sqlx::query_scalar(
-        "SELECT id FROM valid_invitations
-         WHERE email = $1 AND access_hash = $2 AND account_id IS NULL",
-    )
-    .bind(email)
-    .bind(Sha256::digest(access).as_slice())
-    .fetch_optional(&mut *connection)
-    .await?
-    .map(Admission::Organization)
-    .ok_or(ApiError::RegistrationClosed)
+    if let Ok(access) = access {
+        let admission = sqlx::query_scalar(
+            "SELECT id FROM valid_invitations
+             WHERE email = $1 AND access_hash = $2 AND account_id IS NULL",
+        )
+        .bind(email)
+        .bind(Sha256::digest(access).as_slice())
+        .fetch_optional(&mut *connection)
+        .await?
+        .map(Admission::Organization);
+        if let Some(admission) = admission {
+            return Ok(admission);
+        }
+    }
+    // Last, because an invitation can give more rights.
+    match proven {
+        Some(proven) if company::may_register(&mut connection, &proven, email).await? => {
+            Ok(Admission::Company(proven))
+        }
+        _ => Err(ApiError::RegistrationClosed),
+    }
 }
 
 /// Uses up the admission within the transaction that creates the account. Returns
@@ -145,8 +150,14 @@ pub(crate) async fn admit(
                 Ok(true)
             }
         }
-        // Checked when linking, once the account exists.
-        Admission::Company(_) => Ok(false),
+        // The rules may have changed in the meantime.
+        Admission::Company(proven) => {
+            if company::may_register(transaction, &proven, &proven.email).await? {
+                Ok(false)
+            } else {
+                Err(ApiError::RegistrationClosed)
+            }
+        }
         // It may have been withdrawn or replaced in the meantime.
         Admission::Invitation(id) => {
             sqlx::query_scalar("DELETE FROM invitations WHERE id = $1 RETURNING administrator")

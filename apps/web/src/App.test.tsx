@@ -362,7 +362,7 @@ it('lets administrators set rules and reset second factors', async () => {
 
   await user.click(button('Change: Example Ltd'));
   const provider = within(screen.getByRole('form', { name: 'Company accounts' }));
-  expect(provider.getByText(/\/api\/auth\/company\/callback$/)).toBeTruthy();
+  expect(provider.getByText(/\/api\/auth\/company\/[^/]+\/callback$/)).toBeTruthy();
   await user.type(provider.getByLabelText(/Email domains/), ', example.org');
   await user.click(provider.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText(/The provider answered/)).toBeTruthy();
