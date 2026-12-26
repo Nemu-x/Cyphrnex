@@ -4,6 +4,7 @@
 //! master passwords, recovery codes, vault keys or decrypted records.
 
 mod access;
+mod admin;
 mod app;
 mod auth;
 mod config;
@@ -13,6 +14,7 @@ mod secret;
 mod session;
 mod vault;
 
+pub use admin::grant_administrator;
 pub use app::{AppState, SetupError, router};
 pub use config::{Config, ConfigError};
 

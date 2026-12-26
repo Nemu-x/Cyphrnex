@@ -34,7 +34,7 @@ messages! {
     RegisterStart {
         /// Email address.
         email: String,
-        /// Code the server administrator hands out.
+        /// Setup code of the server for the first account, later a personal invitation.
         registration_code: String,
         /// OPAQUE registration request.
         request: Bytes,
@@ -110,6 +110,66 @@ messages! {
         personal: Collection,
     }
 
+    /// Whether the server still needs its first administrator.
+    SetupState {
+        /// The next account needs the setup code and becomes an administrator.
+        needed: bool,
+    }
+
+    /// Everyone an administrator manages.
+    People {
+        /// Existing accounts.
+        accounts: Vec<AccountEntry>,
+        /// Invitations nobody has used yet.
+        invitations: Vec<InvitationEntry>,
+    }
+
+    /// An account as administrators see it. Contains nothing about its vault.
+    AccountEntry {
+        /// The account.
+        id: Uuid,
+        /// Email address.
+        email: String,
+        /// Whether it manages the server.
+        administrator: bool,
+        /// Whether it can no longer sign in.
+        disabled: bool,
+    }
+
+    /// An invitation nobody has used yet.
+    InvitationEntry {
+        /// The invitation.
+        id: Uuid,
+        /// The only address it works for.
+        email: String,
+        /// Whether the account will manage the server.
+        administrator: bool,
+        /// Whether the code no longer works.
+        expired: bool,
+    }
+
+    /// Asks to invite someone.
+    Invite {
+        /// Email address.
+        email: String,
+        /// Whether the account will manage the server.
+        administrator: bool,
+    }
+
+    /// Answers [`Invite`].
+    Invitation {
+        /// Works once, for seven days. The server cannot show it again.
+        code: String,
+    }
+
+    /// New state of an account.
+    ChangeAccount {
+        /// Whether it manages the server.
+        administrator: bool,
+        /// Whether it can no longer sign in.
+        disabled: bool,
+    }
+
     /// Asks to sign in.
     LoginStart {
         /// Email address.
@@ -138,6 +198,8 @@ messages! {
 
     /// Everything a client needs to unlock after signing in.
     Session {
+        /// Whether the account manages the server.
+        administrator: bool,
         /// The account.
         account: Uuid,
         /// Email address.

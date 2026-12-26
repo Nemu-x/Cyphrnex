@@ -5,14 +5,14 @@ use axum::{
     extract::{DefaultBodyLimit, State},
     http::{HeaderName, HeaderValue, StatusCode, header},
     middleware,
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 use serde::Serialize;
 use sqlx::PgPool;
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 
 use crate::{
-    Config, MIGRATOR,
+    Config, MIGRATOR, admin,
     auth::{self, AuthState},
     error::ApiError,
     secret::InstallationSecret,
@@ -77,7 +77,7 @@ pub struct AppState {
     pub(crate) pool: PgPool,
     pub(crate) secret: Arc<InstallationSecret>,
     pub(crate) origin: Arc<str>,
-    pub(crate) registration_code: Option<Arc<str>>,
+    pub(crate) setup_code: Option<Arc<str>>,
     pub(crate) auth: Arc<AuthState>,
 }
 
@@ -90,7 +90,7 @@ impl AppState {
             pool,
             secret: Arc::new(secret),
             origin: config.origin.as_str().into(),
-            registration_code: config.registration_code.as_deref().map(Into::into),
+            setup_code: config.setup_code.as_deref().map(Into::into),
             auth: Arc::default(),
         })
     }
@@ -107,6 +107,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/auth/recover/lookup", post(auth::recover_lookup))
         .route("/api/auth/recover/start", post(auth::recover_start))
         .route("/api/auth/recover/finish", post(auth::recover_finish))
+        .route("/api/setup", get(admin::setup_state))
+        .route("/api/admin/people", get(admin::people))
+        .route("/api/admin/invitations", post(admin::invite))
+        .route("/api/admin/invitations/{id}", delete(admin::withdraw))
+        .route("/api/admin/accounts/{id}", put(admin::change_account))
         .route("/api/vault", get(vault::read))
         .route(
             "/api/collections/{collection}/records/{record}",

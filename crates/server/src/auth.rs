@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
+    admin::{self, Admission},
     error::ApiError,
     limits::{Attempts, Limiter},
     session::{self, CurrentAccount},
@@ -39,10 +40,16 @@ const WRAPPED_KEY_LEN: usize = 73;
 
 pub(crate) struct AuthState {
     /// Long enough to write down a recovery code.
-    registrations: Attempts<(Uuid, String)>,
+    registrations: Attempts<PendingRegistration>,
     recoveries: Attempts<Uuid>,
     logins: Attempts<PendingLogin>,
     limiter: Limiter,
+}
+
+struct PendingRegistration {
+    account: Uuid,
+    email: String,
+    admission: Admission,
 }
 
 struct PendingLogin {
@@ -137,18 +144,10 @@ pub(crate) async fn register_start(
     headers: HeaderMap,
     Json(body): Json<RegisterStart>,
 ) -> Result<Json<RegistrationChallenge>, ApiError> {
-    let expected = state
-        .registration_code
-        .as_deref()
-        .ok_or(ApiError::RegistrationClosed)?;
-    let keys = state.auth.limit("register", "", &headers)?;
-    let matches =
-        Sha256::digest(&body.registration_code).ct_eq(&Sha256::digest(expected.as_bytes()));
-    if !bool::from(matches) {
-        return Err(ApiError::RegistrationClosed);
-    }
-    state.auth.succeeded(&keys);
     let email = normalize_email(&body.email).ok_or(ApiError::BadRequest)?;
+    let keys = state.auth.limit("register", "", &headers)?;
+    let admission = admin::check_code(&state, &email, &body.registration_code).await?;
+    state.auth.succeeded(&keys);
     // Chosen here: a client must not get answers for someone else's account.
     let account = Uuid::new_v4();
     let response = state
@@ -156,7 +155,11 @@ pub(crate) async fn register_start(
         .password
         .register(body.request.as_ref(), account.as_bytes())?;
     Ok(Json(RegistrationChallenge {
-        attempt: state.auth.registrations.insert((account, email)),
+        attempt: state.auth.registrations.insert(PendingRegistration {
+            account,
+            email,
+            admission,
+        }),
         account,
         response: response.into(),
     }))
@@ -166,7 +169,11 @@ pub(crate) async fn register_finish(
     State(state): State<AppState>,
     Json(body): Json<RegisterFinish>,
 ) -> Result<StatusCode, ApiError> {
-    let (account, email) = state
+    let PendingRegistration {
+        account,
+        email,
+        admission,
+    } = state
         .auth
         .registrations
         .take(body.attempt)
@@ -197,11 +204,13 @@ pub(crate) async fn register_finish(
     }
 
     let mut transaction = state.pool.begin().await?;
+    let administrator = admin::admit(&mut transaction, admission).await?;
     let created = sqlx::query(
         "INSERT INTO accounts (id, email, password_record, kdf_memory_kib, kdf_passes, kdf_lanes,
             password_wrapped_key, recovery_verifier, recovery_wrapped_key, key_version,
-            sealing_public_key, wrapped_sealing_key, signing_public_key, wrapped_signing_key)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $11, $12, $13)
+            sealing_public_key, wrapped_sealing_key, signing_public_key, wrapped_signing_key,
+            administrator)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $11, $12, $13, $14)
          ON CONFLICT (email) DO NOTHING",
     )
     .bind(account)
@@ -217,6 +226,7 @@ pub(crate) async fn register_finish(
     .bind(wrapped_sealing_key.0)
     .bind(signing_public_key.0)
     .bind(wrapped_signing_key.0)
+    .bind(administrator)
     .execute(&mut *transaction)
     .await?;
     if created.rows_affected() == 0 {
@@ -236,7 +246,7 @@ pub(crate) async fn register_finish(
         return Err(ApiError::Conflict);
     }
     transaction.commit().await?;
-    tracing::info!(%account, "account registered");
+    tracing::info!(%account, administrator, "account registered");
     Ok(StatusCode::CREATED)
 }
 
@@ -303,15 +313,19 @@ pub(crate) async fn login_finish(
 
     let row = sqlx::query(
         "SELECT email, password_wrapped_key, key_version, sealing_public_key, wrapped_sealing_key,
-            signing_public_key, wrapped_signing_key
+            signing_public_key, wrapped_signing_key, administrator, disabled
          FROM accounts WHERE id = $1",
     )
     .bind(account)
     .fetch_one(&state.pool)
     .await?;
+    if row.try_get("disabled")? {
+        return Err(ApiError::AccountDisabled);
+    }
     let token = session::create(&state.pool, account).await?;
     let wants_token = session::wants_token(&headers);
     let body = Json(Session {
+        administrator: row.try_get("administrator")?,
         account,
         email: row.try_get("email")?,
         wrapped_account_key: Bytes(row.try_get("password_wrapped_key")?),

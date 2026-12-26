@@ -2,7 +2,7 @@
 
 use std::{error::Error, process::ExitCode, time::Duration};
 
-use cyphrnex_server::{AppState, Config, router};
+use cyphrnex_server::{AppState, Config, MIGRATOR, grant_administrator, router};
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
@@ -33,6 +33,22 @@ async fn run() -> Result<(), Box<dyn Error>> {
         .acquire_timeout(Duration::from_secs(30))
         .connect_with(config.database.clone())
         .await?;
+
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    match arguments.as_slice() {
+        [] => {}
+        [command, email] if command == "grant-admin" => {
+            MIGRATOR.run(&pool).await?;
+            return if grant_administrator(&pool, email).await? {
+                tracing::warn!("the account is an administrator now");
+                Ok(())
+            } else {
+                Err("there is no account with this email address".into())
+            };
+        }
+        _ => return Err("usage: cyphrnex-server [grant-admin <email>]".into()),
+    }
+
     let state = AppState::new(&config, pool.clone()).await?;
 
     let listener = TcpListener::bind(config.bind).await?;

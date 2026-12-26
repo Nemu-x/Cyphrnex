@@ -110,6 +110,7 @@ impl FromRequestParts<AppState> for CurrentAccount {
              WHERE token_hash = $1
                AND last_used_at > now() - interval '1 hour'
                AND created_at > now() - interval '12 hours'
+               AND NOT (SELECT disabled FROM accounts WHERE id = account_id)
              RETURNING account_id",
         )
         .bind(&token_hash)

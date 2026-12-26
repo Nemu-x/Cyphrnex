@@ -10,6 +10,6 @@ function New-RandomHex([int] $Length) {
     -join ($bytes | ForEach-Object { $_.ToString('x2') })
 }
 $code = New-RandomHex 12
-$text = "POSTGRES_PASSWORD=$(New-RandomHex 32)`nCYPHRNEX_REGISTRATION_CODE=$code`n"
+$text = "POSTGRES_PASSWORD=$(New-RandomHex 32)`nCYPHRNEX_SETUP_CODE=$code`n"
 [IO.File]::WriteAllText($path, $text)
-Write-Output "Created deploy/docker/.env. Registration code: $code"
+Write-Output "Created deploy/docker/.env. Setup code: $code"
