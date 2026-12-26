@@ -23,6 +23,7 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Interface | Components with a stand-in for the server, accessibility with axe | `apps/web/src/**/*.test.tsx` |
 | Contrast, translations | Every theme and every key | `packages/themes`, `packages/i18n` |
 | Whole system | Chromium against the Docker stack: web vault, passkeys, teams with two people, company account, directory with an own certificate authority, extension, offline start | `tests/browser` |
+| Certificates and proxies | Pebble, the test server of Let's Encrypt, with proofs over HTTP and a stand-in for Cloudflare: renewal without interruption, rollback, an unreachable authority. Invented addresses | `tests/browser/certificates.test.mjs` |
 | Backup and restore | Damaged files, wrong keys, restore into a second installation, sign-in there | `tests/browser/backup.test.mjs` |
 | Dependencies | Advisories, licences, sources, secrets in the history | `deny.toml`, `scripts` |
 
@@ -46,4 +47,4 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 
 ## Not tested yet
 
-ARM64 image beyond starting it once, a real TLS certificate, publishing a release, load, long-running fuzzing, Argon2id on phones.
+ARM64 image beyond starting it once, a certificate from the real Let's Encrypt or through the real Cloudflare, publishing a release, load, long-running fuzzing, Argon2id on phones.

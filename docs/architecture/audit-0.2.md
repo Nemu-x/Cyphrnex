@@ -36,7 +36,7 @@ A second reviewer who had not written the code read the changes of 0.2. That was
 | Low | All registrations share a limit of 50 attempts in 15 minutes. Strangers can use it up and block new people for that time | Existing accounts are not affected. Review with 0.4 |
 | Low | Someone who knows a password can block the second factor of that account for 15 minutes | Preferred to unlimited guessing, [ADR 0007](../adr/0007-second-factors-and-sessions.md) |
 | Low | No limit for the number of records of an account. A member could fill the disk | Members are invited people. Quotas with 0.8 |
-| Low | Behind another reverse proxy all people share the limits per address | Documented. A setting for trusted proxies follows in 0.4 |
+| Low | Behind another reverse proxy all people share the limits per address | Fixed in 0.4: `CYPHRNEX_TRUSTED_PROXIES` |
 | Low | Clearing the clipboard is not reliable in browsers | Explained in the settings |
 | Info | `opaque-ke` 4 depends on versions with two advisories that do not affect our use | Reasons in `deny.toml`, removed with the next stable release |
 | Info | Argon2id has not been measured on phones | Needs devices |

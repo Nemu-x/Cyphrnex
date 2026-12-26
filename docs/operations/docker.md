@@ -36,9 +36,46 @@ Stop with `docker compose down`. Adding `--volumes` also **deletes all data**.
    docker compose -f compose.yaml -f compose.server.yaml up --detach --wait
    ```
 
-After renewing the certificate, run `docker compose restart cyphrnex`. Automatic certificates are planned.
+After replacing the certificate, run `docker compose restart cyphrnex`. This mode makes no request to the internet. **Admin** shows until when the certificate is valid, and warns two weeks before.
 
-Behind your own reverse proxy, keep `CYPHRNEX_TLS=off` and use `compose.yaml` only. Limits per address then see the address of the proxy, so all people share them.
+### Automatic certificates
+
+Instead of steps 1 and 2, let Cyphrnex get certificates from Let's Encrypt and renew them. Read the [terms](https://letsencrypt.org/repository/) first, then add to `.env`:
+
+```sh
+CYPHRNEX_ORIGIN=https://vault.example.com
+CYPHRNEX_TLS=acme
+CYPHRNEX_ACME_TERMS=agreed
+# For the first try. Browsers reject these certificates, but failures do not block you for days.
+CYPHRNEX_ACME_AUTHORITY=letsencrypt-staging
+```
+
+The name must lead to this server, and port 80 must be reachable from the internet. Once **Admin** shows a certificate, remove the last line and start again: the certificate is replaced by a real one.
+
+If the server is not reachable from the internet and the domain is at Cloudflare, use a record in the DNS instead:
+
+```sh
+CYPHRNEX_ACME_CHALLENGE=cloudflare
+CYPHRNEX_CLOUDFLARE_TOKEN=...
+```
+
+Create a token for only this zone, with the permissions *Zone: Read* and *DNS: Edit*. Never use the global API key.
+
+The certificate is checked before it is used, and the previous one returns if anything is wrong. After a failure it is tried again every hour. `docker compose logs cyphrnex` shows the reason. To renew at once:
+
+```sh
+docker compose -f compose.yaml -f compose.server.yaml exec cyphrnex certificates renew --force
+```
+
+### Behind your own reverse proxy
+
+Keep `CYPHRNEX_TLS=off` and use `compose.yaml` only. The proxy must pass on the `Host` header and append to `X-Forwarded-For`. Tell Cyphrnex which proxy to believe, otherwise all people share the limits for one address:
+
+```sh
+CYPHRNEX_TRUSTED_PROXIES=172.18.0.1
+```
+
+This is the address that Cyphrnex sees, the first value of the lines in `docker compose logs cyphrnex`. For a proxy on the same computer it is usually the gateway of the Docker network. **Name only proxies that you control**: whoever is trusted can claim any address.
 
 ## Settings
 
@@ -48,6 +85,13 @@ Behind your own reverse proxy, keep `CYPHRNEX_TLS=off` and use `compose.yaml` on
 | `CYPHRNEX_SETUP_CODE` | Needed once, to create the first administrator. At least 16 characters | none, setup is closed |
 | `CYPHRNEX_ORIGIN` | Exact address in the browser. Changes from other addresses are rejected | `http://localhost:8088` |
 | `CYPHRNEX_PORT` | Local port. Change `CYPHRNEX_ORIGIN` as well | `8088` |
+| `CYPHRNEX_TLS` | `manual`, `acme` or `off`, see above | `off`, with `compose.server.yaml` `manual` |
+| `CYPHRNEX_TRUSTED_PROXIES` | Addresses or networks of reverse proxies, separated by commas | none |
+| `CYPHRNEX_ACME_TERMS` | `agreed`, after you read the terms of the authority | required for `acme` |
+| `CYPHRNEX_ACME_AUTHORITY` | `letsencrypt`, `letsencrypt-staging` or the `https://` address of another one | `letsencrypt` |
+| `CYPHRNEX_ACME_EMAIL` | Contact for the authority, which may write to it | none |
+| `CYPHRNEX_ACME_CHALLENGE` | `http` or `cloudflare` | `http` |
+| `CYPHRNEX_CLOUDFLARE_TOKEN` | Only for `cloudflare` | none |
 | `CYPHRNEX_LOG` | Log filter, for example `debug` | `info` |
 | `CYPHRNEX_BACKUP_…` | See [backups](backup.md) | backups are off |
 

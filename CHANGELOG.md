@@ -6,6 +6,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- Certificates from Let's Encrypt and other authorities, renewed automatically, with a proof on port 80 or through Cloudflare. The previous certificate returns if a new one does not work
+- `CYPHRNEX_TRUSTED_PROXIES`, so that limits work for each person behind a reverse proxy
+- Version and certificate of the server in the administration
 - Sign-in with the password of a directory (LDAP, Active Directory), in addition to the master password. Accounts of people who left can be disabled automatically
 - `certs/ca.crt` for an internal certificate authority
 - Sign-in with company accounts through OpenID Connect, for example Microsoft Entra ID, in addition to the master password. Optionally required, optionally for creating accounts without an invitation
