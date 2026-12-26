@@ -1,0 +1,87 @@
+{
+  "folders": [
+    {
+      "name": "Infrastructure",
+      "folders": [
+        {
+          "name": "Servers",
+          "items": [
+            {
+              "type": "ssh_connection",
+              "name": "Edge node",
+              "ssh_connection_title": "Edge node",
+              "ssh_connection_host": "node.example.com",
+              "ssh_connection_port": 22,
+              "ssh_connection_username": "deploy",
+              "ssh_connection_private_key": "SYNTHETIC-PRIVATE-KEY"
+            }
+          ]
+        }
+      ],
+      "items": [
+        {
+          "type": "website_password",
+          "name": "Grafana",
+          "urlfilter": "grafana.example.com",
+          "create_date": "2026-01-02T03:04:05Z",
+          "write_date": "2026-02-03T04:05:06Z",
+          "website_password_title": "Grafana",
+          "website_password_url": "https://grafana.example.com",
+          "website_password_username": "monitor",
+          "website_password_password": "synthetic-password",
+          "website_password_auto_submit": true,
+          "website_password_totp_code": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+          "website_password_totp_period": "60",
+          "website_password_totp_digits": "8",
+          "website_password_totp_algorithm": "SHA256",
+          "custom_fields": [{ "name": "Realm", "value": "synthetic-realm", "type": "text" }],
+          "tags": ["monitoring"],
+          "attachments": [{ "file_id": "0", "filename": "runbook.pdf" }]
+        }
+      ]
+    }
+  ],
+  "items": [
+    {
+      "type": "totp",
+      "name": "Mail",
+      "totp_title": "Mail",
+      "totp_code": "JBSWY3DPEHPK3PXP"
+    },
+    {
+      "type": "totp",
+      "name": "Mail copy",
+      "totp_title": "Mail copy",
+      "totp_code": "jbsw y3dp ehpk 3pxp",
+      "totp_period": 30,
+      "totp_digits": 6,
+      "totp_algorithm": "SHA1"
+    },
+    {
+      "type": "totp",
+      "name": "Broken",
+      "totp_title": "Broken",
+      "totp_code": "JBSWY3DPEHPK3PXP",
+      "totp_algorithm": "MD5"
+    },
+    {
+      "type": "passkey",
+      "name": "Passkey",
+      "passkey_title": "Passkey",
+      "passkey_rp_id": "example.com"
+    },
+    {
+      "type": "note",
+      "name": "Note",
+      "note_title": "Note",
+      "note_notes": "synthetic-note",
+      "note_from_the_future": "synthetic-unknown"
+    },
+    {
+      "type": "environment_variables",
+      "name": "Service env",
+      "environment_variables_title": "Service env",
+      "environment_variables_variables": [{ "key": "API_TOKEN", "value": "synthetic-token" }]
+    }
+  ]
+}
