@@ -28,6 +28,7 @@ deny = [
   { crate = "cyphrnex-vault", wrappers = ["cyphrnex-client-wasm", "cyphrnex-migration"] },
   { crate = "cyphrnex-migration", wrappers = ["cyphrnex-client-wasm"] },
   { crate = "cyphrnex-client-wasm", wrappers = ["none"] },
+  { crate = "cyphrnex-crypto", wrappers = ["cyphrnex-client-wasm"] },
 ]
 
 [sources]

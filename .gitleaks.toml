@@ -5,3 +5,7 @@ useDefault = true
 description = "Public TOTP test secret from RFC 6238, appendix B"
 regexTarget = "secret"
 regexes = ['''^GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ$''']
+
+[[allowlists]]
+description = "Synthetic encryption vectors. CI checks that the file equals the output of generate.mjs, so nothing else can hide in it"
+paths = ['''^crates/crypto/tests/vectors/v1\.json$''']

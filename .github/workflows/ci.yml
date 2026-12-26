@@ -118,6 +118,8 @@ jobs:
             cargo-deny-0.22.3-x86_64-unknown-linux-musl/cargo-deny \
             --strip-components=1
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Compare encryption test vectors with the second implementation
+        run: node crates/crypto/tests/vectors/generate.mjs --check
       - name: Scan history for secrets
         run: gitleaks git --redact --no-banner .
       - name: Rust advisories, licences and sources
