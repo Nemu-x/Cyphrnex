@@ -12,10 +12,16 @@ targets = [
 
 [advisories]
 yanked = "deny"
+# Both come from opaque-ke 4, the current stable release, which has no fixed dependencies yet.
+# Remove them with the first stable opaque-ke that uses curve25519-dalek 5.
+ignore = [
+  { id = "RUSTSEC-2026-0387", reason = "crypto-bigint serves NIST curves only. We use ristretto255, and the built client contains none of its code (checked 2026-12-26)" },
+  { id = "RUSTSEC-2026-0620", reason = "affects curve25519-dalek 4 on nightly compilers only. rust-toolchain.toml pins a stable one" },
+]
 
 [licenses]
 # Compatible with this project's licence, see ADR 0002.
-allow = ["AGPL-3.0-only", "Apache-2.0", "BSD-3-Clause", "MIT", "Unicode-3.0"]
+allow = ["AGPL-3.0-only", "Apache-2.0", "BSD-3-Clause", "MIT", "Unicode-3.0", "Zlib"]
 
 [bans]
 multiple-versions = "warn"
