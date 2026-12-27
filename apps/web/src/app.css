@@ -247,6 +247,7 @@
   min-height: 0;
   margin: 0;
 }
+.settings ul + .primary,
 .settings ul + .form {
   margin-top: 14px;
 }
@@ -363,8 +364,13 @@
   background: none;
 }
 .settings li > .form,
+.settings li > .group-link,
 .settings li > .confirm {
   flex: 1 1 100%;
+}
+.group-link {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .note {
   overflow-wrap: anywhere;

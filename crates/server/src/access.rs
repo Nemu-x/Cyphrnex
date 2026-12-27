@@ -476,6 +476,9 @@ pub(crate) enum Approval {
     /// Someone who manages people. The rights themselves were granted by others, so
     /// they may pass them on to everyone but themselves.
     ManagingPeople(Uuid),
+    /// Someone who manages people linked a group with a directory, which now names others.
+    /// The same limits apply to them.
+    Link(Uuid),
 }
 
 /// What the person who makes a change knows about its effect.
@@ -537,7 +540,7 @@ impl Change {
                         let held = rights(&self.before, (collection, actor));
                         held.shares && held.include(new.beyond(old))
                     }
-                    Approval::ManagingPeople(actor) => account != actor,
+                    Approval::ManagingPeople(actor) | Approval::Link(actor) => account != actor,
                 };
                 if !allowed {
                     return Err(ApiError::Forbidden);
@@ -554,8 +557,11 @@ impl Change {
             Seen::Entries(seen) => gained.iter().all(|entry| seen.contains(entry)),
         };
         if applied {
-            let actor = match approval {
-                Approval::Sharing(actor) | Approval::ManagingPeople(actor) => actor,
+            let event = |kind| match approval {
+                Approval::Sharing(actor) | Approval::ManagingPeople(actor) => {
+                    Event::by(actor, kind)
+                }
+                Approval::Link(_) => Event::on_server(kind),
             };
             for (kind, entries) in [(Kind::AccessGained, &gained), (Kind::AccessLost, &lost)] {
                 for entry in entries {
@@ -565,7 +571,7 @@ impl Change {
                         (entry.shares, "share"),
                     ];
                     let names: Vec<_> = rights.iter().filter(|r| r.0).map(|r| r.1).collect();
-                    Event::by(actor, kind)
+                    event(kind)
                         .organization(self.organization)
                         .collection(entry.collection)
                         .subject(entry.account)

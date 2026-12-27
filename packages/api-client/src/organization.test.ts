@@ -70,3 +70,27 @@ it('says that records of a workspace may be lost only if an owner decided it', a
     '/api/organizations/org/members/bob?losingWorkspace=true',
   ]);
 });
+
+it('sends the groups of an invitation, which are no part of what is sealed', async () => {
+  const invite = vi.fn(() => JSON.stringify({ message: { id: 'i' }, link: 'join=x' }));
+  const { send, server } = setUp({ invite });
+  expect(await server.invite('bob@example.com', 'member', ['staff'])).toBe('join=x');
+  expect(send).toHaveBeenCalledWith(
+    'POST',
+    '/api/organizations/org/invitations',
+    JSON.stringify({ id: 'i', groups: ['staff'] }),
+  );
+});
+
+it('loads again after a link changed who belongs to a group', async () => {
+  const { send, reload, server } = setUp({});
+  const link = { provider: 'entra', external: 'staff', automatic: false };
+  await server.linkGroup('g', link);
+  await server.unlinkGroup('g');
+  const path = '/api/organizations/org/groups/g/link';
+  expect(send.mock.calls).toEqual([
+    ['PUT', path, JSON.stringify(link)],
+    ['DELETE', path, undefined],
+  ]);
+  expect(reload).toHaveBeenCalledTimes(2);
+});

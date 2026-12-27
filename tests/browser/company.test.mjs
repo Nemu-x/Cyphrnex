@@ -44,7 +44,7 @@ function cleanUp() {
 }
 
 /** Plays the sign-in page of the company, which approves at once. */
-async function employ(context, email) {
+async function employ(context, email, more = {}) {
   await context.route(`${issuer}/authorize*`, (route) => {
     const query = new URL(route.request().url()).searchParams;
     const claims = {
@@ -52,6 +52,7 @@ async function employ(context, email) {
       nonce: query.get('nonce'),
       sub: `person-${email}`,
       email,
+      ...more,
     };
     const code = Buffer.from(
       JSON.stringify({ claims, challenge: query.get('code_challenge') }),
@@ -62,7 +63,7 @@ async function employ(context, email) {
   });
 }
 
-test('people sign in with their company account', { timeout: 120_000 }, async (t) => {
+test('people sign in with their company account', { timeout: 180_000 }, async (t) => {
   cleanUp();
   startProvider();
   t.after(cleanUp);
@@ -139,5 +140,111 @@ test('people sign in with their company account', { timeout: 120_000 }, async (t
     await page.getByText('is wrong').waitFor();
     await signIn(page, email, password);
     await page.getByText('Your vault is empty.').waitFor();
+  });
+
+  await t.test('a group follows a group of the company', async () => {
+    const { page: admin } = await open();
+    const problems = collectProblems(admin);
+    const click = (target, name) => target.getByRole('button', { name, exact: true }).click();
+    const name = `Team ${email.slice(0, 8)}`;
+    const section = (target) =>
+      admin
+        .getByRole('navigation', { name: 'Sections of the organization' })
+        .getByRole('button', { name: target })
+        .click();
+    const choose = async () => {
+      await click(admin, 'Organizations');
+      const heading = admin.getByRole('heading', { name, exact: true });
+      const choice = admin.getByLabel('Organization', { exact: true });
+      await heading.or(choice).first().waitFor();
+      if (await choice.count()) await choice.selectOption({ label: name });
+      await heading.waitFor();
+    };
+    await administer(admin);
+    await click(admin, 'Organizations');
+    const creating = admin.getByRole('form', { name: 'New organization' });
+    await creating.getByLabel('Name').fill(name);
+    await click(creating, 'Create organization');
+    // The name disappears from the form once the organization exists.
+    await creating.getByLabel('Name').and(admin.locator('[value=""]')).waitFor();
+    await choose();
+
+    await section('Collections');
+    const collection = admin.getByRole('form', { name: 'New collection' });
+    await collection.getByLabel('Name').fill(name);
+    await click(collection, 'New collection');
+    await admin.getByRole('button', { name: `Manage: ${name}` }).waitFor();
+
+    await section('Groups');
+    await click(admin, 'New group');
+    await admin.getByRole('form', { name: 'New group' }).getByLabel('Name').fill('Staff');
+    await click(admin, 'Save');
+    await click(admin, 'Link to a company group: Staff');
+    const linking = admin.getByRole('form', { name: 'Link to a company group: Staff' });
+    await linking.getByLabel('Object ID of the group').fill('staff-id');
+    await linking.getByLabel('Add new people without confirmation').check();
+    await linking.scrollIntoViewIfNeeded();
+    await screenshot(admin, 'group-link');
+    await click(linking, 'Save');
+    await admin.getByText('Follows staff-id (Example Ltd)').waitFor();
+
+    await section('Collections');
+    await click(admin, `Manage: ${name}`);
+    await admin.getByLabel('Person or group').selectOption({ label: 'Staff' });
+    await click(admin, 'Add');
+    await click(admin, 'Save access');
+    await admin.getByText('Saved.').waitFor();
+
+    await section('People');
+    await admin.getByLabel('Email').fill(email);
+    await click(admin, 'Create link');
+    const link = await admin.locator('.recovery-code').textContent();
+    await page.goto('about:blank');
+    await page.goto(link);
+    await click(page, 'Continue with Example Ltd');
+    await page.getByText('Now enter your master password.').waitFor();
+    await signIn(page, email);
+    await page.getByRole('button', { name: 'All items', exact: true }).waitFor();
+    // Leaving the page for the company lost the link, as it has to. It is typed in instead.
+    await click(page, 'Organizations');
+    const joining = page.getByRole('form', { name: 'Join an organization' });
+    await joining.getByLabel('Invitation link').fill(link);
+    await click(joining, 'Join');
+    await click(page.getByRole('group', { name: 'Join an organization' }), 'Join');
+    await page.getByText(`${name}: waiting`).waitFor();
+
+    const refresh = async (target, last = /\/api\/vault$/) => {
+      await click(target, 'All items');
+      const loaded = target.waitForResponse((response) => last.test(response.url()));
+      await click(target, 'Refresh');
+      await loaded;
+    };
+    await refresh(admin, /\/invitations\/[^/]+$/);
+    const enter = async (groups) => {
+      await click(page, 'Lock');
+      await page.reload();
+      await context.unroute(`${issuer}/authorize*`);
+      await employ(context, email, { groups });
+      await click(page, 'Continue with Example Ltd');
+      await page.getByText('Now enter your master password.').waitFor();
+      await signIn(page, email);
+      await page.getByRole('button', { name: 'All items', exact: true }).waitFor();
+    };
+    const shared = page.locator('.nav-secondary').getByRole('button', { name, exact: true });
+    assert.equal(await shared.count(), 0, 'nothing is visible without the group');
+    await enter(['staff-id']);
+    // The client of the administrator hands over the key.
+    await refresh(admin, /\/collections\/[^/]+\/keys$/);
+    await refresh(page);
+    await shared.waitFor();
+    await choose();
+    await section('Groups');
+    await admin.locator('li').filter({ hasText: 'Staff' }).filter({ hasText: email }).waitFor();
+    await screenshot(admin, 'group-linked');
+
+    await enter([]);
+    await page.getByText('Your vault is empty.').waitFor();
+    assert.equal(await shared.count(), 0, 'leaving there takes the access away here');
+    assert.deepEqual(problems, []);
   });
 });

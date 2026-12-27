@@ -14,6 +14,7 @@ use crate::{
     access::{Approval, Change, Member, Membership, Seen},
     error::ApiError,
     events::{Event, Kind},
+    links,
     organizations::check_name,
 };
 
@@ -60,7 +61,13 @@ pub(crate) async fn save(
     } else {
         Kind::GroupChanged
     };
+    let before: Vec<Uuid> =
+        sqlx::query_scalar("SELECT account_id FROM group_members WHERE group_id = $1")
+            .bind(group)
+            .fetch_all(&mut *transaction)
+            .await?;
     set_members(&mut transaction, organization, group, body.members).await?;
+    links::check_members(&mut transaction, group, &before).await?;
     let result = change
         .finish(
             &mut transaction,

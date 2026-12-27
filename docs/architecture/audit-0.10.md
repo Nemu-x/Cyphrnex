@@ -46,3 +46,26 @@ A further automated review on the same day read the comparison with the rights i
 | Low | "Also use for this site" did not say that it applies to everyone with access to the record | Says so. Tested |
 
 Accepted and now [documented](../privacy/browser-extension.md): the extension cannot empty the clipboard after its panel was closed.
+
+## Groups that follow a company
+
+An automated review on 2026-12-27 read the [groups that follow a provider](../adr/0022-groups-of-directories.md) and the invitations with groups before the merge. It ran nothing. It found no way to gain access for oneself or to reach another organization.
+
+| Severity | Finding | Fix |
+| --- | --- | --- |
+| **Medium** | An answer that was older than another one replaced it. Whoever had just left the group in the directory could finish an earlier sign-in and got the access back, until the next comparison | Every answer has the time of its question, and an older one is ignored. Tested |
+| **Medium** | A group whose members the directory does not show, such as *Domain Users*, looked empty. Linking it took everybody out | Such a group cannot be linked. Tested. Rights that are taken from the searching account later still look like an empty group, which the instructions say |
+| **Medium** | After a group was renamed in the directory, changing only the switch could link another group that had got the old name | The name that is shown always means the linked group, and it follows a rename. Tested |
+| **Medium** | Many linked groups or a slow directory could make the sign-in with the directory fail | Waits at most four seconds for the groups, then goes on without them. Not tested |
+| **Medium** | Found while testing: administrators of an organization saw the addresses of people in the company who do not belong to the organization | Only who belongs to the same company or manages the server sees them. Tested |
+| Low | An error while groups were stored made the sign-in fail | Stored separately after the sign-in, and errors are only logged |
+| Low | Saving a link compared all groups of the company | Only the new one, for at most 15 seconds |
+| Low | Whoever made a link could not be taken out of the group by hand | Never joins through the own link. Tested |
+| Low | Who could not leave, because a collection would have nobody to manage it, stayed without a notice | The page says so. Tested |
+| Low | Two texts promised too much about nested groups and about leaving. The log did not name the group there. A provider that was switched off stayed chosen in the form | Corrected |
+
+Accepted:
+
+- Administrators of an organization can find out whether a group with a certain name exists in a connected directory. Only administrators of the server create organizations, and the master password is needed.
+- If two people cannot be told apart in the directory, or a group is gone, nothing changes, and the log of the server says so.
+- If a provider stops naming groups, people leave linked groups when they sign in.

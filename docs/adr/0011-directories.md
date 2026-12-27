@@ -21,7 +21,7 @@ Many companies run Active Directory or another LDAP directory without an OpenID 
 
 - *Kerberos or NTLM.* No password would reach the server, but it needs a domain membership and native libraries, and works only in the office.
 - *Copying all people of the directory.* Not needed: accounts exist only for people with a master password.
-- *Groups of the directory as groups of organizations.* Useful, but adding someone to a group hands over keys. Whoever controls the directory could then read collections. Needs a design of its own.
+- *Groups of the directory as groups of organizations.* Useful, but adding someone to a group hands over keys. Whoever controls the directory could then read collections. Has a design of its own since: [ADR 0022](0022-groups-of-directories.md).
 
 ## Consequences
 

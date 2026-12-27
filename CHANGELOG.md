@@ -9,6 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 - Exports written by Psono 4.9.9 itself are read completely. Two of its fields were reported as lost, and encrypted files were not recognized
 - Handing over the keys of many collections at once no longer ends with an error about too many requests
 - The vault of people who manage many collections loads faster
+- The page of an organization shows people who were confirmed in the background while it was open
 - On phones, labels at the bottom no longer break within a word. The page **Authenticator** is now called **Codes**
 
 ### Security
@@ -17,6 +18,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- Invitations can name groups. The person joins them at once and sees what these groups see
+- Groups can follow a group of Active Directory, Entra ID or another provider. Whoever leaves there loses the access here. New people are suggested, or added without confirmation if you allow that for the group, with [instructions](docs/operations/company-sign-in.md#groups)
 - [Guide for independent reviewers](docs/architecture/review-guide.md) with keys, flows and open questions
 - One command builds a whole release on a computer, with a [list of all components and their known vulnerabilities](docs/operations/releases.md#build-without-publishing)
 - The desktop application locks together with Windows

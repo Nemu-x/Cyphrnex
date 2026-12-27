@@ -42,6 +42,12 @@ pub(crate) enum ApiError {
     LastOwner,
     /// Nobody could share the collection any more.
     LastManager,
+    /// The group follows a directory, which says otherwise.
+    GroupLinked,
+    /// The group in the directory has no members that can be seen.
+    EmptyGroup,
+    /// The directory has no such group.
+    NoSuchGroup,
     /// Nobody could manage the server any more.
     LastAdministrator,
     /// Records or collections would be lost.
@@ -99,6 +105,9 @@ impl ApiError {
             Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             Self::LastOwner => (StatusCode::CONFLICT, "lastOwner"),
             Self::LastManager => (StatusCode::CONFLICT, "lastManager"),
+            Self::GroupLinked => (StatusCode::CONFLICT, "groupLinked"),
+            Self::EmptyGroup => (StatusCode::CONFLICT, "emptyGroup"),
+            Self::NoSuchGroup => (StatusCode::NOT_FOUND, "noSuchGroup"),
             Self::FileTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "fileTooLarge"),
             Self::StorageFull => (StatusCode::CONFLICT, "storageFull"),
             Self::WorkspaceNotRecoverable => (StatusCode::CONFLICT, "workspaceNotRecoverable"),

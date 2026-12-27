@@ -90,7 +90,7 @@ Not complete. Done so far:
 ## Notes on 0.4
 
 - OpenID Connect: [ADR 0010](adr/0010-company-sign-in.md), [setup](operations/company-sign-in.md). A test with a real Entra ID needs an app registration of the owner.
-- LDAP and Active Directory: [ADR 0011](adr/0011-directories.md). Groups of the directory do not become groups of organizations: that would hand over keys and needs a design of its own.
+- LDAP and Active Directory: [ADR 0011](adr/0011-directories.md). Groups here can follow those of a directory or provider since 2026-12-27: [ADR 0022](adr/0022-groups-of-directories.md).
 - Certificates and proxies: [ADR 0012](adr/0012-certificates.md). Tested with the test server of Let's Encrypt, not with the real one. [Internal review](architecture/audit-0.10.md) of certificates in the administration.
 - Email: [ADR 0013](adr/0013-email.md). Tested with a synthetic mail server, not with Microsoft 365.
 - The [internal review](architecture/audit-0.4.md) found nothing of high severity. Five findings of medium severity were fixed before the merge.
@@ -124,6 +124,5 @@ Not complete. Done so far:
 | Certificates for signing on Windows and macOS (paid yearly) | Giving the desktop application to other people |
 | Access to a Mac with Xcode, and an Apple Developer membership (paid yearly) | Building, testing and distributing the Safari extension |
 | Sign the extension at Mozilla and publish it in the stores | Installing it permanently in Firefox, and simply everywhere else |
-| Whether groups of a directory may suggest members here, see [ADR 0022](adr/0022-groups-of-directories.md) | Groups from Active Directory and Entra ID |
 | Who performs the external cryptographic review | Storing real secrets |
 | A test installation of Psono Enterprise, or its version, see [migration](migration/psono.md) | Knowing whether its rights are stored in the same way |

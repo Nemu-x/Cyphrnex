@@ -1,7 +1,8 @@
-import type { Group } from '@cyphrnex/api-client';
+import { errorCode, type Group, type GroupLink, type GroupLinks } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useConfirmed } from '../useConfirmed.tsx';
+import { LinkEditor, LinkState } from './GroupLinks.tsx';
 import type { SectionProps } from './Organizations.tsx';
 import { Question } from './Question.tsx';
 import { useAccessChange } from './useAccessChange.tsx';
@@ -14,10 +15,35 @@ export function Groups(props: SectionProps) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [removing, setRemoving] = useState<Group | null>(null);
   const confirmed = useConfirmed(vault.security);
+  const [linking, setLinking] = useState<string | null>(null);
+  const [{ providers, links }, setLinks] = useState<GroupLinks>({ providers: [], links: [] });
+  const [error, setError] = useState<string | null>(null);
+
+  // Again with the details: a change there may be one of the links as well.
+  useEffect(() => {
+    let current = true;
+    server.groupLinks().then(
+      (found) => {
+        if (!current) return;
+        setLinks(found);
+        setError(null);
+      },
+      (cause: unknown) => {
+        if (current) setError(t(`error.${errorCode(cause)}`));
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [server, details, t]);
+  const linkOf = (group: string | null) => links.find((link) => link.group === group);
 
   return (
     <>
       <h2>{t('organization.groups')}</h2>
+      <p className="error" role="alert">
+        {error}
+      </p>
       {details.groups.length === 0 && <p className="hint">{t('organization.noGroups')}</p>}
       {removing && (
         <Question
@@ -37,40 +63,70 @@ export function Groups(props: SectionProps) {
       )}
       {confirmed.status}
       <ul>
-        {details.groups.map((group) => (
-          <li key={group.id}>
-            <span className="entry-text">
-              <b>{group.name}</b>
-              <span>{group.members.map(names.person).join(', ')}</span>
-            </span>
-            <button
-              type="button"
-              className="secondary"
-              aria-label={`${t('organization.editGroup')}: ${group.name}`}
-              onClick={() => {
-                setDraft(group);
-              }}
-            >
-              {t('organization.editGroup')}
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              aria-label={`${t('organization.removeGroup')}: ${group.name}`}
-              onClick={() => {
-                setRemoving(group);
-              }}
-            >
-              {t('organization.removeGroup')}
-            </button>
-          </li>
-        ))}
+        {details.groups.map((group) => {
+          const link = linkOf(group.id);
+          return (
+            <li key={group.id}>
+              <span className="entry-text">
+                <b>{group.name}</b>
+                <span>{group.members.map(names.person).join(', ')}</span>
+              </span>
+              <button
+                type="button"
+                className="secondary"
+                aria-label={`${t('organization.editGroup')}: ${group.name}`}
+                onClick={() => {
+                  setDraft(group);
+                }}
+              >
+                {t('organization.editGroup')}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                aria-label={`${t('organization.removeGroup')}: ${group.name}`}
+                onClick={() => {
+                  setRemoving(group);
+                }}
+              >
+                {t('organization.removeGroup')}
+              </button>
+              {providers.length > 0 && linking !== group.id && (
+                <button
+                  type="button"
+                  className="secondary"
+                  aria-label={`${t(link ? 'organization.changeLink' : 'organization.linkGroup')}: ${group.name}`}
+                  onClick={() => {
+                    setLinking(group.id);
+                  }}
+                >
+                  {t(link ? 'organization.changeLink' : 'organization.linkGroup')}
+                </button>
+              )}
+              {link && linking !== group.id && (
+                <LinkState {...props} group={group} link={link} providers={providers} />
+              )}
+              {linking === group.id && (
+                <LinkEditor
+                  {...props}
+                  group={group}
+                  link={link}
+                  providers={providers}
+                  onClose={() => {
+                    setLinking(null);
+                  }}
+                />
+              )}
+            </li>
+          );
+        })}
       </ul>
       {draft ? (
         <GroupEditor
           key={draft.id}
           {...props}
           initial={draft}
+          link={linkOf(draft.id)}
           onClose={() => {
             setDraft(null);
           }}
@@ -97,8 +153,9 @@ function GroupEditor({
   names,
   onChanged,
   initial,
+  link,
   onClose,
-}: SectionProps & { initial: Draft; onClose: () => void }) {
+}: SectionProps & { initial: Draft; link: GroupLink | undefined; onClose: () => void }) {
   const { t } = useTranslation();
   const id = useId();
   const [name, setName] = useState(initial.name);
@@ -107,6 +164,15 @@ function GroupEditor({
     await onChanged();
     onClose();
   });
+
+  /** Whether the provider would soon undo a change. The server refuses it as well. */
+  function isDecided(account: string) {
+    const person = link?.people.find((known) => known.account === account);
+    if (!link || !person) return false;
+    const isIn = initial.members.includes(account);
+    if (!person.belongs) return !isIn;
+    return isIn && link.automatic && !link.paused && account !== link.linkedBy;
+  }
 
   return (
     <>
@@ -139,6 +205,7 @@ function GroupEditor({
               <input
                 type="checkbox"
                 checked={members.includes(account)}
+                disabled={isDecided(account)}
                 onChange={(event) => {
                   setMembers(
                     event.target.checked
@@ -148,6 +215,7 @@ function GroupEditor({
                 }}
               />
               {email}
+              {isDecided(account) && ` (${t('organization.providerDecides')})`}
             </label>
           ))}
         </fieldset>

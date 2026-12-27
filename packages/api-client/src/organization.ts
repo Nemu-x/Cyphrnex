@@ -4,6 +4,7 @@ import type { Request, Send } from './send.ts';
 import type {
   AccessChange,
   ExposureReport,
+  GroupLinks,
   LoadEvents,
   Offboarding,
   Organization,
@@ -73,12 +74,12 @@ export function organization(
     async remove() {
       await change('DELETE', base);
     },
-    async invite(email, role) {
+    async invite(email, role, groups) {
       const { message, link } = JSON.parse(vault.invite(id, email, role)) as {
-        message: unknown;
+        message: object;
         link: string;
       };
-      await send('POST', `${base}/invitations`, JSON.stringify(message));
+      await send('POST', `${base}/invitations`, JSON.stringify({ ...message, groups }));
       return link;
     },
     async withdraw(invitation) {
@@ -102,6 +103,15 @@ export function organization(
       }),
     async removeGroup(group) {
       await change('DELETE', `${base}/groups/${group}`);
+    },
+    async groupLinks() {
+      return JSON.parse(await send('GET', `${base}/group-links`)) as GroupLinks;
+    },
+    async linkGroup(group, link) {
+      await change('PUT', `${base}/groups/${group}/link`, JSON.stringify(link));
+    },
+    async unlinkGroup(group) {
+      await change('DELETE', `${base}/groups/${group}/link`);
     },
     async createCollection({ name, parent, inherits }) {
       const message = vault.createCollection(id, parent ?? undefined, inherits, name);

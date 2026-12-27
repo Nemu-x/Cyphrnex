@@ -56,7 +56,7 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | Feature | State |
 | --- | --- |
 | Groups of Psono, files, links for people without an account | Groups are listed, not created. People get their rights directly. The others stay behind, see [migration](migration/psono.md#reading-the-rights) |
-| Groups of a directory as groups or roles here | Missing on purpose, see [ADR 0011](adr/0011-directories.md). [ADR 0022](adr/0022-groups-of-directories.md) proposes a way, which the owner has to decide |
+| Groups of Active Directory and Entra ID | A group here can follow one there, see [ADR 0022](adr/0022-groups-of-directories.md). Tested with OpenLDAP and a synthetic provider only. Roles never follow, and there is no SCIM. Nothing stops and asks if very many people leave at once |
 | Profile of the server during the first setup | It is chosen under **Admin → Rules**, not on the first page |
 | Recovery of a personal vault by a person of trust | Missing on purpose until it has a design. Only the recovery code helps |
 | Deleting the own account | Missing. An administrator does it |

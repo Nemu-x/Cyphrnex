@@ -1,7 +1,7 @@
 # Sign in with company accounts
 
 > [!WARNING]
-> Tested with a synthetic OpenID Connect provider and with OpenLDAP, not with a real Microsoft Entra ID, Active Directory, Keycloak or Google.
+> Tested with a synthetic OpenID Connect provider and with OpenLDAP, not with a real Microsoft Entra ID, Active Directory, Keycloak or Google. This includes groups.
 
 People prove who they are at an OpenID Connect provider of the company, or with the password of its directory. **The master password stays necessary**, because nobody but its owner can open a vault. Why: [ADR 0010](../adr/0010-company-sign-in.md).
 
@@ -58,7 +58,43 @@ Saving only works if the filter finds somebody. People need an email address (`m
 
 **Disabling accounts** happens every hour, for linked people who are missing, disabled or no longer match the filter. **A filter that is too narrow therefore disables people.** Enable them again under **Admin**. Administrators are never disabled this way.
 
-### Internal certificates
+## Groups
+
+A person sees no shared collections until somebody gives access, directly or through a group. There are three ways into a group:
+
+| Way | How |
+| --- | --- |
+| By hand | **Organizations → Groups → Edit** |
+| With the invitation | Tick the groups under **Invite someone**. The person joins them as soon as the invitation is confirmed |
+| Like a group of the company | **Organizations → Groups → Link to a company group** |
+
+A linked group follows the group there. **Whoever leaves there loses the access here**, unless a collection would have nobody left to manage it. The page says so then. For new people, the switch **Add new people without confirmation** decides:
+
+- Off, as at first: they appear as suggestions, and an administrator adds them.
+- On: they join by themselves. **Whoever manages the group in the directory then decides who reads these passwords.** Leave it off for groups with the most sensitive ones.
+
+Only people who signed in here with their company account are recognized, and only members of the organization join. Whoever is missing in the organization is listed with a button to invite them. More: [ADR 0022](../adr/0022-groups-of-directories.md).
+
+### Groups in Entra ID
+
+1. In the app registration, open **Token configuration → Add groups claim**, choose **Security groups** and, for the **ID** token, **Group ID**.
+2. Copy the **Object ID** of the group from its overview in the Entra admin center, and enter it in Cyphrnex.
+3. Sign out and in again with the company account. People appear after their next sign-in, not before.
+
+- Changes in Entra ID count **from the next sign-in**. Require the company account under **Admin → Rules for everyone**, otherwise somebody who was removed can go on signing in without it.
+- Microsoft leaves the groups out for people in more than 200 of them. Nothing changes for them then, and the group is managed by hand. **Groups assigned to the application** avoids that, but needs a paid edition of Entra ID and does not count groups within groups.
+- Removing the groups claim in Entra ID later looks like "no groups": people leave linked groups when they sign in. Unlink the groups first.
+
+### Groups in Active Directory
+
+Enter the distinguished name, for example `CN=Vault,OU=Groups,DC=example,DC=com`. `Get-ADGroup Vault` in PowerShell shows it. Groups within this group count as well.
+
+- Compared every hour, and at every sign-in with the directory.
+- Renaming or moving the group is no problem. If it is deleted, or the directory does not answer, everything stays as it is.
+- The account for searching has to be able to read the members of the group. If it finds the group but not its members, everybody seems to have left.
+- The primary group of a person, usually **Domain Users**, cannot be linked, because the directory does not list its members. The same applies to empty groups: add somebody first.
+
+## Internal certificates
 
 The server trusts the usual public authorities. If your provider or directory has a certificate of an internal authority, put the certificate of that authority into `certs/ca.crt` next to `compose.server.yaml` and restart. Certificates are always checked, there is no setting to skip that.
 
@@ -78,7 +114,7 @@ Keep two administrators with own second factors who do not depend on the provide
 
 ## When people leave
 
-With a directory, accounts can be disabled automatically within an hour, see above. Otherwise: disabling somebody at the provider prevents the next sign-in if the company account is required. An open session lasts up to twelve hours. **Disable the account under Admin as well** to end access at once.
+Whoever leaves a linked [group](#groups) loses the access it gives. With a directory, accounts can be disabled automatically within an hour, see above. Otherwise: disabling somebody at the provider prevents the next sign-in if the company account is required. An open session lasts up to twelve hours. **Disable the account under Admin as well** to end access at once.
 
 ## When something does not work
 

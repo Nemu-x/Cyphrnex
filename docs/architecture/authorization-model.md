@@ -27,7 +27,9 @@ A role never implies a key. An administrator who manages members cannot read a c
 | Auditor | the same without the rules, reading only |
 | Trustee | corporate recovery, nothing else |
 
-Server administrators configure the installation and create organizations. They get no rights inside the organizations of others.
+**Groups** are changed by owners and administrators. A group can follow one of a directory or identity provider, see [ADR 0022](../adr/0022-groups-of-directories.md). Then the provider takes people out, and adds them only if an administrator allowed that for this group. It never gives a role or a duty, and it never adds anybody who is not a confirmed member.
+
+**Whoever is a member, but in no group and in no list, sees no collection of others**, and not even that one exists. Server administrators configure the installation and create organizations. They get no rights inside the organizations of others.
 
 ## Who may do what
 
@@ -36,7 +38,7 @@ Tested by `every_role_is_denied_what_it_must_not_do`, which sends every request 
 | Action | Administrator without rights | Manager without rights | Reads | Writes | Shares |
 | --- | --- | --- | --- | --- | --- |
 | See members, groups and rights | yes | | | | of the own collections |
-| Invitations, groups, roles below the own, offboarding, numbers of exposed records | yes | | | | |
+| Invitations, groups and their links, roles below the own, offboarding, numbers of exposed records | yes | | | | |
 | Create a collection at the top | yes | yes | | | |
 | Create one below, rename, change access, hand over keys | | | | | yes |
 | Read records, earlier versions and their files | | | yes | yes | yes |
@@ -93,7 +95,7 @@ Psono allows overrides per user. The migration represents them by writing the co
 
 ## Invariants
 
-Tested in `authorization.rs`, `ownership.rs`, `corporate.rs`, `deletion.rs`, `bulk.rs`, `routes.rs` and `hostile_members.rs` in `crates/e2e/tests/e2e`: every role and right against every request, attempts across organizations, and random structures compared with an independent model.
+Tested in `authorization.rs`, `ownership.rs`, `corporate.rs`, `deletion.rs`, `bulk.rs`, `group_links.rs`, `routes.rs` and `hostile_members.rs` in `crates/e2e/tests/e2e`: every role and right against every request, attempts across organizations, and random structures compared with an independent model.
 
 1. Default is denial; unknown users, groups and resources get nothing.
 2. No request can reference a resource of another organization, directly or through a group, collection or import.

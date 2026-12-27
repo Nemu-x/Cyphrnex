@@ -25,4 +25,4 @@ An ADR records one decision, the evidence behind it and its consequences. *Propo
 | [0019](0019-organization-recovery.md) | Account keys can be replaced. Its recovery by officers is switched off | Recovery replaced by 0021, the rest accepted within the roadmap |
 | [0020](0020-account-deletion.md) | Accounts are really deleted, certificates stay | Accepted within the roadmap |
 | [0021](0021-ownership-and-corporate-recovery.md) | Three kinds of ownership, trustees open collections and never personal vaults | Ordered by the owner, external review pending |
-| [0022](0022-groups-of-directories.md) | Groups of a directory: suggest joining, automate leaving | **Proposed** |
+| [0022](0022-groups-of-directories.md) | Groups follow those of a provider: leaving is automatic, joining only where allowed | Accepted, external review pending |

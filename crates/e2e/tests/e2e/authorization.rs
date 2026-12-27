@@ -13,6 +13,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    company::Company,
     record_path, server,
     teams::{Person, done, to_account, to_group},
 };
@@ -29,6 +30,7 @@ struct Fixture {
     /// Belongs to the first record.
     file: Uuid,
     group: Uuid,
+    provider: Uuid,
     victim: Uuid,
     invitation: Uuid,
     recovery: Uuid,
@@ -232,6 +234,24 @@ impl Fixture {
                 "delete group",
                 Method::DELETE,
                 format!("{organization}/groups/{}", self.group),
+                nothing.clone(),
+            ),
+            (
+                "read group links",
+                Method::GET,
+                format!("{organization}/group-links"),
+                nothing.clone(),
+            ),
+            (
+                "link group",
+                Method::PUT,
+                format!("{organization}/groups/{}/link", self.group),
+                json!({"provider": self.provider, "external": "other", "automatic": true}),
+            ),
+            (
+                "unlink group",
+                Method::DELETE,
+                format!("{organization}/groups/{}/link", self.group),
                 nothing.clone(),
             ),
             (
@@ -451,6 +471,17 @@ async fn fixture(owner: &mut Person, name: &str, domain: &str) -> (Fixture, Pers
     let path = format!("/api/organizations/{organization}/groups/{group}");
     let body = json!({"name": "Group", "members": [victim.vault.account()], "confirmed": true});
     done(&owner.call(Method::PUT, &path, &body).await);
+    let provider = Uuid::new_v4();
+    let company = Company::open().await;
+    let body = json!({
+        "name": name, "issuer": company.issuer, "clientId": "x", "clientSecret": "x",
+        "domains": [domain], "trustsEmail": false, "registers": false, "enabled": true,
+    });
+    let path = format!("/api/admin/identity-providers/{provider}");
+    done(&owner.call(Method::PUT, &path, &body).await);
+    let path = format!("/api/organizations/{organization}/groups/{group}/link");
+    let body = json!({"provider": provider, "external": "staff", "automatic": false});
+    done(&owner.call(Method::PUT, &path, &body).await);
     let email = format!("invited@{domain}");
     let new = owner
         .vault
@@ -471,6 +502,7 @@ async fn fixture(owner: &mut Person, name: &str, domain: &str) -> (Fixture, Pers
         open_record,
         file,
         group,
+        provider,
         victim: victim.vault.account(),
         invitation: new.message.id,
     };
@@ -492,6 +524,8 @@ async fn state(pool: &PgPool) -> String {
         "organization_invitations",
         "groups",
         "group_members",
+        "group_links",
+        "invitation_groups",
         "collections",
         "collection_keys",
         "previous_keys",
@@ -555,6 +589,9 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
                 "remove member",
                 "save group",
                 "delete group",
+                "read group links",
+                "link group",
+                "unlink group",
                 "create collection",
             ],
         ),
@@ -747,7 +784,7 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
 /// from the same state.
 struct Snapshot;
 
-const TABLES: [&str; 21] = [
+const TABLES: [&str; 23] = [
     "organizations",
     "members",
     "certificates",
@@ -758,6 +795,8 @@ const TABLES: [&str; 21] = [
     "recovery_links",
     "groups",
     "group_members",
+    "group_links",
+    "invitation_groups",
     "collections",
     "collection_keys",
     "previous_keys",
@@ -853,6 +892,16 @@ async fn organizations_cannot_reach_each_other(pool: PgPool) {
         (
             Method::DELETE,
             format!("{base}/groups/{}", one.group),
+            json!(null),
+        ),
+        (
+            Method::PUT,
+            format!("{base}/groups/{}/link", one.group),
+            json!({"provider": one.provider, "external": "mine", "automatic": true}),
+        ),
+        (
+            Method::DELETE,
+            format!("{base}/groups/{}/link", one.group),
             json!(null),
         ),
         (

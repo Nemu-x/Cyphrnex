@@ -2,7 +2,7 @@
 //!
 //! Connections are always encrypted, and certificates always verified.
 
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use cyphrnex_protocol::Directory;
 use ldap3::{
@@ -22,6 +22,15 @@ const DISABLED: i64 = 2;
 /// Everything else is a refusal.
 const TROUBLES: [u32; 4] = [1, 51, 52, 80];
 
+/// Result codes for names that lead nowhere.
+const NO_SUCH_OBJECT: u32 = 32;
+const INVALID_NAME: u32 = 34;
+/// What directories call a group.
+const GROUPS: &str =
+    "(|(objectClass=group)(objectClass=groupOfNames)(objectClass=groupOfUniqueNames))";
+/// Rule of Active Directory that follows groups within groups.
+const NESTED: &str = "1.2.840.113556.1.4.1941";
+
 /// Everything about it stays out of the log, because messages of a directory can contain
 /// names of people.
 #[derive(Debug, thiserror::Error)]
@@ -40,6 +49,21 @@ pub(crate) struct Connection {
     pub(crate) account: String,
     pub(crate) password: Zeroizing<String>,
     pub(crate) directory: Directory,
+}
+
+/// Who belongs where.
+pub(crate) struct Memberships {
+    /// The groups that were found, with their present names.
+    pub(crate) groups: Vec<Group>,
+    /// For each person, the identifiers of these groups.
+    pub(crate) answers: HashMap<String, Vec<(String, bool)>>,
+}
+
+/// A group as the directory knows it.
+pub(crate) struct Group {
+    pub(crate) identifier: String,
+    /// Changes when somebody moves or renames it.
+    pub(crate) name: String,
 }
 
 pub(crate) struct Person {
@@ -166,6 +190,132 @@ impl Connection {
             .filter(|entry| !entry.is_ref() && !entry.is_intermediate())
             .filter_map(|entry| person(SearchEntry::construct(entry)))
             .collect())
+    }
+
+    /// The group with this distinguished name.
+    async fn group_at(
+        &self,
+        ldap: &mut Ldap,
+        base: &str,
+        scope: Scope,
+        condition: &str,
+    ) -> Result<Option<Group>, Unavailable> {
+        let filter = format!("(&{GROUPS}{condition})");
+        let result = ldap
+            .with_search_options(SearchOptions::new().sizelimit(2))
+            .search(base, scope, &filter, IDENTIFIERS)
+            .await?;
+        match result.1.rc {
+            0 | 4 => {}
+            NO_SUCH_OBJECT | INVALID_NAME => return Ok(None),
+            _ => return Err(Unavailable),
+        }
+        let mut found = result
+            .0
+            .into_iter()
+            .filter(|entry| !entry.is_ref() && !entry.is_intermediate())
+            .filter_map(|entry| person(SearchEntry::construct(entry)));
+        let first = found.next();
+        // Two with the same identifier: nobody can say which one is meant.
+        if found.next().is_some() {
+            return Ok(None);
+        }
+        Ok(first.map(|entry| Group {
+            identifier: entry.identifier,
+            name: entry.name,
+        }))
+    }
+
+    /// The group with this distinguished name, and whether it has members that can be seen.
+    pub(crate) async fn find_group(
+        &self,
+        name: &str,
+    ) -> Result<Option<(Group, bool)>, Unavailable> {
+        limited(async {
+            let mut ldap = self.open().await?;
+            let Some(found) = self.group_at(&mut ldap, name, Scope::Base, "").await? else {
+                return Ok(None);
+            };
+            let (members, _) = ldap
+                .search(name, Scope::Base, "(|(member=*)(uniqueMember=*))", ["1.1"])
+                .await?
+                .success()?;
+            let _ = ldap.unbind().await;
+            Ok(Some((found, !members.is_empty())))
+        })
+        .await
+    }
+
+    /// Where a known group is now. It may have been moved.
+    async fn locate(&self, ldap: &mut Ldap, group: &Group) -> Result<Option<String>, Unavailable> {
+        let condition = by_identifier(&group.identifier).ok_or(Unavailable)?;
+        let same = self.group_at(ldap, &group.name, Scope::Base, &condition);
+        if let Some(found) = same.await? {
+            return Ok(Some(found.name));
+        }
+        let base = &self.directory.base;
+        let moved = self.group_at(ldap, base, Scope::Subtree, &condition);
+        Ok(moved.await?.map(|found| found.name))
+    }
+
+    /// Whether a group contains somebody. In Active Directory also through other groups, a
+    /// condition that other directories do not know and skip.
+    async fn contains(ldap: &mut Ldap, group: &str, person: &str) -> Result<bool, Unavailable> {
+        let person = ldap_escape(person);
+        let filter =
+            format!("(|(member={person})(uniqueMember={person})(member:{NESTED}:={person}))");
+        let (found, _) = ldap
+            .search(group, Scope::Base, &filter, ["1.1"])
+            .await?
+            .success()?;
+        Ok(!found.is_empty())
+    }
+
+    /// Which of the people belong to which of the groups. Groups that the directory does not
+    /// find are left out, and so is who cannot be told apart. People who are missing or
+    /// disabled belong nowhere. Fails unless the directory certainly works.
+    pub(crate) async fn memberships(
+        &self,
+        groups: &[Group],
+        people: &[String],
+    ) -> Result<Memberships, Unavailable> {
+        self.check().await?;
+        let mut ldap = limited(self.open()).await?;
+        let mut places = Vec::new();
+        for group in groups {
+            match limited(self.locate(&mut ldap, group)).await? {
+                Some(name) => places.push(Group {
+                    identifier: group.identifier.clone(),
+                    name,
+                }),
+                None => tracing::warn!("a directory does not know a linked group any more"),
+            }
+        }
+        let mut answers = HashMap::new();
+        for identifier in people {
+            let condition = by_identifier(identifier).ok_or(Unavailable)?;
+            let mut found = limited(self.find(&mut ldap, &condition, 2)).await?;
+            if found.len() > 1 {
+                continue;
+            }
+            found.retain(|person| !person.disabled);
+            let mut answer = Vec::new();
+            for group in &places {
+                let belongs = match found.as_slice() {
+                    [person] => {
+                        limited(Self::contains(&mut ldap, &group.name, &person.name)).await?
+                    }
+                    _ => false,
+                };
+                answer.push((group.identifier.clone(), belongs));
+            }
+            answers.insert(identifier.clone(), answer);
+        }
+        let _ = ldap.unbind().await;
+        Ok(Memberships {
+            groups: places,
+            answers,
+        })
     }
 
     /// Whether the configuration works. It has to find somebody.

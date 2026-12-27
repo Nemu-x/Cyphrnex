@@ -7,14 +7,19 @@ use axum::{
     Router,
     http::{Method, StatusCode},
 };
-use cyphrnex_client::protocol::{Events, ProvenIdentity, SetupState};
+use cyphrnex_client::protocol::{Events, ProvenIdentity, Role, SetupState};
 use cyphrnex_server::{AppState, MIGRATOR, router, synchronize};
 use ldap3::{Ldap, LdapConnAsync, LdapConnSettings, Mod};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{ADMIN, Browser, PASSWORD, Reply, administrator, config, secret_file};
+use crate::{
+    ADMIN, Browser, PASSWORD, Reply, administrator, config,
+    group_links::Team,
+    secret_file,
+    teams::{Person, done},
+};
 
 const PLAIN: &str = "ldap://127.0.0.1:55389";
 const ENCRYPTED: &str = "ldaps://127.0.0.1:55636";
@@ -107,6 +112,40 @@ impl Office {
         let name = self.name_of(name);
         let change = Mod::Replace(attribute, HashSet::from([value]));
         let result = self.ldap.modify(&name, vec![change]).await.unwrap();
+        result.success().unwrap();
+    }
+
+    /// Creates a group, or replaces its members.
+    async fn group(&mut self, name: &str, members: &[&str]) {
+        let place = self.name_of(name);
+        let _ = self.ldap.delete(&place).await.unwrap();
+        let entry = vec![
+            (
+                b"objectClass".to_vec(),
+                HashSet::from([b"groupOfNames".to_vec()]),
+            ),
+            (b"cn".to_vec(), HashSet::from([name.as_bytes().to_vec()])),
+            (
+                b"member".to_vec(),
+                members
+                    .iter()
+                    .map(|m| self.name_of(m).into_bytes())
+                    .collect(),
+            ),
+        ];
+        self.ldap
+            .add(&place, entry)
+            .await
+            .unwrap()
+            .success()
+            .unwrap();
+    }
+
+    async fn set_members(&mut self, group: &str, members: &[&str]) {
+        let names = members.iter().map(|member| self.name_of(member)).collect();
+        let place = self.name_of(group);
+        let change = Mod::Replace("member".to_owned(), names);
+        let result = self.ldap.modify(&place, vec![change]).await.unwrap();
         result.success().unwrap();
     }
 
@@ -380,4 +419,172 @@ async fn connections_are_always_encrypted_and_verified(pool: PgPool) {
         .post(&path, &())
         .await
         .fails(StatusCode::NOT_FOUND, "notFound");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn groups_follow_the_directory(pool: PgPool) {
+    let mut setting = Setting::new(pool.clone()).await;
+    let reply = setting
+        .configure(&json!({"directory": {"disables": false}}))
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    setting.office.group("staff", &["search"]).await;
+    let mut team = Team::new(&setting.app).await;
+    let mut bob = team
+        .alice
+        .add(team.organization, "bob@example.com", Role::Member)
+        .await;
+    let account = bob.vault.account();
+
+    // Only groups that exist, and no people.
+    for wrong in [
+        "cn=nothing,dc=example,dc=com",
+        "staff",
+        &setting.office.name_of("bob"),
+    ] {
+        let reply = team.link(setting.provider, wrong, true).await;
+        reply.fails(StatusCode::NOT_FOUND, "noSuchGroup");
+    }
+    let staff = setting.office.name_of("staff");
+    done(&team.link(setting.provider, &staff, true).await);
+    let enter = async |setting: &Setting, bob: &mut Person| {
+        setting.enter(&bob.browser, "bob").await;
+        bob.vault = bob
+            .browser
+            .sign_in("bob@example.com", PASSWORD)
+            .await
+            .unwrap();
+    };
+    enter(&setting, &mut bob).await;
+    assert!(team.members().await.is_empty());
+
+    // Every hour, without anybody signing in.
+    setting
+        .office
+        .set_members("staff", &["search", "bob"])
+        .await;
+    synchronize(&setting.state).await.unwrap();
+    assert_eq!(team.members().await, [account]);
+    assert_eq!(team.titles_of(&mut bob).await, ["Router"]);
+    setting.office.set_members("staff", &["search"]).await;
+    synchronize(&setting.state).await.unwrap();
+    assert!(team.members().await.is_empty());
+    // At once when somebody signs in, in both directions.
+    setting.office.set_members("staff", &["bob"]).await;
+    enter(&setting, &mut bob).await;
+    assert_eq!(team.members().await, [account]);
+
+    // A group that was renamed is still the same.
+    let renamed = setting.office.ldap.modifydn(&staff, "cn=crew", true, None);
+    renamed.await.unwrap().success().unwrap();
+    synchronize(&setting.state).await.unwrap();
+    assert_eq!(team.members().await, [account]);
+    setting.office.set_members("crew", &["search"]).await;
+    synchronize(&setting.state).await.unwrap();
+    assert!(team.members().await.is_empty());
+    setting.office.set_members("crew", &["bob"]).await;
+    synchronize(&setting.state).await.unwrap();
+
+    // Another one with the old name is not, and a missing group is a mistake, no dismissal.
+    setting.office.dismiss("crew").await;
+    setting.office.group("staff", &["search"]).await;
+    synchronize(&setting.state).await.unwrap();
+    assert_eq!(team.members().await, [account]);
+    // The same is true for a directory that does not answer.
+    done(&team.unlink().await);
+    done(&team.link(setting.provider, &staff, true).await);
+    assert!(team.members().await.is_empty());
+    setting.office.set_members("staff", &["bob"]).await;
+    synchronize(&setting.state).await.unwrap();
+    setting.office.set_members("staff", &["search"]).await;
+    sqlx::query("UPDATE identity_providers SET issuer = 'ldaps://127.0.0.1:1'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    synchronize(&setting.state).await.unwrap();
+    assert_eq!(team.members().await, [account]);
+    sqlx::query("UPDATE identity_providers SET issuer = $1")
+        .bind(ENCRYPTED)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Disabled there means no group, even if the entry is still listed.
+    setting.office.set_members("staff", &["bob"]).await;
+    setting.office.set("bob", "userAccountControl", "514").await;
+    synchronize(&setting.state).await.unwrap();
+    assert!(team.members().await.is_empty());
+}
+
+/// A directory, a team with a linked group, and bob in both.
+async fn linked(pool: PgPool, automatic: bool) -> (Setting, Team, Person) {
+    let mut setting = Setting::new(pool).await;
+    let reply = setting
+        .configure(&json!({"directory": {"disables": false}}))
+        .await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    setting.office.group("staff", &["bob"]).await;
+    let mut team = Team::new(&setting.app).await;
+    let mut bob = team
+        .alice
+        .add(team.organization, "bob@example.com", Role::Member)
+        .await;
+    setting.enter(&bob.browser, "bob").await;
+    bob.vault = bob
+        .browser
+        .sign_in("bob@example.com", PASSWORD)
+        .await
+        .unwrap();
+    let staff = setting.office.name_of("staff");
+    done(&team.link(setting.provider, &staff, automatic).await);
+    (setting, team, bob)
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_group_without_visible_members_cannot_be_linked(pool: PgPool) {
+    let (mut setting, team, bob) = linked(pool, true).await;
+    let account = bob.vault.account();
+    assert_eq!(team.members().await, [account]);
+    setting.office.group("hidden", &["bob"]).await;
+    let hidden = setting.office.name_of("hidden");
+    let reply = team.link(setting.provider, &hidden, true).await;
+    reply.fails(StatusCode::CONFLICT, "emptyGroup");
+    // Nobody lost anything, and the old link still works.
+    assert_eq!(team.members().await, [account]);
+    assert_eq!(team.links().await.links.len(), 1);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_older_answer_does_not_replace_a_newer_one(pool: PgPool) {
+    let (mut setting, team, mut bob) = linked(pool, true).await;
+    let account = bob.vault.account();
+    // Proven while still in the group, but the sign-in ends only after leaving it.
+    setting.enter(&bob.browser, "bob").await;
+    setting.office.set_members("staff", &["search"]).await;
+    synchronize(&setting.state).await.unwrap();
+    assert!(team.members().await.is_empty());
+    bob.vault = bob
+        .browser
+        .sign_in("bob@example.com", PASSWORD)
+        .await
+        .unwrap();
+    assert!(team.members().await.is_empty());
+    let people = team.links().await.links.remove(0).people;
+    assert!(!people.iter().any(|p| p.account == account && p.belongs));
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn changing_a_link_never_changes_the_group_by_accident(pool: PgPool) {
+    let (mut setting, team, bob) = linked(pool, false).await;
+    let staff = setting.office.name_of("staff");
+    let renamed = setting.office.ldap.modifydn(&staff, "cn=crew", true, None);
+    renamed.await.unwrap().success().unwrap();
+    setting.office.group("staff", &["search"]).await;
+    // Only the switch, with the name that the page still shows.
+    done(&team.link(setting.provider, &staff, true).await);
+    assert_eq!(team.members().await, [bob.vault.account()]);
+    // From now on, the page shows the new name.
+    synchronize(&setting.state).await.unwrap();
+    let crew = setting.office.name_of("crew");
+    assert_eq!(team.links().await.links[0].external, crew);
+    assert_eq!(team.members().await, [bob.vault.account()]);
 }

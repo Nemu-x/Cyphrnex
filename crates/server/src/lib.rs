@@ -23,6 +23,7 @@ mod events;
 mod factors;
 mod groups;
 mod limits;
+mod links;
 pub mod mail;
 pub mod maintenance;
 pub mod manual_certificate;
