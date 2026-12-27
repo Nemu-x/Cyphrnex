@@ -180,7 +180,33 @@ test('a team shares records', { timeout: 120_000 }, async (t) => {
     await page.getByText('Saved.').waitFor();
     await click(page, 'Security report');
     const exposed = page.getByRole('region', { name: 'Known to former readers' });
-    await exposed.getByRole('button', { name: 'Shared portal' }).first().waitFor();
+    const portal = exposed.getByRole('button', { name: 'Shared portal', exact: true });
+    await portal.first().waitFor();
+
+    // Another tag is no new password.
+    await portal.first().click();
+    await click(page, 'Edit');
+    await page.getByLabel(/^Tags/).fill('seen');
+    await click(page, 'Save');
+    await page.getByRole('heading', { name: 'Shared portal' }).waitFor();
+    await click(page, 'Security report');
+    await portal.first().waitFor();
+    const before = await portal.count();
+    await click(page, 'Organizations');
+    const choice = page.getByLabel('Organization', { exact: true });
+    if (await choice.count()) await choice.selectOption({ label: name });
+    await section(page, 'Exposure');
+    await page.getByText(`Lost access: ${email}`).waitFor();
+    await screenshot(page, 'team-exposure');
+    await click(page, 'Security report');
+    // Other tests and earlier runs leave records here, also with the same title.
+    for (let left = before; left > 0; left--) {
+      await exposed
+        .getByRole('button', { name: 'Changed at the service: Shared portal' })
+        .first()
+        .click();
+      await portal.nth(left - 1).waitFor({ state: 'detached' });
+    }
 
     const former = member.page;
     await refresh(former);
@@ -253,8 +279,8 @@ test('a team shares records', { timeout: 120_000 }, async (t) => {
     if (await choice.count()) await choice.selectOption({ label: name });
     await section(page, 'General');
     await page.getByLabel('Who may export records').selectOption('nobody');
-    await click(page, 'Save rule');
-    await page.getByRole('button', { name: 'Save rule', disabled: true }).waitFor();
+    await click(page, 'Save rules');
+    await page.getByRole('button', { name: 'Save rules', disabled: true }).waitFor();
     await click(page, 'Import and export');
     // Reading stays possible, saving a file does not.
     await page.getByRole('checkbox', { name: `${name} / ${name}`, disabled: true }).waitFor();

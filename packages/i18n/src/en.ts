@@ -502,7 +502,7 @@ export const en = {
     resume: 'Resume access',
     removeMember: 'Remove',
     removeQuestion:
-      'Remove {{email}}? The keys of their collections are replaced as soon as someone who manages them is online. Passwords they may have seen should be changed at the services themselves.',
+      'Remove {{email}}? The keys of their collections are replaced as soon as someone who manages them is online. Passwords they may have seen should be changed at the services themselves, see “Exposure”.',
     leave: 'Leave organization',
     leaveQuestion:
       'Leave this organization? You lose access to all of its records, also those in your workspace.',
@@ -672,8 +672,7 @@ export const en = {
     workspaceLost_other:
       'The workspace has {{count}} records that nobody else can open. Ask the person to move them to a shared collection, or set up corporate recovery while they can still sign in.',
     lose: 'Lose records of workspaces that nobody can open afterwards. This cannot be undone.',
-    after:
-      'Afterwards, keys are replaced, and “Exposure” shows which passwords to change. The personal vault stays with the person and is not visible to you.',
+    after: 'The personal vault stays with the person and is not visible to you.',
   },
   exposure: {
     hint: 'Secrets that somebody could read who has no access any more. Replacing keys protects new versions only: the passwords have to be changed at the services. The server sees how many there are, but not which. People with access find them in their security report.',
