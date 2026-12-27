@@ -97,10 +97,11 @@ The question in the middle is answered by the server. **It is a rule, not encryp
 
 ```mermaid
 flowchart TD
-    A[Look at what depends on the person] --> B[Pause membership or disable the account:<br/>sessions end, access ends at once]
-    B --> C[Recover the workspace,<br/>name a successor or move the records]
-    C --> D[Remove the member]
-    D --> E[Next client that may share<br/>replaces the keys of the collections]
+    A[Look at what depends on the person] --> B[Pause the membership:<br/>access to the organization ends at once.<br/>Disabling the account also ends all sessions]
+    B --> C[Remove the member:<br/>the workspace is closed, its records stay]
+    C --> D[A trustee recovers the workspace and<br/>names a successor or moves the records]
+    C --> E[Next client that may share<br/>replaces the keys of the collections]
+    D --> F
     E --> F[Change the passwords that the person knew.<br/>The report lists them until it is done]
 ```
 
