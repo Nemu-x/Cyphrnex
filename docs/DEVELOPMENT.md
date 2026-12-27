@@ -18,7 +18,7 @@ $env:RUSTUP_TOOLCHAIN = '1.101.0-x86_64-pc-windows-msvc'
 ```sh
 pnpm install
 pnpm build:wasm                   # once, and after changes to the client crates
-docker run --rm --detach --name cyphrnex-dev-db --publish 127.0.0.1:55432:5432 --env POSTGRES_PASSWORD=synthetic postgres:18.1-alpine
+docker run --rm --detach --name cyphrnex-dev-db --publish 127.0.0.1:55432:5432 --env POSTGRES_PASSWORD=synthetic postgres:18.7-alpine
 export CYPHRNEX_DATABASE_URL=postgres://postgres:synthetic@127.0.0.1:55432/postgres
 export CYPHRNEX_SETUP_CODE=synthetic-setup-code
 cargo run -p cyphrnex-server      # API on 127.0.0.1:8080
