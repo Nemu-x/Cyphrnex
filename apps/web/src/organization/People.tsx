@@ -1,8 +1,9 @@
-import { roles, type Role } from '@cyphrnex/api-client';
+import { roles, type Group, type Role } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { useCopy } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
 import { useConfirmed } from '../useConfirmed.tsx';
+import { manageableRoles } from './names.ts';
 import { Offboarding } from './Offboarding.tsx';
 import type { SectionProps } from './Organizations.tsx';
 import { useAccessChange } from './useAccessChange.tsx';
@@ -17,10 +18,7 @@ export function People(props: SectionProps) {
   const confirmed = useConfirmed(vault.security);
   const change = useAccessChange(vault.security, names, onChanged);
   const busy = confirmed.busy || change.busy;
-  // Administrators manage only those below them. The server decides in the end.
-  const manageable = roles.filter(
-    (role) => organization.role === 'owner' || roles.indexOf(role) < roles.indexOf('administrator'),
-  );
+  const manageable = manageableRoles(organization.role);
 
   function run(action: () => Promise<void>) {
     return confirmed.run(async () => {
@@ -34,7 +32,13 @@ export function People(props: SectionProps) {
 
   return (
     <>
-      <Invite server={server} roles={manageable} onChanged={onChanged} vault={vault} />
+      <Invite
+        server={server}
+        roles={manageable}
+        groups={details.groups}
+        onChanged={onChanged}
+        vault={vault}
+      />
       {confirmed.status}
       {organization.lacking.map(({ account, email }) => (
         <div
@@ -58,13 +62,17 @@ export function People(props: SectionProps) {
         <>
           <h2>{t('organization.invitations')}</h2>
           <ul>
-            {details.invitations.map(({ id, email, role, accepted, expired }) => (
+            {details.invitations.map(({ id, email, role, accepted, expired, groups }) => (
               <li key={id}>
                 <span className="entry-text">
                   <b>{email}</b>
                   <span>
                     {[
                       t(`role.${role}`),
+                      groups.length > 0 &&
+                        t('organization.joinsGroups', {
+                          names: groups.map(names.group).join(', '),
+                        }),
                       accepted && t('organization.accepted'),
                       expired && t('admin.expired'),
                     ]
@@ -195,17 +203,24 @@ export function People(props: SectionProps) {
   );
 }
 
-function Invite({
+export function Invite({
   vault,
   server,
   roles: choices,
+  groups,
   onChanged,
-}: Pick<SectionProps, 'vault' | 'server' | 'onChanged'> & { roles: readonly Role[] }) {
+  initial = { email: '', groups: [] },
+}: Pick<SectionProps, 'vault' | 'server' | 'onChanged'> & {
+  roles: readonly Role[];
+  groups: Group[];
+  initial?: { email: string; groups: string[] };
+}) {
   const { t } = useTranslation();
   const id = useId();
   const { message, copy } = useCopy();
   const { run, busy, status } = useConfirmed(vault.security);
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(initial.email);
+  const [joins, setJoins] = useState(initial.groups);
   const [role, setRole] = useState<Role>('member');
   const { server: origin } = usePlatform();
   const [invited, setInvited] = useState<{ email: string; link: string } | null>(null);
@@ -219,9 +234,10 @@ function Invite({
           event.preventDefault();
           setInvited(null);
           void run(async () => {
-            const link = await server.invite(email, role);
+            const link = await server.invite(email, role, joins);
             setInvited({ email, link: `${origin}/#${link}` });
             setEmail('');
+            setJoins([]);
             await onChanged();
           });
         }}
@@ -255,6 +271,28 @@ function Invite({
             ))}
           </select>
         </div>
+        {groups.length > 0 && (
+          <fieldset>
+            <legend>{t('organization.inviteGroups')}</legend>
+            <p className="hint">{t('organization.inviteNoGroups')}</p>
+            {groups.map((group) => (
+              <label key={group.id} className="choice">
+                <input
+                  type="checkbox"
+                  checked={joins.includes(group.id)}
+                  onChange={(event) => {
+                    setJoins(
+                      event.target.checked
+                        ? [...joins, group.id]
+                        : joins.filter((known) => known !== group.id),
+                    );
+                  }}
+                />
+                {group.name}
+              </label>
+            ))}
+          </fieldset>
+        )}
         <button type="submit" className="primary" disabled={busy}>
           {t('organization.inviteSubmit')}
         </button>

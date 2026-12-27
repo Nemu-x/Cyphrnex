@@ -540,6 +540,41 @@ export const en = {
     removeGroupQuestion:
       'Delete the group {{name}}? Its members lose the access they have only through it.',
     noGroups: 'There are no groups. They make it easier to grant access to several people.',
+    inviteGroups: 'Joins these groups at once',
+    inviteNoGroups:
+      'Without a group, the person sees no shared collections until somebody grants access.',
+    joinsGroups: 'Groups: {{names}}',
+    linkGroup: 'Link to a company group',
+    changeLink: 'Change link',
+    unlinkGroup: 'Unlink',
+    unlinkQuestion:
+      'Unlink {{name}}? Everybody stays in the group. From then on, you alone decide who belongs to it.',
+    linkProvider: 'Directory or provider',
+    linkDirectoryGroup: 'Distinguished name of the group',
+    linkDirectoryHint:
+      'For example CN=Staff,OU=Groups,DC=example,DC=com. In Active Directory, groups inside this group count as well, but Domain Users and other primary groups do not work.',
+    linkClaimGroup: 'Object ID of the group',
+    linkClaimHint:
+      'As the provider states it at sign-in. In Microsoft Entra ID, it is shown on the page of the group. The application there has to send groups in its ID token.',
+    linkAutomatic: 'Add new people without confirmation',
+    linkAutomaticHint:
+      'Off: new people are only suggested here, and a person confirms them. On: whoever manages the group there decides who reads the passwords of this group, and nobody here is asked. Only members of this organization are added.',
+    linkLeavingHint:
+      'Whoever leaves the group there loses the access here without a question: with a directory within an hour, otherwise at the next sign-in with the company account.',
+    linked: 'Follows {{external}} ({{provider}})',
+    linkSuggests: 'New people are suggested',
+    linkAdds: 'New people join without confirmation',
+    linkPaused:
+      'At present nobody joins by themselves: the provider is switched off, or whoever made the link no longer manages people here. If the provider is switched on, save the link again to take it over.',
+    linkStays:
+      '{{names}} left the group there but still has access here, because a collection would have nobody to manage it. Give another person that right first.',
+    suggested: 'Belong to the group there, but not here',
+    addPerson: 'Add',
+    addAll: 'Add all',
+    outside: 'Belong to the group there, but not to this organization',
+    invitePerson: 'Invite',
+    alreadyInvited: 'already invited',
+    providerDecides: 'decided by the provider',
     newCollection: 'New collection',
     noCollections: 'There are no collections you manage.',
     parent: 'Inside',
@@ -846,6 +881,10 @@ export const en = {
     groupCreated: 'Group created',
     groupChanged: 'Group changed',
     groupDeleted: 'Group deleted',
+    groupLinked: 'Group linked to a company group',
+    groupUnlinked: 'Group unlinked',
+    groupJoined: 'Added to a group by the provider',
+    groupLeft: 'Removed from a group by the provider',
     collectionCreated: 'Collection created',
     collectionRenamed: 'Collection renamed',
     collectionDeleted: 'Collection deleted',
@@ -1159,6 +1198,11 @@ export const en = {
     wrongPassphrase: 'The passphrase is wrong, or the file is damaged.',
     accountDisabled: 'This account is disabled. Ask an administrator.',
     lastOwner: 'At least one active owner has to remain.',
+    groupLinked:
+      'The company group says otherwise about one of these people. Change it there, or unlink the group.',
+    emptyGroup:
+      'No members of this group can be seen. It is empty, a primary group such as Domain Users, or the account for searching may not read its members.',
+    noSuchGroup: 'There is no such group. Check its name in the directory.',
     lastManager:
       'Someone has to keep managing this collection. Give another person that right first.',
     keyNotHandedOver:

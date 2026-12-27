@@ -1,6 +1,7 @@
 import type {
   AccessRecovery,
   CollectionSummary,
+  GroupLink,
   LoadEvents,
   Offboarding,
   Organization,
@@ -17,7 +18,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../App.tsx';
 import { button, login, PASSWORD, titles, unlock } from '../testing.tsx';
 
-const link = '#join=00000000-0000-4000-8000-000000000000.c2VjcmV0.a2V5';
+const joinLink = '#join=00000000-0000-4000-8000-000000000000.c2VjcmV0.a2V5';
 const invitation = {
   organization: 'org',
   name: 'Example Ltd',
@@ -76,7 +77,14 @@ const details: OrganizationDetails = {
     },
   ],
   invitations: [
-    { id: 'i1', email: 'carol@example.com', role: 'member', accepted: false, expired: true },
+    {
+      id: 'i1',
+      email: 'carol@example.com',
+      role: 'member',
+      accepted: false,
+      expired: true,
+      groups: ['admins'],
+    },
   ],
   groups: [{ id: 'admins', name: 'Admins', members: ['bob'] }],
   collections: [
@@ -173,6 +181,7 @@ function teamVault(
         exposure: () => Promise.resolve({ collections: [], people: [], rotated: 0, accepted: 0 }),
         recoveryOverview: () => Promise.resolve({ collections: [], requests: [] }),
         offboarding: () => Promise.resolve(leaving),
+        groupLinks: () => Promise.resolve({ providers: [], links: [] }),
         ...organization,
       },
     },
@@ -249,9 +258,10 @@ it('invites people with a link and manages members', async () => {
   const user = await open('People', teamVault({ invite, changeMember, removeMember }));
   await user.type(await screen.findByLabelText('Email'), 'dave@example.com');
   await user.selectOptions(screen.getByLabelText('Role'), 'Manager');
+  await user.click(screen.getByLabelText('Admins'));
   await user.click(button('Create link'));
   expect(await screen.findByText(`${location.origin}/#join=synthetic-link`)).toBeTruthy();
-  expect(invite).toHaveBeenCalledWith('dave@example.com', 'manager');
+  expect(invite).toHaveBeenCalledWith('dave@example.com', 'manager', ['admins']);
 
   await user.selectOptions(screen.getByLabelText('Role of bob@example.com'), 'Read only');
   expect(changeMember).toHaveBeenCalledWith('bob', { role: 'readOnly', suspended: false }, []);
@@ -395,6 +405,118 @@ it('creates and previews groups', async () => {
   });
 });
 
+const entra = { id: 'entra', name: 'Entra ID', directory: false };
+const person = (account: string, belongs: boolean, joined = true) => ({
+  account,
+  email: `${account}@example.com`,
+  belongs,
+  joined,
+});
+const link: GroupLink = {
+  group: 'admins',
+  provider: 'entra',
+  external: 'staff-id',
+  automatic: false,
+  paused: false,
+  linkedBy: 'carol',
+  people: [person('alice', true), person('dave', true, false)],
+};
+
+it('links a group and adds people without a question only if that is chosen', async () => {
+  const groupLinks = () =>
+    Promise.resolve({
+      providers: [entra, { id: 'ad', name: 'Office', directory: true }],
+      links: [],
+    });
+  const linkGroup = vi.fn<Organization['linkGroup']>().mockResolvedValue();
+  const user = await open('Groups', teamVault({ groupLinks, linkGroup }));
+  await user.click(await screen.findByRole('button', { name: 'Link to a company group: Admins' }));
+  const automatic = screen.getByRole<HTMLInputElement>('checkbox', {
+    name: 'Add new people without confirmation',
+  });
+  expect(automatic.checked).toBe(false);
+  expect(screen.getByText(/decides who reads the passwords/)).toBeTruthy();
+  await user.type(screen.getByLabelText('Object ID of the group'), 'staff-id');
+  await user.click(button('Save'));
+  const linked = { provider: 'entra', external: 'staff-id', automatic: false };
+  expect(linkGroup).toHaveBeenCalledWith('admins', linked);
+
+  await user.click(await screen.findByRole('button', { name: 'Link to a company group: Admins' }));
+  await user.selectOptions(screen.getByLabelText('Directory or provider'), 'Office');
+  await user.type(screen.getByLabelText('Distinguished name of the group'), 'cn=staff');
+  await user.click(screen.getByLabelText('Add new people without confirmation'));
+  await user.click(button('Save'));
+  const directory = { provider: 'ad', external: 'cn=staff', automatic: true };
+  expect(linkGroup).toHaveBeenLastCalledWith('admins', directory);
+});
+
+it('shows whom the provider suggests, and invites those who are missing', async () => {
+  const saveGroup = vi
+    .fn<Organization['saveGroup']>()
+    .mockResolvedValue({ gained: [], lost: [], applied: true });
+  const invite = vi.fn<Organization['invite']>().mockResolvedValue('join=synthetic-link');
+  const unlinkGroup = vi.fn<Organization['unlinkGroup']>().mockResolvedValue();
+  const groupLinks = () => Promise.resolve({ providers: [entra], links: [link] });
+  const user = await open('Groups', teamVault({ groupLinks, saveGroup, invite, unlinkGroup }));
+  expect(await screen.findByText(/Follows staff-id \(Entra ID\)/)).toBeTruthy();
+  await user.click(button('Add: alice@example.com'));
+  const members = ['bob', 'alice'];
+  expect(saveGroup).toHaveBeenCalledWith({ id: 'admins', name: 'Admins', members }, []);
+
+  await user.click(button('Invite: dave@example.com'));
+  expect(screen.getByLabelText<HTMLInputElement>('Email').value).toBe('dave@example.com');
+  await user.click(button('Create link'));
+  expect(invite).toHaveBeenCalledWith('dave@example.com', 'member', ['admins']);
+
+  await user.click(button('Unlink: Admins'));
+  expect(unlinkGroup).not.toHaveBeenCalled();
+  const question = within(screen.getByRole('group', { name: 'Unlink: Admins' }));
+  await user.click(question.getByRole('button', { name: 'Unlink: Admins' }));
+  expect(unlinkGroup).toHaveBeenCalledWith('admins');
+});
+
+it('leaves to the provider what it decides, and says when nobody joins', async () => {
+  let current: GroupLink = {
+    ...link,
+    automatic: true,
+    people: [person('alice', false), person('bob', true)],
+  };
+  const groupLinks = () => Promise.resolve({ providers: [entra], links: [current] });
+  const user = await open('Groups', teamVault({ groupLinks }));
+  await screen.findByText(/New people join without confirmation/);
+  await user.click(button('Edit: Admins'));
+  const box = (email: string) =>
+    screen.getByRole<HTMLInputElement>('checkbox', { name: new RegExp(email) });
+  // One is not in the group there, the other would be back at once.
+  expect([box('alice').disabled, box('bob').disabled]).toEqual([true, true]);
+  cleanup();
+
+  // Whoever made the link does not come back by it.
+  current = { ...current, linkedBy: 'bob' };
+  const other = await open('Groups', teamVault({ groupLinks }));
+  await screen.findByText(/New people join without confirmation/);
+  await other.click(button('Edit: Admins'));
+  expect(box('bob').disabled).toBe(false);
+  cleanup();
+
+  // Left there, but the server had to keep the access.
+  current = { ...current, people: [person('bob', false)] };
+  await open('Groups', teamVault({ groupLinks }));
+  expect(await screen.findByText(/bob@example\.com left the group there/)).toBeTruthy();
+  cleanup();
+  current = {
+    ...current,
+    linkedBy: 'carol',
+    people: [person('alice', false), person('bob', true)],
+  };
+
+  current = { ...current, paused: true };
+  const again = await open('Groups', teamVault({ groupLinks }));
+  expect(await screen.findByText(/At present nobody joins/)).toBeTruthy();
+  await again.click(button('Edit: Admins'));
+  expect([box('alice').disabled, box('bob').disabled]).toEqual([true, false]);
+});
+
 it('filters the event log and exports all pages', async () => {
   const event = (id: number, actor: string) => ({
     id,
@@ -448,7 +570,7 @@ it('warns about keys that do not match an invitation', async () => {
 });
 
 it('leads new people from the link to the organization', async () => {
-  window.history.replaceState(null, '', `/${link}`);
+  window.history.replaceState(null, '', `/${joinLink}`);
   const vault = createFakeVault([], { invitation });
   const user = userEvent.setup();
   render(<App accounts={createFakeAccounts(vault, 'unused', { invitation })} />);
@@ -472,7 +594,7 @@ it('leads new people from the link to the organization', async () => {
 });
 
 it('explains links that no longer work', async () => {
-  window.history.replaceState(null, '', `/${link}`);
+  window.history.replaceState(null, '', `/${joinLink}`);
   render(<App accounts={createFakeAccounts(createFakeVault(), PASSWORD)} />);
   expect((await screen.findByRole('alert')).textContent).toContain('invitation link is wrong');
 });
@@ -757,7 +879,11 @@ it('keeps a personal vault readable after a rule prohibits it', async () => {
 it('has no detectable accessibility violations', { timeout: 20_000 }, async () => {
   const options = { rules: { 'color-contrast': { enabled: false } } };
   const recoveryOverview = () => Promise.resolve({ collections: owned, requests: [request] });
-  const vault = teamVault({ recoveryOverview }, 'owner', [], { ...recovery, trustee: true });
+  const groupLinks = () => Promise.resolve({ providers: [entra], links: [link] });
+  const vault = teamVault({ recoveryOverview, groupLinks }, 'owner', [], {
+    ...recovery,
+    trustee: true,
+  });
   const user = await open('People', vault);
   await user.click(await screen.findByRole('button', { name: 'Remove: bob@example.com' }));
   await screen.findByText(/It stays with the organization/);

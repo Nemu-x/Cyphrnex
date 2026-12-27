@@ -462,6 +462,33 @@ export interface Group {
   members: string[];
 }
 
+/** A group that follows one of a directory or identity provider. */
+export interface GroupLink {
+  group: string;
+  provider: string;
+  /** What the group is called there. */
+  external: string;
+  /** Whether new people join without a question. Otherwise they are only suggested. */
+  automatic: boolean;
+  /** Nobody joins at present: the provider is off, or whoever made the link lost the right. */
+  paused: boolean;
+  /** This person never joins through the link. */
+  linkedBy: string;
+  people: {
+    account: string;
+    email: string;
+    /** Whether the person belongs to the group there. */
+    belongs: boolean;
+    /** Whether the person is a member of the organization. */
+    joined: boolean;
+  }[];
+}
+
+export interface GroupLinks {
+  providers: SetupState['providers'];
+  links: GroupLink[];
+}
+
 export interface AccessReason {
   collection: string;
   /** The collection whose list applies. */
@@ -478,7 +505,15 @@ export interface AccessReason {
 /** People who only manage single collections see the access of those. */
 export interface OrganizationDetails {
   members: MemberEntry[];
-  invitations: { id: string; email: string; role: Role; accepted: boolean; expired: boolean }[];
+  invitations: {
+    id: string;
+    email: string;
+    role: Role;
+    accepted: boolean;
+    expired: boolean;
+    /** Groups the person joins at once. */
+    groups: string[];
+  }[];
   groups: Group[];
   /** Without names: the server does not know them. */
   collections: {
@@ -555,8 +590,11 @@ export interface Organization {
   exposure(): Promise<ExposureReport>;
   /** Deletes all collections and records. Needs the master password again. */
   remove(): Promise<void>;
-  /** Returns the link for the invited person. It cannot be shown again. */
-  invite(email: string, role: Role): Promise<string>;
+  /**
+   * Returns the link for the invited person. It cannot be shown again. The person joins the
+   * groups at once.
+   */
+  invite(email: string, role: Role, groups: string[]): Promise<string>;
   withdraw(invitation: string): Promise<void>;
   changeMember(
     account: string,
@@ -575,6 +613,14 @@ export interface Organization {
     seen: AccessEntry[],
   ): Promise<AccessChange>;
   removeGroup(group: string): Promise<void>;
+  groupLinks(): Promise<GroupLinks>;
+  /** Needs the master password again. */
+  linkGroup(
+    group: string,
+    link: { provider: string; external: string; automatic: boolean },
+  ): Promise<void>;
+  /** Everybody stays in the group. */
+  unlinkGroup(group: string): Promise<void>;
   /** Returns the identifier of the new collection. */
   createCollection(input: {
     name: string;

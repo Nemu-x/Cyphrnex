@@ -1,11 +1,20 @@
-import type {
-  AccessReason,
-  OpenVault,
-  OrganizationDetails,
-  OrganizationSummary,
+import {
+  roles,
+  type AccessReason,
+  type OpenVault,
+  type OrganizationDetails,
+  type OrganizationSummary,
+  type Role,
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { useCollectionNames } from '@cyphrnex/vault-ui';
+
+/** Administrators manage only those below them. The server decides in the end. */
+export function manageableRoles(own: Role): Role[] {
+  return roles.filter(
+    (role) => own === 'owner' || roles.indexOf(role) < roles.indexOf('administrator'),
+  );
+}
 
 /** Names for identifiers. The server knows those of collections only in encrypted form. */
 export function useNames(
