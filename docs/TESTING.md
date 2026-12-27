@@ -56,6 +56,7 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 ## Done once by hand
 
 - 2026-12-27: the public description of a real Entra ID tenant was accepted, and the browser arrived at the sign-in page of Microsoft with the expected parameters. **Signing in there was not part of this**: it needs a registered application.
+- 2026-12-27: the instructions [from a trial to a server](operations/production.md) were followed on an empty Linux with its own Docker, in a container: bundle, own certificate, backups, setting up in a browser, update over existing data, and restoring a backup into empty volumes. The person who followed them also wrote them. It found two mistakes, both fixed with tests: the first backup of a new installation failed, and a backup key saved with all notes was refused. The update was between two builds with the same database version. Not part of it: a real server, name, Let's Encrypt or Microsoft 365.
 - 2026-12-27: files of records were exchanged with the program `age` 1.3.2 in both directions. One direction is an automatic test, the other is `OUTPUT=folder cargo test -p cyphrnex-client --lib attachment -- --ignored`, then `age --decrypt --identity key file.age`.
 - 2026-12-27: an export with 231 synthetic records was decrypted with the program `age` 1.x and was complete.
 - 2026-12-26, before 0.4: packaging steps of the release workflow on the development computer, without publishing. Archives for Chrome, Edge, Firefox and Docker were created, images built for AMD64 and ARM64. The workflow itself never ran.
