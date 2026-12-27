@@ -1,7 +1,7 @@
 // Drives the real desktop application through the remote debugging of WebView2, so only on
 // Windows. Build it first: pnpm --filter @cyphrnex/desktop tauri build --no-bundle
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createSocket } from 'node:dgram';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -36,6 +36,25 @@ const secret = 'synthetic-record-secret';
 async function close(child) {
   const closing = spawn('taskkill', ['/PID', String(child.pid)], { stdio: 'ignore' });
   await new Promise((resolve) => closing.once('exit', resolve));
+}
+
+/**
+ * Sends the message of Windows that the computer was locked, without locking it. Whether
+ * Windows itself sends it to the application can only be tried by hand.
+ */
+function pretendToLock() {
+  const script = `
+    $type = Add-Type -PassThru -Namespace Native -Name Windows -MemberDefinition '
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+      public static extern System.IntPtr FindWindowExW(
+        System.IntPtr parent, System.IntPtr after, string name, string title);
+      [DllImport("user32.dll")]
+      public static extern System.IntPtr SendMessageW(
+        System.IntPtr window, uint message, System.IntPtr reason, System.IntPtr detail);'
+    $window = $type::FindWindowExW(-3, 0, "CyphrnexSession", [NullString]::Value)
+    if ($window -eq 0) { exit 1 }
+    [void]$type::SendMessageW($window, 0x2B1, 7, 0)`;
+  execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script]);
 }
 
 /** Counts whatever reaches one port of this computer. */
@@ -246,7 +265,7 @@ test(
       await window.getByRole('button', { name: 'Unlock' }).waitFor();
       assert.equal(child.exitCode, null);
       const second = spawn(program, { env: { ...process.env, CYPHRNEX_DESKTOP_DATA: data } });
-      await new Promise((resolve) => second.once('exit', resolve));
+      assert.equal(await new Promise((resolve) => second.once('exit', resolve)), 0);
       await window.getByLabel('Master password', { exact: true }).fill(password);
       await window.getByRole('button', { name: 'Unlock' }).click();
       await window.getByRole('button', { name: /Example portal/ }).waitFor();
@@ -254,6 +273,20 @@ test(
       await window.getByLabel(/Keep running/).uncheck();
       await window.getByLabel(/Lock when the window is closed/).uncheck();
       await window.getByRole('button', { name: 'All items' }).click();
+    });
+
+    await t.test('lock together with Windows, unless switched off', async () => {
+      pretendToLock();
+      await window.getByLabel('Master password', { exact: true }).fill(password);
+      await window.getByRole('button', { name: 'Unlock' }).click();
+      await window.getByRole('button', { name: /Example portal/ }).waitFor();
+      await press('Control+,');
+      await window.getByLabel(/Lock together with Windows/).uncheck();
+      await wait(500);
+      pretendToLock();
+      await window.getByRole('button', { name: 'All items' }).click();
+      await window.getByRole('button', { name: /Example portal/ }).waitFor();
+      assert.equal(await window.getByRole('button', { name: 'Unlock' }).count(), 0);
     });
 
     await t.test('connect an account with a second factor through a code', async () => {
@@ -285,7 +318,12 @@ test(
         await wait(100);
         stored = JSON.parse(await readFile(join(data, 'settings.json'), 'utf8'));
       }
-      assert.deepEqual(stored, { server: url, closeToTray: false, lockWhenHidden: true });
+      assert.deepEqual(stored, {
+        server: url,
+        closeToTray: false,
+        lockWhenHidden: true,
+        lockWithSystem: false,
+      });
       const storage = await window.evaluate(async () => ({
         local: Object.keys({ ...localStorage }).sort(),
         session: { ...sessionStorage },

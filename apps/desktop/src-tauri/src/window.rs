@@ -93,7 +93,7 @@ pub(crate) fn create(app: &AppHandle) -> tauri::Result<()> {
         .on_new_window(|url, _| {
             if url.as_str() == SOURCE {
                 // Without a browser there is nothing to show.
-                let _ = tauri_plugin_opener::open_url(SOURCE, None::<&str>);
+                let _ = open::that_detached(SOURCE);
             }
             NewWindowResponse::Deny
         })
@@ -167,6 +167,15 @@ fn hide(app: &AppHandle) {
 fn hidden(app: &AppHandle) {
     let app = app.state::<App>();
     if app.window().lock_when_hidden {
+        app.listener.send(Signal::Lock);
+    }
+}
+
+/// The person locked the computer or switched to another account.
+#[cfg(windows)]
+pub(crate) fn away(app: &AppHandle) {
+    let app = app.state::<App>();
+    if app.window().lock_with_system {
         app.listener.send(Signal::Lock);
     }
 }

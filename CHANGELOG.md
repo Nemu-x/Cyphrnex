@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- The desktop application locks together with Windows
 - Import from Psono with folders and rights: who had access is shown for each folder and compared with the chosen collection, and a new collection can get the same access, with a [guide](docs/migration/psono.md#moving-a-team)
 - Email through Microsoft 365 as an application, because Microsoft is ending passwords for SMTP, with [instructions](docs/operations/microsoft-365-mail.md)
 - Certificates can be checked and replaced in the administration, without interruption and with return to the previous one. Requests for an authority, whose key stays on the server
@@ -79,6 +80,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Security
 
+- The desktop application no longer contains `zbus`, which has a known vulnerability on Linux (RUSTSEC-2026-0724)
 - Changes of access are carried out only as far as the preview showed them
 - Strangers can no longer use up the attempts for registering of invited people
 - New and used backup codes are logged and reported by email. So is a correct master password without the required company account

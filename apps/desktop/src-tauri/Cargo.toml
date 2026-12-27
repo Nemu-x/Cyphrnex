@@ -25,12 +25,14 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tauri = { version = "2.13.1", default-features = false, features = ["common-controls-v6", "compression", "dbus", "tray-icon", "wry", "x11"] }
 tauri-plugin-dialog = "2.9.0"
-tauri-plugin-opener = "2.7.3"
-tauri-plugin-single-instance = "2.5.5"
 tokio = { version = "1.55.0", default-features = false, features = ["time"] }
+open = "5.4.5"
 percent-encoding = "2.3.2"
 url = "2.5.9"
 zeroize = "1.9.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_RemoteDesktop", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "rt"] }
@@ -40,7 +42,8 @@ tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "rt"] }
 custom-protocol = ["tauri/custom-protocol"]
 
 [lints.rust]
-unsafe_code = "forbid"
+# Only `src/session.rs` has an exception.
+unsafe_code = "deny"
 missing_docs = "warn"
 
 [lints.clippy]

@@ -16,11 +16,23 @@ pub(crate) struct Settings {
 }
 
 /// What people can choose in the settings.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub(crate) struct Window {
     pub(crate) close_to_tray: bool,
     pub(crate) lock_when_hidden: bool,
+    /// Together with the computer. Has no effect where the application does not notice it.
+    pub(crate) lock_with_system: bool,
+}
+
+impl Default for Window {
+    fn default() -> Self {
+        Self {
+            close_to_tray: false,
+            lock_when_hidden: false,
+            lock_with_system: true,
+        }
+    }
 }
 
 pub(crate) struct Store {
@@ -120,10 +132,14 @@ mod tests {
             window: Window {
                 close_to_tray: true,
                 lock_when_hidden: false,
+                lock_with_system: false,
             },
         };
         store.save(&settings).unwrap();
         assert_eq!(store.load(), settings);
+        // Written by a version that did not know the choice.
+        fs::write(&store.path, r#"{"closeToTray": true}"#).unwrap();
+        assert!(store.load().window.lock_with_system);
         for damaged in ["{", r#"{"server": "http://evil.example"}"#] {
             fs::write(&store.path, damaged).unwrap();
             assert_eq!(store.load(), Settings::default(), "{damaged}");

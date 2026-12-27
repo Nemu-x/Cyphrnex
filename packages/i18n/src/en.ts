@@ -913,6 +913,7 @@ export const en = {
     title: 'Desktop application',
     closeToTray: 'Keep running in the notification area when the window is closed',
     lockWhenHidden: 'Lock when the window is closed or minimized',
+    lockWithSystem: 'Lock together with Windows, also when another person signs in',
     trayHint:
       'Without a notification area on your system, start the application again to see its window.',
     failed: 'The setting could not be saved.',

@@ -6,7 +6,10 @@
 
 mod clipboard;
 mod commands;
+mod instance;
 mod server;
+#[cfg(windows)]
+mod session;
 mod settings;
 mod window;
 
@@ -23,6 +26,7 @@ struct App {
     listener: window::Listener,
     /// Another place for everything that the application stores, if one was chosen.
     data: Option<PathBuf>,
+    _instance: Option<instance::Instance>,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -34,10 +38,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .menu(window::menu)
         .on_menu_event(window::on_menu);
     builder
-        // Has to be the first one.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            window::show(app);
-        }))
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::state,
@@ -58,6 +58,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Some(data) => data.clone(),
                 None => app.path().app_config_dir()?,
             };
+            // The system erases this one of Linux when the person signs out.
+            let folder = std::env::var_os("XDG_RUNTIME_DIR")
+                .filter(|_| cfg!(target_os = "linux") && data.is_none())
+                .map_or_else(
+                    || directory.clone(),
+                    |folder| PathBuf::from(folder).join(&app.config().identifier),
+                );
+            let instance = instance::claim(&folder);
+            if let Ok(None) = instance {
+                std::process::exit(0);
+            }
             let store = settings::Store::new(directory.join("settings.json"));
             app.manage(App {
                 clients: server::Clients::new()?,
@@ -66,8 +77,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 copies: clipboard::Copies::default(),
                 listener: window::Listener::default(),
                 data,
+                _instance: instance.ok().flatten(),
             });
             window::create(app.handle())?;
+            // The interface still locks after its time, and a second start opens another window.
+            let handle = app.handle().clone();
+            #[cfg(windows)]
+            let _ = session::watch(&folder, move |event| match event {
+                session::Event::Away => window::away(&handle),
+                session::Event::Started => window::show(&handle),
+            });
+            #[cfg(unix)]
+            let _ = instance::listen(&folder, move || window::show(&handle));
             Ok(())
         })
         .build(tauri::generate_context!())?

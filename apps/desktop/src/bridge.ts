@@ -7,11 +7,15 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 export interface WindowSettings {
   closeToTray: boolean;
   lockWhenHidden: boolean;
+  /** Together with the computer. */
+  lockWithSystem: boolean;
 }
 
 export interface State extends WindowSettings {
   server: string | null;
   version: string;
+  /** Whether the program notices that the computer is locked. */
+  canLockWithSystem: boolean;
 }
 
 export const loadState = () => invoke<State>('state');

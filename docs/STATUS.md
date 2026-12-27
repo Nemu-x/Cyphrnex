@@ -63,12 +63,8 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | Recovery of a personal vault by a person of trust | Missing on purpose until it has a design. Only the recovery code helps |
 | Deleting the own account | Missing. An administrator does it |
 | Forms with several steps in the extension | Username, password and code are each filled after a click. The extension does not continue by itself, because it only gets access to a page after a click |
-| Locking the desktop application together with the system | Missing |
+| Locking the desktop application together with Linux or macOS | Missing. Windows: done |
 | SAML, Safari, native mobile applications | After the first beta |
-
-## Known problem
-
-`node scripts/check.mjs` fails at *Desktop licences and advisories* since 2026-12-27: [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724) in `zbus`, which the desktop application uses on Linux. Another program on the same computer can disturb links and the detection of a second start. It gives no access to data, and server, web vault and extension do not contain the library. The corrected version 6.9 does not fit the stable plugins of Tauri yet. The check stays red until it does, or until the owner accepts an exception.
 
 ## Against the development plan
 
@@ -84,8 +80,8 @@ The plan of 2026-12-27 names four priorities. *Done* means written, tested autom
 | 1 | Microsoft 365 | Instructions for [signing in](operations/company-sign-in.md#microsoft-365-entra-id) and [email](operations/microsoft-365-mail.md) done. Trying them for real: needs the owner |
 | 2 | Chrome | Done, except the permission dialog |
 | 2 | Firefox | Written, **not tested** |
-| 2 | Desktop: locking together with Windows | Missing |
-| 2 | Vulnerability in `zbus` | Open, see [below](#known-problem) |
+| 2 | Desktop: locking together with Windows | Done. Tested with the message that Windows sends, not by locking a computer |
+| 2 | Vulnerability in `zbus` | Done: the program does not use it any more |
 | 2 | Installable web app on real phones | **Not tested** |
 | 3 | Fresh installation, update, return to an older version | Installation and update once by hand. Return: missing |
 | 3 | Load with up to 1,000 people | Missing |
