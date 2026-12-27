@@ -1345,6 +1345,9 @@ messages! {
         access_hash: Bytes,
         /// The secret, encrypted with the shared key of the administrators.
         wrapped_secret: Bytes,
+        /// Groups the person joins at once. Absent in messages of older clients.
+        #[serde(default)]
+        groups: Vec<Uuid>,
     }
 
     /// Shows an invitation, before or after signing in.
@@ -1558,6 +1561,58 @@ messages! {
         accepted: bool,
         /// Whether the link no longer works.
         expired: bool,
+        /// Groups the person joins at once.
+        groups: Vec<Uuid>,
+    }
+
+    /// Lets a group follow one of a directory or identity provider.
+    LinkGroup {
+        /// The provider.
+        provider: Uuid,
+        /// In a directory the distinguished name, otherwise what the provider calls the group
+        /// in its statements, such as the object ID in Entra ID.
+        external: String,
+        /// Whether new people join without a question. Otherwise they are only suggested.
+        automatic: bool,
+    }
+
+    /// Which groups of an organization follow others.
+    GroupLinks {
+        /// Providers to choose from.
+        providers: Vec<ProviderChoice>,
+        /// The links.
+        links: Vec<GroupLink>,
+    }
+
+    /// A group that follows another one.
+    GroupLink {
+        /// The group here.
+        group: Uuid,
+        /// The provider.
+        provider: Uuid,
+        /// The group there.
+        external: String,
+        /// Whether new people join without a question.
+        automatic: bool,
+        /// Whether nobody joins at present, because the provider is switched off or whoever
+        /// made the link no longer manages people.
+        paused: bool,
+        /// Who made the link. This person never joins through it.
+        linked_by: Uuid,
+        /// Whom the provider said something about.
+        people: Vec<GroupPerson>,
+    }
+
+    /// What a provider said about somebody and a group.
+    GroupPerson {
+        /// The account.
+        account: Uuid,
+        /// Email address.
+        email: String,
+        /// Whether the person belongs to the group there.
+        belongs: bool,
+        /// Whether the person is a member of the organization.
+        joined: bool,
     }
 
     /// A group.

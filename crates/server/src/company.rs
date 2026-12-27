@@ -21,15 +21,19 @@ use cyphrnex_protocol::{
     SaveIdentityProvider, normalize_email,
 };
 use openidconnect::{
-    AsyncHttpClient, AuthType, AuthorizationCode, ClientId, ClientSecret, CsrfToken,
-    HttpClientError, HttpRequest, HttpResponse, IssuerUrl, Nonce, PkceCodeChallenge,
-    PkceCodeVerifier, RedirectUrl, Scope,
+    AdditionalClaims, AsyncHttpClient, AuthType, AuthorizationCode, Client, ClientId, ClientSecret,
+    CsrfToken, EmptyExtraTokenFields, EndpointMaybeSet, EndpointNotSet, EndpointSet,
+    HttpClientError, HttpRequest, HttpResponse, IdTokenFields, IssuerUrl, Nonce, PkceCodeChallenge,
+    PkceCodeVerifier, RedirectUrl, Scope, StandardErrorResponse, StandardTokenResponse,
     core::{
-        CoreAuthenticationFlow, CoreClient, CoreClientAuthMethod,
-        CoreJwsSigningAlgorithm as Algorithm, CoreProviderMetadata,
+        CoreAuthDisplay, CoreAuthPrompt, CoreAuthenticationFlow, CoreClientAuthMethod,
+        CoreErrorResponseType, CoreGenderClaim, CoreJsonWebKey, CoreJweContentEncryptionAlgorithm,
+        CoreJwsSigningAlgorithm as Algorithm, CoreProviderMetadata, CoreRevocableToken,
+        CoreRevocationErrorResponse, CoreTokenIntrospectionResponse, CoreTokenType,
     },
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
@@ -39,10 +43,11 @@ use crate::{
     AppState, SetupError,
     access::{Administrator, ConfirmedAdministrator},
     auth::client_address,
-    directory::{self, Answer as DirectoryAnswer, Connection},
+    directory::{self, Answer as DirectoryAnswer, Connection, Group},
     error::ApiError,
     events::{Event, Kind},
     limits::{Attempts, Limiter},
+    links::{self, Groups, Scope as LinkScope},
     secret::Purpose,
     session,
 };
@@ -52,6 +57,10 @@ use crate::{
 const COOKIE: &str = "__Host-cyphrnex-company";
 /// Visits of a provider that led to nothing, for each address. Many people can share one.
 const MAX_STARTS: u32 = 300;
+/// How long signing in waits for the groups of a directory. Without them it goes on.
+const GROUPS_AT_SIGN_IN: Duration = Duration::from_secs(4);
+/// How long saving a link waits. The hourly comparison does the rest.
+const GROUPS_OF_LINK: Duration = Duration::from_secs(15);
 /// Wrong passwords for a directory, for each address.
 const MAX_ADDRESS_GUESSES: u32 = 30;
 /// Wrong passwords for one person in a directory. Few, because directories lock people out.
@@ -132,6 +141,9 @@ pub(crate) struct Proven {
     client_id: String,
     subject: String,
     pub(crate) email: String,
+    groups: Groups,
+    /// When the provider was asked, see [`links::now`].
+    asked: i64,
 }
 
 impl CompanyState {
@@ -205,6 +217,8 @@ impl Provider {
             client_id: self.client_id.clone(),
             subject: subject.to_owned(),
             email,
+            groups: Groups::Unknown,
+            asked: links::now(),
         })
     }
 }
@@ -324,9 +338,84 @@ fn callback_address(state: &AppState, provider: Uuid) -> Result<RedirectUrl, Api
     .map_err(|_| ApiError::Internal)
 }
 
+/// What a provider says about groups. Read as anything, so that an unexpected form cannot
+/// stop people from signing in.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+struct GroupClaims {
+    #[serde(default)]
+    groups: Option<Value>,
+    /// Entra ID refers to another place if somebody has too many groups.
+    #[serde(default, rename = "_claim_names")]
+    elsewhere: Option<Value>,
+    #[serde(default)]
+    hasgroups: Option<Value>,
+}
+
+impl AdditionalClaims for GroupClaims {}
+
+impl GroupClaims {
+    fn read(&self) -> Groups {
+        let is_elsewhere = self.hasgroups.is_some()
+            || self
+                .elsewhere
+                .as_ref()
+                .is_some_and(|names| !names.is_object() || names.get("groups").is_some());
+        match &self.groups {
+            _ if is_elsewhere => Groups::Unknown,
+            None => Groups::Silent,
+            Some(Value::Array(groups)) => groups
+                .iter()
+                .map(|group| group.as_str().and_then(external_name))
+                .collect::<Option<_>>()
+                .map_or(Groups::Unknown, Groups::All),
+            Some(_) => Groups::Unknown,
+        }
+    }
+}
+
+/// How a provider calls a group in its statements. Identifiers may be written in capitals.
+fn external_name(name: &str) -> Option<String> {
+    let name = name.trim();
+    if let Ok(id) = name.parse::<Uuid>() {
+        return Some(id.to_string());
+    }
+    let valid = (1..=500).contains(&name.len()) && !name.chars().any(char::is_control);
+    valid.then(|| name.to_owned())
+}
+
+/// Like `CoreClient`, but its identity tokens may name groups.
+type CompanyClient = Client<
+    GroupClaims,
+    CoreAuthDisplay,
+    CoreGenderClaim,
+    CoreJweContentEncryptionAlgorithm,
+    CoreJsonWebKey,
+    CoreAuthPrompt,
+    StandardErrorResponse<CoreErrorResponseType>,
+    StandardTokenResponse<
+        IdTokenFields<
+            GroupClaims,
+            EmptyExtraTokenFields,
+            CoreGenderClaim,
+            CoreJweContentEncryptionAlgorithm,
+            Algorithm,
+        >,
+        CoreTokenType,
+    >,
+    CoreTokenIntrospectionResponse,
+    CoreRevocableToken,
+    CoreRevocationErrorResponse,
+    EndpointSet,
+    EndpointNotSet,
+    EndpointNotSet,
+    EndpointNotSet,
+    EndpointMaybeSet,
+    EndpointMaybeSet,
+>;
+
 macro_rules! client {
     ($state:expr, $provider:expr, $metadata:expr, $id:expr, $secret:expr) => {
-        CoreClient::from_provider_metadata(
+        CompanyClient::from_provider_metadata(
             CoreProviderMetadata::clone(&$metadata),
             ClientId::new($id),
             Some(ClientSecret::new($secret.to_string())),
@@ -463,7 +552,17 @@ pub(crate) async fn sign_in_to_directory(
     for key in [address, &by_name, &by_person(&person.identifier)] {
         limiter.forgive(key);
     }
-    let proven = known.accept(provider, &person.identifier, person.email.as_deref(), None)?;
+    let mut proven = known.accept(provider, &person.identifier, person.email.as_deref(), None)?;
+    // Access should not wait for the next hour. If it does not work now, it does then.
+    let linked = linked_groups(&state, provider).await?;
+    if !linked.is_empty() {
+        let people = [person.identifier.clone()];
+        let asking = connection.memberships(&linked, &people);
+        if let Ok(Ok(mut found)) = tokio::time::timeout(GROUPS_AT_SIGN_IN, asking).await {
+            let answer = found.answers.remove(&person.identifier);
+            proven.groups = answer.map_or(Groups::Unknown, Groups::Checked);
+        }
+    }
     let cookie = set_cookie(state.company.proven.insert(proven))?;
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
 }
@@ -500,7 +599,153 @@ pub async fn synchronize(state: &AppState) -> Result<(), sqlx::Error> {
             disable(state, provider, &subject).await?;
         }
     }
+    let linked: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM identity_providers
+         WHERE enabled AND id IN (SELECT provider_id FROM group_links)",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    for provider in linked {
+        // One that fails must not keep the others from being compared.
+        if let Err(error) = compare_groups(state, provider, None).await {
+            tracing::error!(%provider, %error, "the groups of a directory were not stored");
+        }
+        // Also for other providers: whoever made a link may have become an administrator again.
+        links::apply(state, LinkScope::Provider(provider)).await?;
+    }
     Ok(())
+}
+
+async fn linked_groups(state: &AppState, provider: Uuid) -> Result<Vec<Group>, sqlx::Error> {
+    sqlx::query(
+        "SELECT external_id, min(external_name) AS name FROM group_links
+         WHERE provider_id = $1 GROUP BY external_id",
+    )
+    .bind(provider)
+    .fetch_all(&state.pool)
+    .await?
+    .iter()
+    .map(|row| {
+        Ok(Group {
+            identifier: row.try_get("external_id")?,
+            name: row.try_get("name")?,
+        })
+    })
+    .collect()
+}
+
+/// Asks a directory who belongs to the linked groups. Other providers cannot be asked, they
+/// only say it when somebody signs in. Without an answer, nothing changes.
+async fn compare_groups(
+    state: &AppState,
+    provider: Uuid,
+    only: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    let Some(connection) = load(state, provider)
+        .await
+        .ok()
+        .and_then(|known| known.connection())
+    else {
+        return Ok(());
+    };
+    let mut groups = linked_groups(state, provider).await?;
+    groups.retain(|group| only.is_none_or(|only| group.identifier == only));
+    let mut people = std::collections::HashMap::new();
+    for row in sqlx::query("SELECT subject, account_id FROM identities WHERE provider_id = $1")
+        .bind(provider)
+        .fetch_all(&state.pool)
+        .await?
+    {
+        people.insert(
+            row.try_get::<String, _>("subject")?,
+            row.try_get::<Uuid, _>("account_id")?,
+        );
+    }
+    if groups.is_empty() || people.is_empty() {
+        return Ok(());
+    }
+    let subjects: Vec<_> = people.keys().cloned().collect();
+    let asked = links::now();
+    let Ok(found) = connection.memberships(&groups, &subjects).await else {
+        tracing::warn!(%provider, "a directory could not be compared with the groups");
+        return Ok(());
+    };
+    for group in found.groups {
+        // Otherwise the page shows a name that may belong to another group by now.
+        sqlx::query(
+            "UPDATE group_links SET external_name = $3
+             WHERE provider_id = $1 AND external_id = $2 AND external_name <> $3
+                AND length($3) <= 500",
+        )
+        .bind(provider)
+        .bind(group.identifier)
+        .bind(group.name)
+        .execute(&state.pool)
+        .await?;
+    }
+    for (subject, answer) in found.answers {
+        if let Some(&account) = people.get(&subject) {
+            let person = links::Person {
+                provider,
+                subject: &subject,
+                account,
+            };
+            links::remember(&state.pool, &person, &Groups::Checked(answer), asked).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Asks at once about a group that was just linked. Whatever does not work now, the hourly
+/// comparison does.
+pub(crate) async fn compare_group(state: &AppState, provider: Uuid, group: &str) {
+    let comparing = compare_groups(state, provider, Some(group));
+    if !matches!(
+        tokio::time::timeout(GROUPS_OF_LINK, comparing).await,
+        Ok(Ok(()))
+    ) {
+        tracing::warn!(%provider, "a linked group will be compared later");
+    }
+}
+
+/// Brings the groups up to date after somebody signed in or registered. Never lets that fail.
+pub(crate) async fn follow_groups(state: &AppState, proven: Option<&Proven>, account: Uuid) {
+    if let Some(proven) = proven {
+        let person = links::Person {
+            provider: proven.provider,
+            subject: &proven.subject,
+            account,
+        };
+        let stored = links::remember(&state.pool, &person, &proven.groups, proven.asked).await;
+        if let Err(error) = stored {
+            tracing::error!(%account, %error, "the groups of a company were not stored");
+        }
+    }
+    if let Err(error) = links::apply(state, LinkScope::Account(account)).await {
+        tracing::error!(%account, %error, "the groups could not be compared");
+    }
+}
+
+/// Finds the group that somebody wants to link. Only directories can be asked for it.
+pub(crate) async fn find_group(
+    state: &AppState,
+    provider: Uuid,
+    name: &str,
+) -> Result<Group, ApiError> {
+    let name = external_name(name).ok_or(ApiError::BadRequest)?;
+    let Some(connection) = load(state, provider).await?.connection() else {
+        return Ok(Group {
+            identifier: name.clone(),
+            name,
+        });
+    };
+    let found = connection.find_group(&name).await;
+    match found.map_err(|_| ApiError::ProviderUnavailable)? {
+        Some((group, true)) => Ok(group),
+        // Or they cannot be seen. Then everybody would seem to have left.
+        Some((_, false)) => Err(ApiError::EmptyGroup),
+        None => Err(ApiError::NoSuchGroup),
+    }
 }
 
 async fn disable(state: &AppState, provider: Uuid, subject: &str) -> Result<(), sqlx::Error> {
@@ -609,12 +854,14 @@ async fn finish(
         .ok_or_else(|| refused("no identity token"))?
         .claims(&verifier, &started.nonce)
         .map_err(|_| refused("the identity token is invalid"))?;
-    known.accept(
+    let mut proven = known.accept(
         started.provider,
         claims.subject().as_str(),
         claims.email().map(|email| email.as_str()),
         claims.email_verified(),
-    )
+    )?;
+    proven.groups = claims.additional_claims().read();
+    Ok(proven)
 }
 
 /// Tells the browser that was at the provider what comes next.
@@ -945,6 +1192,16 @@ pub(crate) async fn save(
             .bind(provider)
             .execute(&mut *transaction)
             .await?;
+        // The same name may be another group there.
+        sqlx::query("DELETE FROM group_links WHERE provider_id = $1 AND NOT $2")
+            .bind(provider)
+            .bind(same_issuer)
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query("UPDATE identity_providers SET names_groups = false WHERE id = $1")
+            .bind(provider)
+            .execute(&mut *transaction)
+            .await?;
     }
     let taken: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM identity_providers WHERE name = $1 AND id <> $2)",
@@ -1036,7 +1293,40 @@ pub(crate) async fn unlink(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+
+    #[test]
+    fn only_a_complete_list_of_groups_counts() {
+        let read = |claims: Value| {
+            serde_json::from_value::<GroupClaims>(claims)
+                .unwrap()
+                .read()
+        };
+        let staff = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+        assert_eq!(
+            read(json!({"groups": [staff.to_uppercase(), " Office "]})),
+            Groups::All(vec![staff.to_owned(), "Office".to_owned()])
+        );
+        assert_eq!(read(json!({"groups": []})), Groups::All(Vec::new()));
+        for silent in [json!({}), json!({"_claim_names": {"other": "src1"}})] {
+            assert_eq!(read(silent), Groups::Silent);
+        }
+        for unclear in [
+            json!({"_claim_names": {"groups": "src1"}}),
+            json!({"groups": [staff], "_claim_names": {"groups": "src1"}}),
+            json!({"_claim_names": "groups"}),
+            json!({"hasgroups": true}),
+            json!({"groups": staff}),
+            json!({"groups": [staff, 7]}),
+            json!({"groups": [staff, ""]}),
+            json!({"groups": [staff, "a\nb"]}),
+            json!({"groups": ["x".repeat(501)]}),
+        ] {
+            assert_eq!(read(unclear.clone()), Groups::Unknown, "{unclear}");
+        }
+    }
 
     #[test]
     fn only_encrypted_addresses_are_accepted() {

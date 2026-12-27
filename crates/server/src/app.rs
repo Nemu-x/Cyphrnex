@@ -23,7 +23,8 @@ use crate::{
     error::ApiError,
     events,
     factors::{self, FactorState},
-    groups, mail, manual_certificate, metrics, offboarding, organizations, policies, rotation,
+    groups, links, mail, manual_certificate, metrics, offboarding, organizations, policies,
+    rotation,
     secret::InstallationSecret,
     session, vault,
 };
@@ -339,6 +340,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/organizations/{organization}/groups/{group}",
             put(groups::save).delete(groups::delete),
+        )
+        .route(
+            "/api/organizations/{organization}/groups/{group}/link",
+            put(links::save).delete(links::remove),
+        )
+        .route(
+            "/api/organizations/{organization}/group-links",
+            get(links::read),
         )
         .route(
             "/api/organizations/{organization}/collections",

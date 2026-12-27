@@ -292,6 +292,9 @@ pub(crate) async fn register_finish(
         .await?;
     transaction.commit().await?;
     tracing::info!(%account, administrator, "account registered");
+    if let Admission::Company(proven) = &admission {
+        company::follow_groups(&state, Some(proven), account).await;
+    }
     Ok(StatusCode::CREATED)
 }
 
@@ -398,6 +401,7 @@ pub(crate) async fn login_finish(
     let response = open_session(&mut transaction, credentials.account, &headers, None).await?;
     transaction.commit().await?;
     company::used(&state, &headers);
+    company::follow_groups(&state, proven.as_ref(), credentials.account).await;
     Ok(response)
 }
 
@@ -473,6 +477,7 @@ pub(crate) async fn second_factor(
     let response = open_session(&mut transaction, credentials.account, &headers, None).await?;
     transaction.commit().await?;
     company::used(&state, &headers);
+    company::follow_groups(&state, proven.as_ref(), credentials.account).await;
     // Not reset: the owner signing in must not give an attacker more attempts.
     limiter.forgive(&subject);
     Ok(response)

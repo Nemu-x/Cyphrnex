@@ -556,6 +556,7 @@ impl Vault {
         );
         Ok(NewInvitation {
             message: InviteMember {
+                groups: Vec::new(),
                 id: invitation,
                 role,
                 access_hash: Sha256::digest(secret.access(id(invitation)))

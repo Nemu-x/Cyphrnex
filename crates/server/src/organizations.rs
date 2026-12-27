@@ -25,6 +25,7 @@ use crate::{
         Administrator, Approval, Change, Member, Membership, Seen, export_rule_from,
         export_rule_name, kind_from, lock_organization, role_from, role_name,
     },
+    company,
     error::ApiError,
     events::{Event, Kind},
     policies,
@@ -381,6 +382,21 @@ pub(crate) async fn invite(
     if created.rows_affected() == 0 {
         return Err(ApiError::Conflict);
     }
+    let mut groups = body.groups;
+    groups.sort_unstable();
+    groups.dedup();
+    let prepared = sqlx::query(
+        "INSERT INTO invitation_groups (invitation_id, organization_id, group_id)
+         SELECT $1, organization_id, id FROM groups WHERE organization_id = $2 AND id = ANY($3)",
+    )
+    .bind(body.id)
+    .bind(organization)
+    .bind(&groups)
+    .execute(&mut *transaction)
+    .await?;
+    if usize::try_from(prepared.rows_affected()) != Ok(groups.len()) {
+        return Err(ApiError::BadRequest);
+    }
     Event::by(member.id, Kind::MemberInvited)
         .organization(organization)
         .name(&email)
@@ -508,14 +524,20 @@ pub(crate) async fn confirm(
         return Err(ApiError::BadRequest);
     }
     let mut transaction = state.pool.begin().await?;
-    lock_organization(&mut transaction, organization).await?;
+    let change = Change::begin(&mut transaction, organization).await?;
     let membership = Membership::load(&mut transaction, &member, organization).await?;
     membership.administers()?;
+    // They disappear together with the invitation.
+    let groups: Vec<Uuid> =
+        sqlx::query_scalar("SELECT group_id FROM invitation_groups WHERE invitation_id = $1")
+            .bind(invitation)
+            .fetch_all(&mut *transaction)
+            .await?;
     let row = sqlx::query(
         "DELETE FROM organization_invitations i USING accounts a
          WHERE i.id = $1 AND i.organization_id = $2 AND a.id = i.account_id
             AND i.id IN (SELECT id FROM valid_invitations)
-         RETURNING i.account_id, i.role, i.pin",
+         RETURNING i.account_id, i.role, i.pin, i.inviter_id",
     )
     .bind(invitation)
     .bind(organization)
@@ -544,7 +566,25 @@ pub(crate) async fn confirm(
         .detail(&role)
         .record(&mut transaction)
         .await?;
+    // Unless a directory says that the person does not belong there.
+    sqlx::query(
+        "INSERT INTO group_members (organization_id, group_id, account_id)
+         SELECT $1, id, $3 FROM groups WHERE organization_id = $1 AND id = ANY($2)
+            AND id NOT IN (SELECT group_id FROM group_statements
+                WHERE account_id = $3 AND NOT belongs)",
+    )
+    .bind(organization)
+    .bind(&groups)
+    .bind(account)
+    .execute(&mut *transaction)
+    .await?;
+    // Whoever sent the invitation chose the groups, and still manages people.
+    let inviter = Approval::ManagingPeople(row.try_get("inviter_id")?);
+    change
+        .finish(&mut transaction, inviter, Seen::NotNeeded)
+        .await?;
     transaction.commit().await?;
+    company::follow_groups(&state, None, account).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -879,7 +919,8 @@ pub(crate) async fn details(
     .await?;
     let invitations = sqlx::query(
         "SELECT id, email, role, account_id IS NOT NULL AS accepted,
-            id NOT IN (SELECT id FROM valid_invitations) AS expired
+            id NOT IN (SELECT id FROM valid_invitations) AS expired,
+            ARRAY(SELECT group_id FROM invitation_groups WHERE invitation_id = id) AS groups
          FROM organization_invitations WHERE organization_id = $1 AND $2 ORDER BY email",
     )
     .bind(organization)
@@ -942,6 +983,7 @@ pub(crate) async fn details(
                 role: role_from(row.try_get("role")?)?,
                 accepted: row.try_get("accepted")?,
                 expired: row.try_get("expired")?,
+                groups: row.try_get("groups")?,
             })
         })?,
         groups: collect(&groups, |row| {
