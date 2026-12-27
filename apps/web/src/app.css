@@ -79,7 +79,8 @@
   padding: 28px clamp(18px, 4vw, 54px);
   overflow-y: auto;
 }
-.settings fieldset {
+.settings fieldset,
+.detail fieldset {
   margin: 22px 0;
   padding: 8px 16px;
   border: 1px solid var(--line);
@@ -483,9 +484,10 @@
     flex-direction: column;
     gap: 4px;
     min-height: 52px;
-    padding-inline: 2px;
+    padding-inline: 0;
     overflow: hidden;
-    font-size: 10px;
+    /* Six words side by side, also on narrow phones. */
+    font-size: min(10px, 2.7vw);
     text-align: center;
   }
   .vault {

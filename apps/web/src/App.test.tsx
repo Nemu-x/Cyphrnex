@@ -801,7 +801,7 @@ describe('authenticator', () => {
   it('shows codes of all records, warns before they expire and copies them', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(59_000);
     const user = await unlock();
-    await user.click(button('Authenticator'));
+    await user.click(button('Codes'));
     expect(screen.getByRole('group', { name: 'Code for GitHub' }).textContent).toBe('287 082');
     expect(screen.getByText('Expires in 1 s')).toBeTruthy();
     await user.click(button('Copy Code for GitHub'));
@@ -853,7 +853,7 @@ it('has no detectable accessibility violations', async () => {
   await user.click(button('Edit'));
   await user.click(button('Rules for new passwords'));
   await check();
-  await user.click(button('Authenticator'));
+  await user.click(button('Codes'));
   await check();
   await user.click(button('Settings'));
   await screen.findByText(/this session/);

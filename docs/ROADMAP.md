@@ -124,5 +124,6 @@ Not complete. Done so far:
 | Certificates for signing on Windows and macOS (paid yearly) | Giving the desktop application to other people |
 | Access to a Mac with Xcode, and an Apple Developer membership (paid yearly) | Building, testing and distributing the Safari extension |
 | Sign the extension at Mozilla and publish it in the stores | Installing it permanently in Firefox, and simply everywhere else |
+| Whether groups of a directory may suggest members here, see [ADR 0022](adr/0022-groups-of-directories.md) | Groups from Active Directory and Entra ID |
 | Who performs the external cryptographic review | Storing real secrets |
 | A test installation of Psono Enterprise, or its version, see [migration](migration/psono.md) | Knowing whether its rights are stored in the same way |

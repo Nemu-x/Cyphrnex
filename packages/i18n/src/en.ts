@@ -190,7 +190,7 @@ export const en = {
     main: 'Main navigation',
     allItems: 'All items',
     favorites: 'Favorites',
-    authenticator: 'Authenticator',
+    authenticator: 'Codes',
     types: 'Types',
     own: 'Your vaults',
     shared: 'Shared',

@@ -49,6 +49,7 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Desktop on Windows 11 | Tested automatically. The installer was built, **not installed**. Copying, the menu of the tray, saving files and the camera: **not tested** |
 | Desktop on Linux | The `.deb` tested automatically in a container with Ubuntu 22.04 and X11, with copying and clearing. The `.rpm`, Wayland, tray, saving files and camera: **not tested** |
 | Desktop on macOS | Its code passes compiler and lints for macOS. **Never built or started** |
+| Web vault on phones | Automatic, emulated in Chromium with 360 × 740 and touch: every page in English and Russian and all themes, for width, size of buttons, broken words, contrast and accessibility, and that it can be installed. Not covered: dialogs and most error messages. Real phones: **not tested** |
 | Safari, iOS, Android | **Not tested** |
 | Identity providers | Synthetic OpenID Connect provider and OpenLDAP. Entra ID, Active Directory, Keycloak, Google: **not tested** |
 | Files of other programs | Psono (Community Edition): written by the real program. All others: synthetic ones after public descriptions, **not tested** with files of the real programs |
