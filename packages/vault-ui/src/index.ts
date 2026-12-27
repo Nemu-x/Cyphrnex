@@ -3,7 +3,7 @@ export { setClipboard, setClipboardTimeout } from './clipboard.ts';
 export { ConnectionCodeField } from './ConnectionCodeField.tsx';
 export { draftOf } from './draft.ts';
 export * from './filter.ts';
-export { Generator } from './Generator.tsx';
+export { generateSecret, Generator } from './Generator.tsx';
 export { isMultiline, templates } from './kinds.ts';
 export { OtpRow } from './OtpRow.tsx';
 export { RecordFields } from './RecordFields.tsx';

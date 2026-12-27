@@ -247,6 +247,30 @@ describe('security settings', () => {
     expect(document.body.innerHTML).not.toContain(fakeRecoveryCode);
   });
 
+  it('replaces the keys together with the password only after the code is saved', async () => {
+    const vault = sampleVault();
+    const confirm = vi.fn(() => Promise.resolve());
+    const change = vi
+      .spyOn(vault.security, 'changePasswordAndKeys')
+      .mockResolvedValue({ code: fakeRecoveryCode, confirm });
+    const user = await unlock(vault);
+    await user.click(button('Settings'));
+    await user.type(await screen.findByLabelText('Current master password'), PASSWORD);
+    for (const label of ['New master password', 'Repeat the master password']) {
+      await user.type(screen.getByLabelText(label), 'another synthetic password');
+    }
+    await user.click(screen.getByRole('checkbox', { name: /replace the keys/ }));
+    await user.click(button('Change master password'));
+    expect(await screen.findByText(/Nothing has changed yet/)).toBeTruthy();
+    expect(change).toHaveBeenCalledWith('another synthetic password');
+    expect(confirm).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText(/last five characters/), 'hhhhh');
+    await user.click(button('I saved the code'));
+    // The session is over, so the vault locks.
+    expect(await screen.findByRole('button', { name: 'Sign in and unlock' })).toBeTruthy();
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
   it('shows a code for the extension only after the master password', async () => {
     const user = await unlock();
     await user.click(button('Settings'));
@@ -576,7 +600,7 @@ describe('vault', () => {
     const user = await unlock(vault);
     await user.click(button('Add record'));
     await user.type(screen.getByLabelText('Title'), 'New service');
-    await user.click(button('Generate'));
+    await user.click(button('Rules for new passwords'));
     for (const name of ['a–z', 'A–Z', '0–9']) await user.click(screen.getByLabelText(name));
     // The last set cannot be switched off.
     await user.click(screen.getByLabelText('Symbols'));
@@ -586,6 +610,28 @@ describe('vault', () => {
     await user.click(button('Save'));
     await screen.findByRole('heading', { level: 1, name: 'New service' });
     expect(vault.revealField(vault.records()[0]?.id ?? '', 1)).toBe('word-word-word-word-word');
+  });
+
+  it('fills in a password with one click, by the rules used last', async () => {
+    const vault = createFakeVault();
+    const generate = vi.spyOn(vault, 'generate');
+    const user = await unlock(vault);
+    await user.click(button('Add record'));
+    await user.type(screen.getByLabelText('Title'), 'New service');
+    await user.click(button('Rules for new passwords'));
+    await user.click(screen.getByRole('radio', { name: 'Password' }));
+    await user.click(screen.getByLabelText('Symbols'));
+    await user.click(button('Use'));
+    await user.click(button('Generate: Password'));
+    expect(generate).toHaveBeenLastCalledWith(expect.objectContaining({ symbols: false }));
+    const input = screen.getByLabelText('Password');
+    // Shown, so that nobody saves something unseen.
+    expect(input).toHaveProperty('type', 'text');
+    const value = generate.mock.results.at(-1)?.value as string;
+    expect(input).toHaveProperty('value', value);
+    await user.click(button('Save'));
+    await screen.findByRole('heading', { level: 1, name: 'New service' });
+    expect(vault.revealField(vault.records()[0]?.id ?? '', 1)).toBe(value);
   });
 
   it('reports problems and leads to the record', async () => {
@@ -684,7 +730,7 @@ it('has no detectable accessibility violations', async () => {
   await user.click(button('Show earlier versions'));
   await check();
   await user.click(button('Edit'));
-  await user.click(button('Generate'));
+  await user.click(button('Rules for new passwords'));
   await check();
   await user.click(button('Authenticator'));
   await check();
