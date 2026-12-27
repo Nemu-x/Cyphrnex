@@ -7,7 +7,7 @@
 
 use secrecy::{ExposeSecret, SecretString};
 
-use crate::{FieldKind, Item};
+use crate::{Field, FieldKind, Item};
 
 /// Known to somebody without access already before it came to its collection.
 const EXPOSED_BEFORE: u32 = 0;
@@ -23,6 +23,10 @@ pub struct SecretVersions {
     pub attachments: Vec<u32>,
     /// For the notes, also if there are none.
     pub notes: u32,
+    /// For all fields: whether the value was concealed at some time.
+    pub concealed: Vec<bool>,
+    /// Whether the notes hold a secret that others may know, also beside other secrets.
+    pub notes_secret: bool,
 }
 
 impl SecretVersions {
@@ -32,11 +36,14 @@ impl SecretVersions {
             otps: vec![version; item.otps.len()],
             attachments: vec![version; item.attachments.len()],
             notes: version,
+            concealed: item.fields.iter().map(is_concealed).collect(),
+            notes_secret: false,
         }
     }
 
     pub(crate) fn fits(&self, item: &Item) -> bool {
         self.fields.len() == item.fields.len()
+            && self.concealed.len() == item.fields.len()
             && self.otps.len() == item.otps.len()
             && self.attachments.len() == item.attachments.len()
     }
@@ -48,6 +55,16 @@ impl SecretVersions {
             .flatten()
             .chain(std::iter::once(&mut self.notes))
     }
+}
+
+fn is_concealed(field: &Field) -> bool {
+    field.kind == FieldKind::Concealed
+}
+
+/// Whether a value stands somewhere in the notes.
+fn mentions(notes: Option<&SecretString>, value: &SecretString) -> bool {
+    !is_empty(Some(value))
+        && notes.is_some_and(|notes| notes.expose_secret().contains(value.expose_secret()))
 }
 
 fn is_empty(text: Option<&SecretString>) -> bool {
@@ -70,29 +87,46 @@ impl Item {
 
     fn set_versions(&mut self, mut versions: SecretVersions, key_version: u32) {
         // Most records need no list.
-        let new = versions.all().all(|version| *version == key_version);
+        let new = versions.all().all(|version| *version == key_version)
+            && !versions.notes_secret
+            && versions.concealed.iter().eq(self
+                .fields
+                .iter()
+                .map(is_concealed)
+                .collect::<Vec<_>>()
+                .iter());
         self.secret_versions = (!new).then_some(versions);
     }
 
     /// The oldest version among the secrets, or none without secrets. Notes only count if
-    /// there is nothing else: hardly anybody keeps the secret there and something else in a
-    /// concealed field, and otherwise harmless remarks would never stop warning.
+    /// there is nothing else, or if they are known to hold an exposed secret: otherwise
+    /// harmless remarks would never stop warning.
     #[must_use]
     pub fn oldest_secret(&self, key_version: u32) -> Option<u32> {
         let versions = self.versions(key_version);
-        let concealed = self
+        let others = self.oldest_besides_notes(&versions);
+        let notes = !is_empty(self.notes.as_ref()) && (versions.notes_secret || others.is_none());
+        others
+            .into_iter()
+            .chain(notes.then_some(versions.notes))
+            .min()
+    }
+
+    fn oldest_besides_notes(&self, versions: &SecretVersions) -> Option<u32> {
+        // Making a value visible does not make it a harmless one.
+        let known = versions.concealed.iter().zip(&versions.fields);
+        let fields = self
             .fields
             .iter()
-            .zip(&versions.fields)
-            .filter(|(field, _)| {
-                field.kind == FieldKind::Concealed && !is_empty(Some(&field.value))
+            .zip(known)
+            .filter(|(field, (concealed, _))| {
+                (is_concealed(field) || **concealed) && !is_empty(Some(&field.value))
             })
-            .map(|(_, version)| *version);
-        concealed
+            .map(|(_, (_, version))| *version);
+        fields
             .chain(versions.otps.iter().copied())
             .chain(versions.attachments.iter().copied())
             .min()
-            .or_else(|| (!is_empty(self.notes.as_ref())).then_some(versions.notes))
     }
 
     /// Takes over since when the secrets are the same from the content before, which was
@@ -100,18 +134,41 @@ impl Item {
     pub fn follow(&mut self, old: &Self, old_version: u32, key_version: u32) {
         let known = old.versions(old_version);
         let oldest = |matching: &mut dyn Iterator<Item = u32>| matching.min();
-        let fields = self.fields.iter().map(|field| {
+        let had_notes = !is_empty(old.notes.as_ref());
+        let (mut fields, mut concealed) = (Vec::new(), Vec::new());
+        for field in &self.fields {
             // Whatever the field is called now.
-            let same = old
-                .fields
-                .iter()
-                .zip(&known.fields)
-                .filter(|(old, _)| old.value.expose_secret() == field.value.expose_secret());
-            oldest(&mut same.map(|(_, version)| *version)).unwrap_or(key_version)
-        });
+            let same = || {
+                old.fields
+                    .iter()
+                    .zip(known.fields.iter().zip(&known.concealed))
+                    .filter(|(old, _)| old.value.expose_secret() == field.value.expose_secret())
+            };
+            let noted = mentions(old.notes.as_ref(), &field.value).then_some(known.notes);
+            let version = oldest(&mut same().map(|(_, (version, _))| *version)).or(noted);
+            fields.push(version.unwrap_or(key_version));
+            concealed.push(is_concealed(field) || same().any(|(_, (_, concealed))| *concealed));
+        }
+        // A secret that went from a field to the notes.
+        let moved = old
+            .fields
+            .iter()
+            .zip(known.fields.iter().zip(&known.concealed))
+            .filter(|(old, (_, concealed))| {
+                **concealed && mentions(self.notes.as_ref(), &old.value)
+            });
+        let moved = oldest(&mut moved.map(|(_, (version, _))| *version));
+        // A corrected word does not mean that a secret in the text is a new one.
+        let notes = moved.into_iter().chain(had_notes.then_some(known.notes));
+        let notes = notes.min().unwrap_or(key_version);
+        let were_secret =
+            known.notes_secret || (had_notes && old.oldest_besides_notes(&known).is_none());
+        let notes_secret = !is_empty(self.notes.as_ref())
+            && ((were_secret && known.notes < key_version)
+                || moved.is_some_and(|moved| moved < key_version));
         let otps = self.otps.iter().map(|otp| {
             let same = old.otps.iter().zip(&known.otps);
-            let same = same.filter(|(old, _)| old.is_same_enrolment(otp));
+            let same = same.filter(|(old, _)| old.has_same_secret(otp));
             oldest(&mut same.map(|(_, version)| *version)).unwrap_or(key_version)
         });
         let attachments = self.attachments.iter().map(|file| {
@@ -120,15 +177,12 @@ impl Item {
             oldest(&mut same.map(|(_, version)| *version)).unwrap_or(key_version)
         });
         let versions = SecretVersions {
-            fields: fields.collect(),
+            fields,
+            concealed,
             otps: otps.collect(),
             attachments: attachments.collect(),
-            // A corrected word does not mean that a secret in the text is a new one.
-            notes: if is_empty(old.notes.as_ref()) {
-                key_version
-            } else {
-                known.notes
-            },
+            notes,
+            notes_secret,
         };
         self.set_versions(versions, key_version);
     }
@@ -250,6 +304,73 @@ mod tests {
         assert_eq!(edited.oldest_secret(2), Some(2));
         edited.notes = None;
         assert_eq!(edited.oldest_secret(2), None);
+    }
+
+    /// Tidying up is no new secret.
+    #[test]
+    fn secrets_keep_their_age_wherever_they_go() {
+        let mut note = login();
+        note.fields.clear();
+        note.otps.clear();
+        note.notes = Some("door code 1234".to_owned().into());
+        // Something new beside the exposed note.
+        let mut more = note.clone();
+        more.fields
+            .push(field("password", "new", FieldKind::Concealed));
+        more.follow(&note, 1, 2);
+        assert_eq!(more.oldest_secret(2), Some(1));
+        let mut again = more.clone();
+        again.title = "Door".into();
+        again.follow(&more, 2, 2);
+        assert_eq!(again.oldest_secret(2), Some(1));
+        // From the notes to a field, which then changes.
+        let mut field_now = note.clone();
+        field_now.notes = None;
+        field_now
+            .fields
+            .push(field("pin", "1234", FieldKind::Concealed));
+        field_now.follow(&note, 1, 2);
+        assert_eq!(field_now.oldest_secret(2), Some(1));
+        let mut changed = field_now.clone();
+        changed.fields[0].value = "5678".to_owned().into();
+        changed.follow(&field_now, 2, 2);
+        assert_eq!(changed.oldest_secret(2), Some(2));
+        // From a field to the notes, beside a new secret.
+        let mut noted = changed.clone();
+        noted.notes = Some("formerly 1234".to_owned().into());
+        noted.fields[0].value = "9999".to_owned().into();
+        noted.follow(&field_now, 2, 2);
+        assert_eq!(noted.oldest_secret(2), Some(1));
+        noted.renew_secrets();
+        assert_eq!(noted.oldest_secret(2), Some(2));
+
+        let mut old = login();
+        old.fields.truncate(2);
+        old.notes = None;
+        // Visible from now on, and other settings for the same authenticator.
+        let mut shown = old.clone();
+        shown.otps.clear();
+        shown.fields[1].kind = FieldKind::Text;
+        shown.follow(&old, 1, 1);
+        assert_eq!(shown.oldest_secret(1), Some(1));
+        let copy = shown.clone();
+        shown.follow(&copy, 1, 2);
+        assert_eq!(shown.oldest_secret(2), Some(1));
+        let mut otp = old.clone();
+        otp.fields.clear();
+        let uri = "otpauth://totp/a?secret=GEZDGNBVGY3TQOJQ&digits=8&period=60";
+        otp.otps = vec![TotpConfig::from_uri(uri).unwrap()];
+        otp.follow(&old, 1, 2);
+        assert_eq!(otp.oldest_secret(2), Some(1));
+        // Written down with the notes, a new password is still a new one later.
+        let mut both = shown.clone();
+        both.fields[1] = field("password", "fresh", FieldKind::Concealed);
+        both.notes = Some("now fresh".to_owned().into());
+        both.follow(&shown, 2, 2);
+        let mut tagged = both.clone();
+        tagged.tags.push("work".into());
+        tagged.follow(&both, 2, 2);
+        assert_eq!(tagged.oldest_secret(2), Some(2));
     }
 
     #[test]

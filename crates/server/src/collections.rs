@@ -496,7 +496,9 @@ pub(crate) async fn replace_key(
         && recipients.is_subset(&readers(&mut transaction, collection).await?);
     let version = i64::from(body.key_version);
     let revision = i64::try_from(body.name_revision).map_err(|_| ApiError::BadRequest)?;
-    if !valid || version != access.key_version() + 1 {
+    // Otherwise nobody could open a workspace any more when the time of the trustee ends.
+    let unsafe_end = access.recovered() && body.escrow.is_none();
+    if !valid || unsafe_end || version != access.key_version() + 1 {
         return Err(ApiError::Conflict);
     }
     let changed = sqlx::query(

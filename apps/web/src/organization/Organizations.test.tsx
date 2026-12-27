@@ -131,6 +131,7 @@ const leaving: Offboarding = {
   records: 4,
   workspace: { id: 'bobs', workspaceOf: 'bob', closed: false, records: 3, recoverable: true },
   trustee: false,
+  neededFor: 0,
   lastOwner: false,
 };
 
@@ -502,6 +503,19 @@ it('does not remove somebody whom others depend on', async () => {
   expect(panel.queryByLabelText(/^Lose records/)).toBeNull();
 });
 
+it('warns before the last holder of a key leaves', async () => {
+  const removeMember = vi.fn<Organization['removeMember']>().mockResolvedValue();
+  // Paused, so no active trustee any more.
+  const offboarding = () => Promise.resolve({ ...leaving, suspended: true, neededFor: 1 });
+  const user = await open('People', teamVault({ removeMember, offboarding }));
+  await user.click(await screen.findByRole('button', { name: 'Remove: bob@example.com' }));
+  const panel = within(screen.getByRole('group', { name: 'Remove: bob@example.com' }));
+  expect(await panel.findByText(/Nobody could open 1 closed workspace/)).toBeTruthy();
+  await user.click(panel.getByLabelText(/^Lose records of workspaces/));
+  await user.click(panel.getByRole('button', { name: 'Remove: bob@example.com' }));
+  expect(removeMember).toHaveBeenCalledWith('bob', true);
+});
+
 it('gives tasks apart from roles, only by owners', async () => {
   const setDuties = vi.fn<Organization['setDuties']>().mockResolvedValue();
   const user = await open('People', teamVault({ setDuties }));
@@ -658,6 +672,8 @@ it('takes trustees through asking, approving, opening and handing over', async (
     'erins',
   ]);
   expect(screen.getByText('Collection without access (lost)')).toBeTruthy();
+  // Its members can still come online, unlike those of a closed workspace.
+  expect(screen.queryByText(/Nobody can open a closed workspace/)).toBeNull();
   await user.selectOptions(choice, 'erins');
   await user.type(screen.getByLabelText(/^Explanation/), 'handover of work');
   await user.click(button('Ask for access'));
@@ -765,12 +781,12 @@ it('has no detectable accessibility violations', { timeout: 20_000 }, async () =
 
 it('lets owners set rules, and says how many personal vaults are in use', async () => {
   const setRules = vi.fn<Organization['setRules']>().mockResolvedValue();
-  const personalVaults = () => Promise.resolve({ accounts: 2, records: 9 });
+  const personalVaults = () => Promise.resolve({ accounts: 2 });
   const user = await open('General', teamVault({ setRules, personalVaults }));
   expect(button('Save rules')).toHaveProperty('disabled', true);
   await user.selectOptions(screen.getByLabelText('Who may export records'), 'nobody');
   await user.click(screen.getByLabelText(/^Members may use a personal vault/));
-  expect(await screen.findByText(/with records: 2, records in them: 9/)).toBeTruthy();
+  expect(await screen.findByText(/People with records in a personal vault: 2/)).toBeTruthy();
   await user.click(button('Save rules'));
   await vi.waitFor(() => {
     expect(setRules).toHaveBeenCalledWith({

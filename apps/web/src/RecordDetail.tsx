@@ -7,7 +7,7 @@ import {
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { IconButton } from '@cyphrnex/ui';
-import { OwnershipHint, RecordFields, useCollectionNames } from '@cyphrnex/vault-ui';
+import { moveTargets, OwnershipHint, RecordFields, useCollectionNames } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
 import { Files } from './Files.tsx';
 import { History } from './History.tsx';
@@ -36,7 +36,7 @@ export function RecordDetail({ vault, record, onBack, onEdit, onChanged, onRemov
   const collectionNames = useCollectionNames(vault);
   const collection = collections.find(({ id }) => id === record.collection);
   const canWrite = collection?.writes ?? false;
-  const targets = collections.filter(({ id, accepts }) => accepts && id !== record.collection);
+  const targets = moveTargets(vault, [record.collection]);
 
   async function run(action: () => Promise<void>) {
     try {
@@ -114,15 +114,18 @@ export function RecordDetail({ vault, record, onBack, onEdit, onChanged, onRemov
               >
                 {t('vault.restore')}
               </button>
-              <button
-                type="button"
-                className="danger"
-                onClick={() => {
-                  setConfirming(true);
-                }}
-              >
-                {t('vault.erase')}
-              </button>
+              {/* A trustee with limited time leaves that to the successor. */}
+              {collection?.recoveredUntil === null && (
+                <button
+                  type="button"
+                  className="danger"
+                  onClick={() => {
+                    setConfirming(true);
+                  }}
+                >
+                  {t('vault.erase')}
+                </button>
+              )}
             </>
           )}
         </div>

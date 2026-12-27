@@ -175,9 +175,7 @@ function Rules({
       </label>
       <p className="hint">{t('organization.personalVaultsHint')}</p>
       {!rules.personalVaults && use && (
-        <p role="status">
-          {t('organization.personalVaultsUsed', { accounts: use.accounts, records: use.records })}
-        </p>
+        <p role="status">{t('organization.personalVaultsUsed', { count: use.accounts })}</p>
       )}
       <div className="form-field">
         <label htmlFor={id}>{t('organization.exportRule')}</label>

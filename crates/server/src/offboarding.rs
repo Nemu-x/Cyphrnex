@@ -53,6 +53,22 @@ pub(crate) async fn read(
                         AND workspace_of = $2 AND workspace_open))) AS records,
             EXISTS (SELECT 1 FROM able_trustees t WHERE t.organization_id = $1
                 AND t.account_id = $2 AND t.active) AS trustee,
+            -- As in `Workspaces`: nobody else has a key, or too few trustees would be left.
+            (SELECT count(*) FROM collections c WHERE c.organization_id = $1
+                AND c.workspace_of IS NOT NULL AND NOT c.workspace_open
+                AND EXISTS (SELECT 1 FROM records r WHERE r.collection_id = c.id)
+                AND ((EXISTS (SELECT 1 FROM escrow_holders h
+                        WHERE h.collection_id = c.id AND h.account_id = $2)
+                    AND NOT EXISTS (SELECT 1 FROM escrow_holders h
+                        WHERE h.collection_id = c.id AND h.account_id <> $2))
+                OR (c.id IN (SELECT id FROM recoverable_collections)
+                    AND EXISTS (SELECT 1 FROM able_trustees t WHERE t.organization_id = $1
+                        AND t.active AND t.account_id = $2)
+                    AND (SELECT count(*) FROM able_trustees t WHERE t.organization_id = $1
+                        AND t.active AND t.account_id <> $2
+                        AND t.account_id IS DISTINCT FROM c.workspace_of)
+                    <= (SELECT approvals FROM corporate_recoveries
+                        WHERE organization_id = $1 AND active)))) AS needed_for,
             m.role = 'owner' AND NOT EXISTS (
                 SELECT 1 FROM members o JOIN accounts oa ON oa.id = o.account_id
                 WHERE o.organization_id = $1 AND o.account_id <> $2 AND o.role = 'owner'
@@ -80,6 +96,7 @@ pub(crate) async fn read(
         records: unsigned(row.try_get("records")?)?,
         workspace: workspace.into_iter().next(),
         trustee: row.try_get("trustee")?,
+        needed_for: unsigned(row.try_get("needed_for")?)?,
         last_owner: row.try_get("last_owner")?,
     }))
 }
@@ -134,6 +151,9 @@ pub(crate) async fn exposure(
                 CASE kind WHEN 'accessLost' THEN subject ELSE actor END AS email
             FROM events WHERE organization_id = $1 AND collection_id = ANY($2)
                 AND kind IN ('accessLost', 'accessRecoveryOpened')) AS lost
+         -- Not if they only lost another right, or came back.
+         WHERE NOT EXISTS (SELECT 1 FROM effective_access a JOIN accounts x ON x.id = a.account_id
+            WHERE a.collection_id = lost.collection_id AND x.email = lost.email)
          GROUP BY collection_id, email ORDER BY at DESC, email LIMIT 500",
     )
     .bind(organization)

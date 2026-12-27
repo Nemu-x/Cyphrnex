@@ -73,6 +73,9 @@ export function Recovery(props: SectionProps) {
             <>
               <h3>{t('recovery.uncovered')}</h3>
               <p className="hint">{t('recovery.uncoveredHint')}</p>
+              {uncovered.some(({ closed }) => closed) && (
+                <p className="error">{t('recovery.uncoveredClosed')}</p>
+              )}
               <ul>
                 {uncovered.map(({ id, workspaceOf }) => (
                   <li key={id}>{props.names.collection(id, workspaceOf)}</li>

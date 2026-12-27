@@ -352,7 +352,9 @@ async fn relocate_all(
     // The records get another owner. Only who manages the collection decides that, which
     // nobody does for a workspace.
     let leaves = source.organization().is_some() && source.organization() != target.organization();
-    if leaves && !source.manages() {
+    // Trustees do not make their own access permanent.
+    let keeps = source.recovered() && target.is_workspace();
+    if keeps || (leaves && !source.manages()) {
         return Err(ApiError::Forbidden);
     }
     for MoveOne { original, to } in moves {
@@ -441,6 +443,10 @@ async fn empty_trash(
     records.sort_unstable();
     let mut transaction = state.pool.begin().await?;
     let collection = Access::to_write(&mut transaction, account, collection).await?;
+    // The successor decides what is erased, not the trustee.
+    if collection.recovered() && matches!(action, Trashed::Erase) {
+        return Err(ApiError::Forbidden);
+    }
     let (query, kind) = match action {
         Trashed::Restore => (
             "UPDATE records SET deleted_at = NULL

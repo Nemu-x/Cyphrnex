@@ -40,7 +40,9 @@ it('reports a sealed key that does not open, and nothing else', async () => {
 });
 
 it('ends the own access only after the successor has the key', async () => {
-  const { send, reload, server } = setUp({});
+  let requests: unknown[] = [];
+  const upkeep = () => JSON.stringify({ requests, suspicious: [] });
+  const { send, reload, server } = setUp({ upkeep });
   const order: string[] = [];
   send.mockImplementation((method) => {
     order.push(method);
@@ -52,6 +54,11 @@ it('ends the own access only after the successor has the key', async () => {
   });
   await server.handOverWorkspace('request', 'bob');
   expect(order).toEqual(['POST', 'load', 'DELETE', 'load']);
+  // Without the key, nobody could open the collection after the time of the trustee.
+  order.length = 0;
+  requests = [{ method: 'POST', path: '/api/collections/c/keys', body: {} }];
+  await expect(server.handOverWorkspace('request', 'bob')).rejects.toThrow('keyNotHandedOver');
+  expect(order).toEqual(['POST', 'load']);
 });
 
 it('says that records of a workspace may be lost only if an owner decided it', async () => {

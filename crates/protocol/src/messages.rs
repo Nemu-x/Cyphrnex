@@ -1063,8 +1063,6 @@ messages! {
     PersonalVaultUse {
         /// People with records in their personal vault.
         accounts: u32,
-        /// How many records.
-        records: u32,
     }
 
     /// Tasks in addition to a role. Neither contains a key.
@@ -1101,6 +1099,8 @@ messages! {
         workspace: Option<OwnedCollection>,
         /// Whether they are a trustee.
         trustee: bool,
+        /// Closed workspaces with records that nobody could open without this person.
+        needed_for: u32,
         /// Whether they are the last active owner.
         last_owner: bool,
     }

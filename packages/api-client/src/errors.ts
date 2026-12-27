@@ -25,6 +25,7 @@ export const errorCodes = [
   'invalidRules',
   'invalidSecret',
   'invalidUri',
+  'keyNotHandedOver',
   'lastAdministrator',
   'lastManager',
   'lastOwner',

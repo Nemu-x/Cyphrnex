@@ -100,9 +100,7 @@ export function Rules({ server, security }: { server: Administration; security: 
           </label>
           <p className="hint">{t('admin.personalVaultsHint')}</p>
           {!policies.personalVaults && use && (
-            <p role="status">
-              {t('admin.personalVaultsUsed', { accounts: use.accounts, records: use.records })}
-            </p>
+            <p role="status">{t('admin.personalVaultsUsed', { count: use.accounts })}</p>
           )}
           <label className="choice">
             <input

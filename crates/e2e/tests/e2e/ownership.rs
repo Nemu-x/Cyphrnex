@@ -180,7 +180,7 @@ async fn switching_personal_vaults_off_converts_nothing(pool: PgPool) {
     // The security officer is told before.
     let vaults = company.path("/personal-vaults");
     let used: PersonalVaultUse = company.alice.get(&vaults).await.json();
-    assert_eq!((used.accounts, used.records), (1, 2));
+    assert_eq!(used.accounts, 1);
     let reply = company.carol.get(&vaults).await;
     reply.fails(StatusCode::FORBIDDEN, "forbidden");
 
@@ -282,7 +282,7 @@ async fn the_profile_of_the_server_sets_the_start(pool: PgPool) {
     let used = used
         .call(Method::GET, "/api/admin/personal-vaults", &())
         .await;
-    assert_eq!(used.json::<PersonalVaultUse>().records, 0);
+    assert_eq!(used.json::<PersonalVaultUse>().accounts, 0);
 }
 
 #[sqlx::test(migrator = "MIGRATOR")]
@@ -564,6 +564,90 @@ async fn moving_right_after_somebody_left_hides_nothing(pool: PgPool) {
     done(&alice.browser.post(&path, &body).await);
     alice.sync().await;
     assert_eq!(exposed(alice), [body.record]);
+}
+
+/// Whoever may only write moves records as well, and has to know that the key is outdated.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn moves_of_writers_hide_nothing(pool: PgPool) {
+    let mut company = Company::new(&pool).await;
+    let mut places = Vec::new();
+    for _ in 0..2 {
+        let collection = company
+            .alice
+            .create_collection(company.organization, None, false)
+            .await;
+        let grants = [(&company.bob, true, false), (&company.carol, true, false)];
+        let grants = &grants[..if places.is_empty() { 2 } else { 1 }];
+        company.alice.grant(collection, grants).await;
+        places.push(collection);
+    }
+    let record = company.alice.write(places[0], "Router").await;
+    done(&company.remove(&company.carol).await);
+    // Before a client of Alice replaces the key.
+    let bob = &mut company.bob;
+    bob.browser.load(&mut bob.vault).await;
+    let body = bob.vault.prepare_move(record, places[1]).unwrap();
+    let path = format!("{}/move", record_path(places[0], record));
+    done(&bob.browser.post(&path, &body).await);
+    bob.sync().await;
+    assert_eq!(exposed(bob), [body.record]);
+    let path = company.path("/exposure");
+    let report: ExposureReport = company.alice.get(&path).await.json();
+    assert_eq!(
+        report
+            .collections
+            .iter()
+            .filter(|one| one.records > 0)
+            .map(|one| (one.id, one.records))
+            .collect::<Vec<_>>(),
+        [(places[1], 1)]
+    );
+}
+
+/// "Lost access" must not name people who still read the collection.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn the_exposure_names_only_people_without_access(pool: PgPool) {
+    let mut company = Company::new(&pool).await;
+    let collection = company
+        .alice
+        .create_collection(company.organization, None, false)
+        .await;
+    let (bob, carol) = (&company.bob, &company.carol);
+    company
+        .alice
+        .grant(collection, &[(bob, true, false), (carol, true, false)])
+        .await;
+    company.alice.write(collection, "Router").await;
+    // Bob only loses the right to write.
+    company
+        .alice
+        .grant(collection, &[(&company.bob, false, false)])
+        .await;
+    company.alice.sync().await;
+    let path = company.path("/exposure");
+    let report: ExposureReport = company.alice.get(&path).await.json();
+    let names: Vec<_> = report.people.iter().map(|one| one.email.as_str()).collect();
+    assert_eq!(names, ["carol@example.com"]);
+}
+
+/// Duties belonged to the role. Whoever loses it does not silently keep the event log.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn duties_end_with_a_lower_role(pool: PgPool) {
+    let company = Company::new(&pool).await;
+    let member = company.path(&format!("/members/{}", company.bob.vault.account()));
+    let state = |role: &str| json!({"role": role, "suspended": false, "confirmed": []});
+    let alice = &company.alice;
+    done(
+        &alice
+            .call(Method::PUT, &member, &state("administrator"))
+            .await,
+    );
+    let duties = json!({"securityOfficer": true, "auditor": true});
+    let path = format!("{member}/duties");
+    done(&alice.call(Method::PUT, &path, &duties).await);
+    done(&alice.call(Method::PUT, &member, &state("member")).await);
+    let reply = company.bob.get(&company.path("/events")).await;
+    reply.fails(StatusCode::FORBIDDEN, "forbidden");
 }
 
 /// Clients of earlier versions would hide exposed secrets, so they cannot save.

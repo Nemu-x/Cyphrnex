@@ -5,7 +5,7 @@ import {
   type RecordSummary,
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
-import { useCollectionNames } from '@cyphrnex/vault-ui';
+import { moveTargets, useCollectionNames } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
 
 interface Props {
@@ -32,9 +32,12 @@ export function BulkActions({ vault, records, isTrash, onChanged, onDone }: Prop
   const ids = records.map((record) => record.id);
   const count = ids.length;
   const tags = [...new Set(records.flatMap((record) => record.tags))].sort();
-  const targets = vault
+  const sources = records.map(({ collection }) => collection);
+  const targets = moveTargets(vault, sources);
+  // A trustee with limited time leaves that to the successor.
+  const isErasable = vault
     .collections()
-    .filter((known) => known.accepts && records.some((record) => record.collection !== known.id));
+    .every(({ id, recoveredUntil }) => recoveredUntil === null || !sources.includes(id));
   const isDisabled = busy || count === 0;
 
   async function run(action: () => Promise<void>) {
@@ -79,13 +82,14 @@ export function BulkActions({ vault, records, isTrash, onChanged, onDone }: Prop
       {asking === null && isTrash && (
         <div className="form-actions">
           {action(t('vault.restore'), () => void run(() => vault.restoreSeveral(ids)))}
-          {action(
-            t('vault.erase'),
-            () => {
-              setAsking('erase');
-            },
-            'danger',
-          )}
+          {isErasable &&
+            action(
+              t('vault.erase'),
+              () => {
+                setAsking('erase');
+              },
+              'danger',
+            )}
         </div>
       )}
       {asking === null && !isTrash && (

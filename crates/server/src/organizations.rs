@@ -673,13 +673,16 @@ pub(crate) async fn change_member(
         password?;
     }
     sqlx::query(
-        "UPDATE members SET role = $3, suspended = $4
+        "UPDATE members SET role = $3, suspended = $4,
+            security_officer = security_officer AND NOT $5, auditor = auditor AND NOT $5
          WHERE organization_id = $1 AND account_id = $2",
     )
     .bind(organization)
     .bind(account)
     .bind(role_name(body.role))
     .bind(body.suspended)
+    // Duties do not outlive the role they came with. An owner can give them again.
+    .bind(role >= Role::Administrator && body.role < Role::Administrator)
     .execute(&mut *transaction)
     .await?;
     if body.role < Role::Administrator {
@@ -719,6 +722,8 @@ pub(crate) async fn change_member(
 pub(crate) struct Workspaces {
     organization: Uuid,
     recoverable: Vec<Uuid>,
+    /// Somebody has a key, although maybe nobody can use it at present.
+    held: Vec<Uuid>,
     /// The person has records that nobody could open.
     lost: bool,
 }
@@ -732,7 +737,8 @@ impl Workspaces {
     ) -> Result<Self, ApiError> {
         let rows = sqlx::query(
             "SELECT c.id, c.workspace_open AS own,
-                c.id IN (SELECT id FROM recoverable_collections) AS recoverable
+                c.id IN (SELECT id FROM recoverable_collections) AS recoverable,
+                c.id IN (SELECT collection_id FROM escrow_holders) AS held
              FROM collections c WHERE c.organization_id = $1 AND c.workspace_of IS NOT NULL
                 AND (NOT c.workspace_open OR c.workspace_of = $2)
                 AND EXISTS (SELECT 1 FROM records WHERE collection_id = c.id)",
@@ -744,9 +750,13 @@ impl Workspaces {
         let mut workspaces = Self {
             organization,
             recoverable: Vec::new(),
+            held: Vec::new(),
             lost: false,
         };
         for row in &rows {
+            if row.try_get("held")? {
+                workspaces.held.push(row.try_get("id")?);
+            }
             if row.try_get("recoverable")? {
                 workspaces.recoverable.push(row.try_get("id")?);
             } else if row.try_get("own")? {
@@ -758,12 +768,15 @@ impl Workspaces {
 
     /// Fails if records of the organization would be lost, also because a trustee left.
     pub(crate) async fn keep(&self, connection: &mut PgConnection) -> Result<(), ApiError> {
-        let kept: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM recoverable_collections WHERE id = ANY($1)")
-                .bind(&self.recoverable)
-                .fetch_one(connection)
-                .await?;
-        if self.lost || usize::try_from(kept).ok() != Some(self.recoverable.len()) {
+        let kept: bool = sqlx::query_scalar(
+            "SELECT $1::uuid[] <@ ARRAY(SELECT id FROM recoverable_collections)
+                AND $2::uuid[] <@ ARRAY(SELECT collection_id FROM escrow_holders)",
+        )
+        .bind(&self.recoverable)
+        .bind(&self.held)
+        .fetch_one(connection)
+        .await?;
+        if self.lost || !kept {
             tracing::info!(organization = %self.organization, "kept a workspace from being lost");
             return Err(ApiError::WorkspaceNotRecoverable);
         }

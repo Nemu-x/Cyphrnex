@@ -5,6 +5,7 @@ export { draftOf } from './draft.ts';
 export * from './filter.ts';
 export { generateSecret, Generator } from './Generator.tsx';
 export { isMultiline, templates } from './kinds.ts';
+export { moveTargets } from './moveTargets.ts';
 export { OtpRow } from './OtpRow.tsx';
 export { OwnershipHint } from './OwnershipHint.tsx';
 export { RecordFields } from './RecordFields.tsx';

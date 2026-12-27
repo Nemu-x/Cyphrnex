@@ -165,7 +165,6 @@ export type Profile = (typeof profiles)[number];
 /** How many people keep how many records in a personal vault. */
 export interface PersonalVaultUse {
   accounts: number;
-  records: number;
 }
 
 /** How to find people in a directory (LDAP, Active Directory). */
@@ -380,6 +379,8 @@ export interface Offboarding {
   records: number;
   workspace: OwnedCollection | null;
   trustee: boolean;
+  /** Closed workspaces with records that nobody could open without this person. */
+  neededFor: number;
   lastOwner: boolean;
 }
 

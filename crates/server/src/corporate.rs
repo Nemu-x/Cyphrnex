@@ -878,10 +878,14 @@ pub(crate) async fn hand_over(
     if body.account == trustee.id {
         return Err(ApiError::Forbidden);
     }
-    // The successor gets the key from the client of the trustee, who must have it.
+    // Only where nobody is responsible any more. The successor gets the key from the client
+    // of the trustee, who must have it.
     let ready: bool = sqlx::query_scalar(
         "SELECT NOT c.workspace_open AND NOT c.inherits AND EXISTS (SELECT 1 FROM collection_keys k
             WHERE k.collection_id = c.id AND k.account_id = $2 AND NOT k.unusable)
+            AND NOT EXISTS (SELECT 1 FROM effective_access a JOIN collection_keys k
+                ON k.collection_id = a.collection_id AND k.account_id = a.account_id
+                WHERE a.collection_id = c.id AND a.manages AND NOT k.unusable)
          FROM collections c WHERE c.id = $1",
     )
     .bind(collection)

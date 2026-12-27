@@ -290,6 +290,11 @@ impl TotpConfig {
             && self.secret.expose_secret() == other.secret.expose_secret()
     }
 
+    /// Whether somebody who knows one of them knows both.
+    pub(crate) fn has_same_secret(&self, other: &Self) -> bool {
+        self.secret.expose_secret() == other.secret.expose_secret()
+    }
+
     /// Hash function.
     #[must_use]
     pub const fn algorithm(&self) -> OtpAlgorithm {

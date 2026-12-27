@@ -216,6 +216,8 @@ export const en = {
     workspace: 'My workspace',
     workspaceOf: 'Workspace of {{name}}',
     ownerPersonal: 'Private: only you can open it. No organization can read or recover it.',
+    ownerPersonalAgreed:
+      'Private. Officers of an organization may still hold a key from the earlier recovery: erase it under Organizations → Recovery.',
     ownerWorkspace:
       'Belongs to {{organization}}. Others see it only if trustees open it, for example when you leave.',
     ownerWorkspaceUncovered:
@@ -447,7 +449,7 @@ export const en = {
     personalVaultsHint:
       'Without it, nobody on this server can add to a personal vault. What is there stays readable and can be exported.',
     personalVaultsUsed:
-      'Personal vaults with records: {{accounts}}, records in them: {{records}}. Nothing is moved or deleted.',
+      'People with records in a personal vault: {{count}}. Nothing is moved or deleted.',
   },
   organization: {
     title: 'Organizations',
@@ -537,7 +539,7 @@ export const en = {
     personalVaultsHint:
       'Without it, members save only in the organization. Their personal records stay readable and can be exported, but not extended. This applies to all vaults of the person on this server.',
     personalVaultsUsed:
-      'Personal vaults with records: {{accounts}}, records in them: {{records}}. Nothing is moved or deleted. The people have to decide about each record.',
+      'People with records in a personal vault: {{count}}. Nothing is moved or deleted. The people have to decide about each record.',
     exportHint:
       'The rule for exports applies to encrypted exports in Cyphrnex. It does not stop anyone from copying what they can read.',
     renameSubmit: 'Rename',
@@ -607,6 +609,8 @@ export const en = {
     uncovered: 'Cannot be opened by the trustees at present',
     uncoveredHint:
       'Their keys are sealed for the trustees as soon as somebody who can open them is online.',
+    uncoveredClosed:
+      'Nobody can open a closed workspace any more. It needs enough active trustees, and the key of an earlier trustee if there are new ones. Do not remove earlier trustees before that.',
     requests: 'Requests',
     noRequests: 'There are no requests.',
     ask: 'Open a collection',
@@ -626,7 +630,7 @@ export const en = {
     overState: 'Ended {{time}}',
     approve: 'Approve',
     approveQuestion:
-      'Let {{requester}} read and change everything in “{{collection}}” for {{hours}} hours? Check with {{requester}} in person or by phone first.',
+      'Let {{requester}} read and change everything in “{{collection}}” for {{hours}} hours? If nobody is responsible for it any more, {{requester}} can also name a permanent successor. Check with {{requester}} in person or by phone first.',
     open: 'Open now',
     opened: 'Opened. You find the collection in the sidebar.',
     finish: 'End',
@@ -671,11 +675,15 @@ export const en = {
       'The workspace has {{count}} record that nobody else can open. Ask the person to move it to a shared collection, or set up corporate recovery while they can still sign in.',
     workspaceLost_other:
       'The workspace has {{count}} records that nobody else can open. Ask the person to move them to a shared collection, or set up corporate recovery while they can still sign in.',
+    neededFor_one:
+      'Nobody could open {{count}} closed workspace without this person. Name other trustees, let this person pass on the key, or hand the workspace over first.',
+    neededFor_other:
+      'Nobody could open {{count}} closed workspaces without this person. Name other trustees, let this person pass on the key, or hand the workspaces over first.',
     lose: 'Lose records of workspaces that nobody can open afterwards. This cannot be undone.',
     after: 'The personal vault stays with the person and is not visible to you.',
   },
   exposure: {
-    hint: 'Secrets that somebody could read who has no access any more. Replacing keys protects new versions only: the passwords have to be changed at the services. The server sees how many there are, but not which. People with access find them in their security report.',
+    hint: 'Secrets that somebody could read who has no access any more. Replacing keys protects new versions only: the passwords have to be changed at the services. The server sees how many there are, but not which. People with access find them in their security report. Records from before this version count until they are saved again, even without secrets.',
     nothing: 'No exposed secrets are known.',
     records_one: '{{count}} record',
     records_other: '{{count}} records',
@@ -1082,6 +1090,8 @@ export const en = {
     lastOwner: 'At least one active owner has to remain.',
     lastManager:
       'Someone has to keep managing this collection. Give another person that right first.',
+    keyNotHandedOver:
+      'The successor does not have the key yet, so the collection stays open for you. Refresh the vault, check that the successor can open it, then end the access.',
     lastAdministrator: 'At least one active administrator has to remain.',
     attemptExpired: 'This took too long. Please start again.',
     badRequest: 'The server did not accept the input.',

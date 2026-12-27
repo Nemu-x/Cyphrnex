@@ -26,7 +26,11 @@ pub(crate) async fn shared_collections(
              WHERE q.collection_id = c.id AND q.requester_id = $1 AND q.approved) AS recovered_until,
             EXISTS (SELECT 1 FROM collection_escrows e JOIN corporate_recoveries r
                 ON r.id = e.recovery_id AND r.active
-                WHERE e.collection_id = c.id AND e.key_version = c.key_version) AS sealed
+                WHERE e.collection_id = c.id AND e.key_version = c.key_version) AS sealed,
+            -- For all readers: whoever moves a record has to know that its secrets are exposed.
+            EXISTS (SELECT 1 FROM collection_keys h WHERE h.collection_id = c.id
+                AND NOT EXISTS (SELECT 1 FROM effective_access r
+                    WHERE r.collection_id = c.id AND r.account_id = h.account_id)) AS outdated
          FROM effective_access a
          JOIN collections c ON c.id = a.collection_id
          JOIN collection_keys k ON k.collection_id = c.id AND k.account_id = a.account_id
@@ -41,10 +45,10 @@ pub(crate) async fn shared_collections(
         let id: Uuid = row.try_get("id")?;
         let shares = row.try_get("shares")?;
         let previous = previous_keys(connection, id).await?;
-        let (readers, outdated) = if shares {
+        let readers = if shares {
             key_holders(connection, id).await?
         } else {
-            (Vec::new(), false)
+            Vec::new()
         };
         collections.push(SharedCollection {
             id,
@@ -61,7 +65,7 @@ pub(crate) async fn shared_collections(
             writes: row.try_get("writes")?,
             shares,
             readers,
-            outdated,
+            outdated: row.try_get("outdated")?,
             workspace_of: row.try_get("workspace_of")?,
             recovered_until: row.try_get("recovered_until")?,
             sealed_for_recovery: row.try_get("sealed")?,
@@ -92,11 +96,11 @@ pub(crate) async fn previous_keys(
     .collect()
 }
 
-/// Who may read a collection, and whether someone else had its key.
+/// Who may read a collection.
 async fn key_holders(
     connection: &mut PgConnection,
     collection: Uuid,
-) -> Result<(Vec<Reader>, bool), ApiError> {
+) -> Result<Vec<Reader>, ApiError> {
     let readers = sqlx::query(
         "SELECT a.account_id, coalesce(NOT k.unusable, false) AS has_key
          FROM effective_access a LEFT JOIN collection_keys k
@@ -114,15 +118,7 @@ async fn key_holders(
         })
     })
     .collect::<Result<_, sqlx::Error>>()?;
-    let outdated = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM collection_keys k WHERE collection_id = $1 AND NOT EXISTS (
-            SELECT 1 FROM effective_access a
-            WHERE a.collection_id = $1 AND a.account_id = k.account_id))",
-    )
-    .bind(collection)
-    .fetch_one(connection)
-    .await?;
-    Ok((readers, outdated))
+    Ok(readers)
 }
 
 pub(crate) async fn organizations(

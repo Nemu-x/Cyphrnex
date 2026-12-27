@@ -133,6 +133,22 @@ WITH RECURSIVE reachable AS (
 )
 SELECT organization_id, id FROM reachable;
 
+-- Everyone who holds a key that leads to a collection, even if they cannot act now: a pause
+-- ends, and an owner can name other trustees who get the key from them. Without anybody
+-- here, a closed workspace is lost for ever.
+CREATE VIEW escrow_holders AS
+WITH RECURSIVE way AS (
+    SELECT id AS held, id AS opened FROM corporate_recoveries
+    UNION
+    SELECT way.held, l.previous_id FROM way JOIN recovery_links l ON l.recovery_id = way.opened
+)
+SELECT DISTINCT c.organization_id, e.collection_id, t.account_id
+FROM collection_escrows e
+JOIN collections c ON c.id = e.collection_id AND c.key_version = e.key_version
+JOIN way ON way.opened = e.recovery_id
+JOIN trustees t ON t.recovery_id = way.held
+WHERE NOT t.dismissed AND t.account_id IS DISTINCT FROM c.workspace_of;
+
 -- Collections that the present trustees could open, without the person whose workspace it is.
 CREATE VIEW recoverable_collections AS
 SELECT c.id FROM collections c
@@ -272,10 +288,12 @@ ALTER TABLE records ADD COLUMN secrets_key_version bigint CHECK (secrets_key_ver
 UPDATE records SET secrets_key_version = key_version;
 
 -- `manages` only follows from a list. Neither the person of a workspace nor a trustee with
--- limited time may decide who else has access.
+-- limited time may decide who else has access. `recovered`: only the limited time allows to
+-- write.
 CREATE OR REPLACE VIEW effective_access AS
 SELECT organization_id, collection_id, account_id,
     bool_or(writes) AS writes, bool_or(shares) AS shares,
-    bool_or(shares AND kind = 'list') AS manages
+    bool_or(shares AND kind = 'list') AS manages,
+    bool_or(writes) AND NOT bool_or(writes AND kind <> 'recovery') AS recovered
 FROM access_reasons
 GROUP BY organization_id, collection_id, account_id;

@@ -928,7 +928,10 @@ impl Vault {
                 .get(&target)
                 .and_then(|open| open.shared.as_ref());
             let stays = target.is_some_and(|other| other.organization == shared.organization);
-            if !stays && !shared.manages() {
+            // Nor do trustees make their own access permanent.
+            let keeps = shared.recovered_until.is_some()
+                && target.is_some_and(|other| other.workspace_of.is_some());
+            if keeps || (!stays && !shared.manages()) {
                 return Err(ClientError::NotAllowed);
             }
         }

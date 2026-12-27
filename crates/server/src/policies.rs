@@ -45,7 +45,7 @@ pub(crate) async fn personal_vaults(
     organization: Option<uuid::Uuid>,
 ) -> Result<PersonalVaultUse, ApiError> {
     let row = sqlx::query(
-        "SELECT count(DISTINCT c.owner_account_id) AS accounts, count(*) AS records
+        "SELECT count(DISTINCT c.owner_account_id) AS accounts
          FROM records r JOIN collections c ON c.id = r.collection_id
          WHERE c.owner_account_id IS NOT NULL AND r.deleted_at IS NULL
             AND ($1::uuid IS NULL OR c.owner_account_id IN (
@@ -56,7 +56,6 @@ pub(crate) async fn personal_vaults(
     .await?;
     Ok(PersonalVaultUse {
         accounts: vault::unsigned(row.try_get("accounts")?)?,
-        records: vault::unsigned(row.try_get("records")?)?,
     })
 }
 

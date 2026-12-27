@@ -258,6 +258,8 @@ pub(crate) struct Collection {
     writes: bool,
     shares: bool,
     manages: bool,
+    recovered: bool,
+    workspace: bool,
 }
 
 impl Collection {
@@ -271,7 +273,9 @@ impl Collection {
             "SELECT c.organization_id, c.key_version,
                 c.owner_account_id IS NOT NULL OR a.writes AS writes,
                 c.owner_account_id IS NULL AND a.shares AS shares,
-                c.owner_account_id IS NULL AND a.manages AS manages
+                c.owner_account_id IS NULL AND a.manages AS manages,
+                c.owner_account_id IS NULL AND a.recovered AS recovered,
+                c.workspace_of IS NOT NULL AS workspace
              FROM collections c LEFT JOIN effective_access a
                 ON a.collection_id = c.id AND a.account_id = $2
              WHERE c.id = $1 AND (c.owner_account_id = $2 OR a.account_id = $2)",
@@ -288,6 +292,8 @@ impl Collection {
             writes: row.try_get("writes")?,
             shares: row.try_get("shares")?,
             manages: row.try_get("manages")?,
+            recovered: row.try_get("recovered")?,
+            workspace: row.try_get("workspace")?,
         })
     }
 
@@ -363,6 +369,15 @@ impl Collection {
 
     pub(crate) fn manages(&self) -> bool {
         self.manages
+    }
+
+    /// Whether only the limited time of a trustee allows to change it.
+    pub(crate) fn recovered(&self) -> bool {
+        self.recovered
+    }
+
+    pub(crate) fn is_workspace(&self) -> bool {
+        self.workspace
     }
 
     pub(crate) fn id(&self) -> Uuid {

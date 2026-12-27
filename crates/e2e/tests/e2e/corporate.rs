@@ -4,7 +4,8 @@ use axum::http::{Method, StatusCode};
 use cyphrnex_client::{
     ClientError, LoadReport, RecoverySummary,
     protocol::{
-        CorporateRecovery, OrganizationRules, RecoveredKeys, RecoveryOverview, RecoveryState, Role,
+        Bytes, CorporateRecovery, OrganizationRules, Reader, RecoveredKeys, RecoveryOverview,
+        RecoveryState, Role,
     },
 };
 use cyphrnex_server::MIGRATOR;
@@ -987,4 +988,172 @@ async fn agreements_of_earlier_versions_can_be_erased(pool: PgPool) {
     done(&carol.call(Method::DELETE, &path, &json!(null)).await);
     carol.sync().await;
     assert!(!carol.vault.organizations()[0].old_agreement);
+}
+
+/// Whoever holds a key matters, not whoever may act right now. The interface recommends a
+/// pause as the first step, so that must not switch the protection off.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn paused_trustees_are_not_removed_with_the_last_key(pool: PgPool) {
+    let (mut company, workspace, _) = Company::with_trustees(&pool).await;
+    done(&company.remove(&company.carol).await);
+    company.suspend(&company.bob, true).await;
+    company.suspend(&company.dave, true).await;
+    // Dave still has a key, so an owner can bring the workspace back.
+    done(&company.remove(&company.bob).await);
+    let reply = company.remove(&company.dave).await;
+    reply.fails(StatusCode::CONFLICT, "workspaceNotRecoverable");
+
+    // Nor does the administrator of the server lose it with the account.
+    let account = company.dave.vault.account();
+    done(&company.alice.browser.change(account, false, true).await);
+    let path = format!("/api/admin/accounts/{account}");
+    let alice = &company.alice;
+    let reply = alice.call(Method::DELETE, &path, &json!(null)).await;
+    reply.fails(StatusCode::CONFLICT, "workspaceNotRecoverable");
+
+    done(&alice.browser.change(account, false, false).await);
+    company.suspend(&company.dave, false).await;
+    let mut erin = Box::pin(company.alice.add(
+        company.organization,
+        "erin@example.com",
+        Role::Member,
+    ))
+    .await;
+    erin.browser.enrol().await;
+    done(&company.name(&[&company.dave, &erin], 1).await);
+    let dave = &mut company.dave;
+    dave.vault = dave
+        .browser
+        .sign_in("dave@example.com", PASSWORD)
+        .await
+        .unwrap();
+    for body in company
+        .dave
+        .vault
+        .pass_on_recovery(company.organization)
+        .unwrap()
+    {
+        let path = company.path("/recovery/pass-on");
+        let body = serde_json::to_value(body).unwrap();
+        done(&company.dave.call(Method::POST, &path, &body).await);
+    }
+    let overview = company.overview(&company.dave).await;
+    let kept = overview.collections.iter().find(|one| one.id == workspace);
+    assert!(kept.unwrap().recoverable);
+}
+
+/// New trustees cannot open anything old before one of the earlier ones helped.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn earlier_trustees_stay_until_they_passed_their_key_on(pool: PgPool) {
+    let (mut company, ..) = Company::with_trustees(&pool).await;
+    done(&company.remove(&company.carol).await);
+    let erin = Box::pin(
+        company
+            .alice
+            .add(company.organization, "erin@example.com", Role::Member),
+    )
+    .await;
+    done(&company.name(&[&company.alice, &erin], 1).await);
+    done(&company.remove(&company.bob).await);
+    let reply = company.remove(&company.dave).await;
+    reply.fails(StatusCode::CONFLICT, "workspaceNotRecoverable");
+    company.dave.browser.load(&mut company.dave.vault).await;
+    let messages = company.dave.vault.pass_on_recovery(company.organization);
+    for body in messages.unwrap() {
+        let path = company.path("/recovery/pass-on");
+        let body = serde_json::to_value(body).unwrap();
+        done(&company.dave.call(Method::POST, &path, &body).await);
+    }
+    done(&company.remove(&company.dave).await);
+}
+
+/// A trustee continues the work of somebody for some hours. They neither keep the records
+/// nor make them disappear.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn trustees_neither_keep_nor_destroy_records(pool: PgPool) {
+    let (mut company, workspace, secret) = Company::with_trustees(&pool).await;
+    let shared = company
+        .alice
+        .create_collection(company.organization, None, false)
+        .await;
+    company
+        .alice
+        .grant(shared, &[(&company.bob, true, false)])
+        .await;
+    done(&company.remove(&company.carol).await);
+    let request = company.approved(workspace).await;
+    company.open(request).await;
+
+    // Into the own workspace, where nobody else sees them.
+    let own = crate::corporate::workspace(&company.bob).unwrap();
+    let error = company.bob.vault.prepare_move(secret, own).err();
+    assert_eq!(error, Some(ClientError::NotAllowed));
+    let body = company.bob.vault.prepare_move(secret, shared).unwrap();
+    let mut forged = serde_json::to_value(&body).unwrap();
+    forged["collection"] = json!(own);
+    let path = format!("{}/move", record_path(workspace, secret));
+    let reply = company.bob.call(Method::POST, &path, &forged).await;
+    reply.fails(StatusCode::FORBIDDEN, "forbidden");
+
+    // Without an escrow, nobody could open the workspace when the time is over.
+    let bob = &company.bob;
+    let versions = "SELECT key_version, name_revision FROM collections WHERE id = $1";
+    let (version, revision): (i64, i64) = sqlx::query_as(versions)
+        .bind(workspace)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let bytes = |length: usize| Bytes(vec![1; length]);
+    let body = json!({"keyVersion": version + 1, "previous": bytes(73), "name": bytes(60),
+        "nameRevision": revision + 1, "escrow": null,
+        "keys": [{"account": bob.vault.account(), "sealedKey": bytes(145)}]});
+    let path = format!("/api/collections/{workspace}/keys");
+    let reply = bob.call(Method::PUT, &path, &body).await;
+    reply.fails(StatusCode::CONFLICT, "conflict");
+
+    // The trash keeps what a trustee removes.
+    let path = record_path(workspace, secret);
+    let revision = 1;
+    let trash = format!("{path}?revision={revision}");
+    done(&bob.call(Method::DELETE, &trash, &json!(null)).await);
+    let path = format!("{path}/trash");
+    let reply = bob.call(Method::DELETE, &path, &json!(null)).await;
+    reply.fails(StatusCode::FORBIDDEN, "forbidden");
+}
+
+/// Trustees name a successor only where nobody is responsible any more.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn collections_with_a_manager_get_no_successor(pool: PgPool) {
+    let (mut company, ..) = Company::with_trustees(&pool).await;
+    let collection = company
+        .alice
+        .create_collection(company.organization, None, false)
+        .await;
+    company.alice.write(collection, "Router").await;
+    company.alice.sync().await;
+    let request = company.approved(collection).await;
+    company.open(request).await;
+    let path = company.path(&format!("/recovery/requests/{request}/hand-over"));
+    let body = json!({"account": company.dave.vault.account()});
+    let reply = company.bob.call(Method::POST, &path, &body).await;
+    reply.fails(StatusCode::CONFLICT, "conflict");
+}
+
+/// The server says whose workspace something is. The client believes it only as far as the
+/// readers fit, and hands the key to nobody else.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn keys_of_a_workspace_go_to_nobody_else(pool: PgPool) {
+    let (company, workspace, _) = Company::with_trustees(&pool).await;
+    let mut vault = company.carol.browser.fetch().await;
+    let own = vault.shared.iter_mut().find(|one| one.id == workspace);
+    let own = own.unwrap();
+    own.readers.push(Reader {
+        account: company.alice.vault.account(),
+        has_key: false,
+    });
+    let mut carol = company.carol;
+    carol.vault.load(&vault);
+    let upkeep = carol.vault.upkeep().unwrap();
+    assert!(upkeep.requests.is_empty(), "{:?}", upkeep.requests);
+    assert_eq!(crate::corporate::workspace(&carol), None);
 }

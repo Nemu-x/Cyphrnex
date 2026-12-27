@@ -404,6 +404,21 @@ impl Vault {
 
         let (keys, broken) = with_previous(present, &context, &collection.previous);
         rejected += broken;
+        // A workspace has one person, and trustees for a limited time. If the server names
+        // others, it is none, and nobody gets a key because of it.
+        let mut readers = collection.readers.clone();
+        let mut workspace_of = collection.workspace_of;
+        if let Some(owner) = workspace_of {
+            let recovery = organization.recovery.as_ref();
+            readers.retain(|reader| {
+                reader.account == owner
+                    || recovery.is_some_and(|recovery| recovery.names(reader.account))
+            });
+            if readers.len() < collection.readers.len() {
+                workspace_of = None;
+                rejected += 1;
+            }
+        }
         let open = OpenCollection {
             keys,
             context,
@@ -414,9 +429,9 @@ impl Vault {
                 parent: collection.parent,
                 name_revision: collection.name_revision,
                 shares: collection.shares,
-                readers: collection.readers.clone(),
+                readers,
                 outdated: collection.outdated,
-                workspace_of: collection.workspace_of,
+                workspace_of,
                 recovered_until: collection.recovered_until,
                 sealed_for_recovery: collection.sealed_for_recovery,
             }),

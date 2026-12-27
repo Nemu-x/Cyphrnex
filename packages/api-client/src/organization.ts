@@ -1,5 +1,5 @@
 import type { Vault } from '@cyphrnex/client-core';
-import { errorCode } from './errors.ts';
+import { CodedError, errorCode } from './errors.ts';
 import type { Request, Send } from './send.ts';
 import type {
   AccessChange,
@@ -161,6 +161,10 @@ export function organization(
       const body = JSON.stringify({ account });
       // Loading again gives the successor the key. Then the own access is no longer needed.
       await change('POST', `${recovery}/requests/${request}/hand-over`, body);
+      const { requests } = JSON.parse(vault.upkeep()) as { requests: Request[] };
+      if (requests.some(({ path }) => path.endsWith('/keys'))) {
+        throw new CodedError('keyNotHandedOver');
+      }
       await change('DELETE', `${recovery}/requests/${request}`);
     },
     async finishAccess(request) {

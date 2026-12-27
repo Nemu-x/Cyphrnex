@@ -66,7 +66,8 @@ export function Offboarding({
   const collectionList = (ids: string[]) => list(ids, (id) => names.collection(id));
   // Leaving may also take away the last trustee who can open the workspaces of others.
   const mayLose =
-    facts !== null && (facts.trustee || (facts.workspace !== null && !facts.workspace.recoverable));
+    facts !== null &&
+    (facts.neededFor > 0 || (facts.workspace !== null && !facts.workspace.recoverable));
   const isBlocked = facts === null || facts.lastOwner || facts.onlyManager.length > 0;
 
   return (
@@ -101,6 +102,9 @@ export function Offboarding({
           )}
           {facts.lastOwner && <li className="error">{t('offboarding.lastOwner')}</li>}
           {facts.trustee && <li>{t('offboarding.trustee')}</li>}
+          {facts.neededFor > 0 && (
+            <li className="error">{t('offboarding.neededFor', { count: facts.neededFor })}</li>
+          )}
         </ul>
       )}
       <p>{t('organization.removeQuestion', { email })}</p>

@@ -15,7 +15,11 @@ export function OwnershipHint({ vault, collection }: Props) {
   if (!target) return null;
 
   function text(known: CollectionSummary) {
-    if (known.organization === null) return t('vault.ownerPersonal');
+    if (known.organization === null) {
+      // Officers of an earlier version may still be able to open the account.
+      const isOpen = vault.organizations().some(({ oldAgreement }) => oldAgreement);
+      return t(isOpen ? 'vault.ownerPersonalAgreed' : 'vault.ownerPersonal');
+    }
     const owner = vault.organizations().find(({ id }) => id === known.organization);
     // Never call something private only because the organization is unknown.
     const organization = owner?.name ?? known.organization.slice(0, 8);

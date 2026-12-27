@@ -66,6 +66,8 @@ struct DocumentSecretVersions {
     otps: Vec<u32>,
     attachments: Vec<u32>,
     notes: u32,
+    concealed: Vec<bool>,
+    notes_secret: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -150,6 +152,8 @@ impl Item {
                     otps: versions.otps,
                     attachments: versions.attachments,
                     notes: versions.notes,
+                    concealed: versions.concealed,
+                    notes_secret: versions.notes_secret,
                 }
             }),
         };
@@ -217,6 +221,8 @@ impl Item {
                 otps: versions.otps,
                 attachments: versions.attachments,
                 notes: versions.notes,
+                concealed: versions.concealed,
+                notes_secret: versions.notes_secret,
             }),
         };
         let versions = item.secret_versions.as_ref();

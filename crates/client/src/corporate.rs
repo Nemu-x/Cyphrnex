@@ -96,6 +96,11 @@ impl OpenRecovery {
         })
     }
 
+    /// Whether somebody is a trustee, as the organization confirmed.
+    pub(crate) fn names(&self, account: Uuid) -> bool {
+        self.stored.trustees.contains(&account)
+    }
+
     pub(crate) fn summary(&self, own: Uuid, open: &OpenOrganization) -> RecoverySummary {
         let stored = &self.stored;
         let active = |account: &Uuid| !stored.inactive.contains(account);
