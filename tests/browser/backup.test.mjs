@@ -93,6 +93,10 @@ test('a backup restores into a new installation', { timeout: 180_000 }, async (t
     assert.doesNotMatch(inContainer('ls /backups'), /failed|partial/);
     inContainer(`cd /backups && sha256sum -c ${name}.sha256`);
     assert.match(backup(['verify', name], key.text), /is complete/);
+    // What `docker run … age-keygen` shows, saved on Windows.
+    const noted = `Public key: ${key.recipient}\n${key.text}`.replaceAll('\n', '\r\n');
+    assert.match(backup(['verify', name], noted), /is complete/);
+    assert.throws(() => backup(['verify', name], key.recipient), /no private key/);
   });
 
   await t.test('refuse other keys and damaged files', () => {

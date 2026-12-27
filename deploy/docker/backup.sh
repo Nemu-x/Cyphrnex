@@ -78,7 +78,9 @@ unlock() {
   [ -r "$file" ] || fail "$1 does not exist"
   work=$(mktemp -d)
   trap 'rm -f "${work:?}/key" "${work:?}/secret"; rmdir "${work:?}"' EXIT
-  cat > "$work/key"
+  # People keep the whole output of age-keygen, with notes that age does not accept, and
+  # sometimes with line endings of Windows.
+  tr -d '\r' | grep -o 'AGE-[0-9A-Z-]*' > "$work/key" || fail "the input contains no private key"
 }
 
 # Splits the stream: writes the secret to a file in memory and the dump to the output.
