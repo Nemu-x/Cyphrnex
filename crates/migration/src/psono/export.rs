@@ -293,6 +293,7 @@ fn convert(record: &Map<String, Value>, issues: &mut Vec<IssueKind>) -> Option<I
         tags: Vec::new(),
         notes: None,
         attachments: Vec::new(),
+        secret_versions: None,
     };
     let mut handled = Vec::new();
 

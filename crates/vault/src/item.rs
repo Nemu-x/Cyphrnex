@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use uuid::Uuid;
 
-use crate::TotpConfig;
+use crate::{SecretVersions, TotpConfig};
 
 /// The record types a vault can hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -91,4 +91,6 @@ pub struct Item {
     pub notes: Option<SecretString>,
     /// Files.
     pub attachments: Vec<Attachment>,
+    /// Since when the secrets are the same. None if all of them are as new as the record.
+    pub secret_versions: Option<SecretVersions>,
 }
