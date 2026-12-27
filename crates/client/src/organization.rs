@@ -10,9 +10,9 @@ use cyphrnex_crypto::{
 };
 use cyphrnex_protocol::{
     self as protocol, AcceptInvitation, Bytes, ConfirmMember, CreateCollection, CreateOrganization,
-    ExportRule, GiveKeys, IDENTITY_VERSION, InvitationDetails, InviteMember, Joining, KeyFor,
-    OpenInvitation, RenameCollection, ReplaceKey, ReportKey, Role, SealedKey, SharedCollection,
-    normalize_email,
+    CreateWorkspace, Duties, ExportRule, GiveKeys, IDENTITY_VERSION, InvitationDetails,
+    InviteMember, Joining, KeyFor, OpenInvitation, RenameCollection, ReplaceKey, ReportKey, Role,
+    SealedKey, SharedCollection, normalize_email,
 };
 use cyphrnex_vault::{ExposeSecret, SecretString};
 use data_encoding::BASE64URL_NOPAD;
@@ -23,7 +23,7 @@ use uuid::Uuid;
 use crate::{
     ClientError, Vault,
     account::id,
-    recovery::{OpenRecovery, RecoverySummary},
+    corporate::{OpenRecovery, RecoverySummary},
     vault::{OpenCollection, Shared, with_previous},
 };
 
@@ -38,6 +38,11 @@ pub(crate) struct OpenOrganization {
     waiting: u32,
     pub(crate) administration: Option<Administration>,
     pub(crate) recovery: Option<OpenRecovery>,
+    duties: Duties,
+    workspaces: bool,
+    pub(crate) personal_vaults: bool,
+    workspace_missing: bool,
+    old_agreement: bool,
     /// The key of the administrators was sealed for this account, but does not open.
     unusable: bool,
 }
@@ -84,7 +89,16 @@ pub struct OrganizationSummary {
     /// Administrators without the key that they share. Whether they really are
     /// administrators is only claimed by the server, so a person has to decide.
     pub lacking: Vec<Person>,
-    /// How access can be restored, if the organization offers it.
+    /// Tasks of this account in addition to the role.
+    pub duties: Duties,
+    /// Whether members get a workspace of their own.
+    pub workspaces: bool,
+    /// Whether members may use their personal vault.
+    pub personal_vaults: bool,
+    /// This account agreed to the recovery of earlier versions, which opened everything.
+    /// Its sealed account key can be erased.
+    pub old_agreement: bool,
+    /// Who can open the collections of the organization, if anybody.
     pub recovery: Option<RecoverySummary>,
 }
 
@@ -143,7 +157,7 @@ pub(crate) fn array<const N: usize>(bytes: &[u8]) -> Result<[u8; N], ClientError
     bytes.try_into().map_err(|_| ClientError::UntrustedServer)
 }
 
-fn request(
+pub(crate) fn request(
     method: &'static str,
     path: String,
     body: &impl Serialize,
@@ -233,7 +247,7 @@ impl Invitation {
 
 impl Vault {
     /// The own keys, as other members have to see them.
-    fn identity(&self, organization: Uuid) -> Identity {
+    pub(crate) fn identity(&self, organization: Uuid) -> Identity {
         Identity {
             organization: id(organization),
             account: AccountContext {
@@ -280,6 +294,11 @@ impl Vault {
             waiting: organization.waiting,
             administration: None,
             recovery: None,
+            duties: organization.duties.clone(),
+            workspaces: organization.workspaces,
+            personal_vaults: organization.personal_vaults,
+            workspace_missing: organization.workspace_missing,
+            old_agreement: organization.old_agreement,
             unusable: false,
         };
         if let Some(recovery) = &organization.recovery {
@@ -397,6 +416,9 @@ impl Vault {
                 shares: collection.shares,
                 readers: collection.readers.clone(),
                 outdated: collection.outdated,
+                workspace_of: collection.workspace_of,
+                recovered_until: collection.recovered_until,
+                sealed_for_recovery: collection.sealed_for_recovery,
             }),
         };
         Ok((open, rejected))
@@ -428,6 +450,10 @@ impl Vault {
                     waiting: open.waiting,
                     people,
                     lacking,
+                    duties: open.duties.clone(),
+                    workspaces: open.workspaces,
+                    personal_vaults: open.personal_vaults,
+                    old_agreement: open.old_agreement,
                     recovery: open
                         .recovery
                         .as_ref()
@@ -473,7 +499,7 @@ impl Vault {
         })
     }
 
-    fn seal_for(
+    pub(crate) fn seal_for(
         &self,
         key: &CollectionKey,
         context: &CollectionContext,
@@ -574,6 +600,16 @@ impl Vault {
         })
     }
 
+    /// The own workspace. Nobody can choose its name, so that trustees recognize it.
+    fn create_workspace(&self, organization: Uuid) -> Result<CreateWorkspace, ClientError> {
+        let created = self.create_collection(organization, None, false, &self.email)?;
+        Ok(CreateWorkspace {
+            id: created.id,
+            name: created.name,
+            sealed_key: created.sealed_key,
+        })
+    }
+
     /// Renames a collection.
     pub fn rename_collection(
         &self,
@@ -606,6 +642,11 @@ impl Vault {
             }
             if let Some(administration) = &open.administration {
                 self.confirm_members(*organization, open, administration, &mut upkeep)?;
+            }
+            if open.workspace_missing {
+                let path = format!("/api/organizations/{organization}/workspace");
+                let body = self.create_workspace(*organization)?;
+                upkeep.requests.push(request("POST", path, &body)?);
             }
         }
         for &(collection, key_version) in &self.unusable {
@@ -663,13 +704,14 @@ impl Vault {
         request("POST", path, &body)
     }
 
-    /// Replaces the key after someone lost access, or hands it to those who lack it.
+    /// Replaces the key after someone lost access, or hands it to those who lack it, and to
+    /// the trustees of the organization.
     fn share_keys(
         &self,
         collection: Uuid,
         open: &OpenCollection,
         shared: &Shared,
-    ) -> Result<Option<Request>, ClientError> {
+    ) -> Result<Vec<Request>, ClientError> {
         let organization = self.organization(shared.organization)?;
         let path = format!("/api/collections/{collection}/keys");
         let seal = |key: &CollectionKey, context: &CollectionContext, only_missing: bool| {
@@ -687,11 +729,17 @@ impl Vault {
                 key_version: open.context.key_version,
                 keys,
             };
-            return if body.keys.is_empty() {
-                Ok(None)
-            } else {
-                request("POST", path, &body).map(Some)
-            };
+            let mut requests = Vec::new();
+            if !body.keys.is_empty() {
+                requests.push(request("POST", path, &body)?);
+            }
+            if !shared.sealed_for_recovery
+                && let Some(escrow) = self.escrow(organization, open.key()?, &open.context)?
+            {
+                let path = format!("/api/collections/{collection}/escrow");
+                requests.push(request("PUT", path, &escrow)?);
+            }
+            return Ok(requests);
         }
         let context = CollectionContext {
             key_version: open.context.key_version + 1,
@@ -705,8 +753,9 @@ impl Vault {
             name: encrypt_collection_name(&open.name, &key, &context, revision)?.into(),
             name_revision: revision,
             keys: seal(&key, &context, false)?,
+            escrow: self.escrow(organization, &key, &context)?,
         };
-        request("PUT", path, &body).map(Some)
+        Ok(vec![request("PUT", path, &body)?])
     }
 }
 

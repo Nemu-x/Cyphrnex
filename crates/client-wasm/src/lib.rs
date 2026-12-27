@@ -643,40 +643,33 @@ impl Vault {
         write(&request.map_err(to_js)?)
     }
 
-    /// Creates the key with which these officers, a JSON list, restore access together.
+    /// Creates the key with which these trustees, a JSON list, can open collections of the
+    /// organization.
     #[wasm_bindgen(js_name = setUpRecovery)]
-    pub fn set_up_recovery(&self, organization: &str, officers: &str) -> Result<String> {
-        let officers: Vec<Uuid> = read(officers)?;
-        let message = self.0.set_up_recovery(record_id(organization)?, &officers);
-        write(&message.map_err(to_js)?)
-    }
-
-    /// Lets the officers of this version of the recovery restore access to this account.
-    #[wasm_bindgen(js_name = enrolRecovery)]
-    pub fn enrol_recovery(&self, organization: &str, recovery: &str) -> Result<String> {
-        let message = self
-            .0
-            .enrol_recovery(record_id(organization)?, record_id(recovery)?);
-        write(&message.map_err(to_js)?)
-    }
-
-    /// Creates a code that restores the access of a member once.
-    #[wasm_bindgen(js_name = recoveryCodeFor)]
-    pub fn recovery_code_for(
+    pub fn set_up_recovery(
         &self,
         organization: &str,
-        member: &str,
-        keys: &str,
-    ) -> Result<NewRecoveryCode> {
+        trustees: &str,
+        approvals: u8,
+    ) -> Result<String> {
+        let trustees: Vec<Uuid> = read(trustees)?;
         let organization = record_id(organization)?;
-        let (message, code) = self
-            .0
-            .recovery_code_for(organization, record_id(member)?, &read(keys)?)
-            .map_err(to_js)?;
-        Ok(NewRecoveryCode {
-            message: write(&message)?,
-            code,
-        })
+        let message = self.0.set_up_recovery(organization, &trustees, approvals);
+        write(&message.map_err(to_js)?)
+    }
+
+    /// Lets the present trustees use the earlier keys of this account: a JSON list of
+    /// messages.
+    #[wasm_bindgen(js_name = passOnRecovery)]
+    pub fn pass_on_recovery(&self, organization: &str) -> Result<String> {
+        let messages = self.0.pass_on_recovery(record_id(organization)?);
+        write(&messages.map_err(to_js)?)
+    }
+
+    /// The request with which a trustee gets the key of a recovered collection.
+    #[wasm_bindgen(js_name = openRecovered)]
+    pub fn open_recovered(&self, keys: &str) -> Result<String> {
+        write(&self.0.open_recovered(&read(keys)?).map_err(to_js)?)
     }
 
     /// Creates a collection.
@@ -831,6 +824,8 @@ const fn error_code(error: ClientError) -> &'static str {
         ClientError::Outdated => "conflict",
         ClientError::NotAllowed => "forbidden",
         ClientError::InvalidInvitation => "invalidInvitation",
+        ClientError::NoPlace => "noPlace",
+        ClientError::PersonalVaultDisabled => "personalVaultDisabled",
         ClientError::MissingTitle => "missingTitle",
         ClientError::TooLarge => "tooLarge",
         ClientError::DuplicateOtp => "duplicateOtp",

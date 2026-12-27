@@ -5,7 +5,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::{extract::FromRequestParts, http::request::Parts};
-use cyphrnex_protocol::{AccessChange, AccessEntry, ExportRule, Role};
+use cyphrnex_protocol::{
+    AccessChange, AccessEntry, AccessKind, Duties, ExportRule, RecoveryReason, Role,
+};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
@@ -140,9 +142,44 @@ pub(crate) fn export_rule_from(name: &str) -> Result<ExportRule, ApiError> {
     .ok_or(ApiError::Internal)
 }
 
+pub(crate) const fn reason_name(reason: RecoveryReason) -> &'static str {
+    match reason {
+        RecoveryReason::Departure => "departure",
+        RecoveryReason::Absence => "absence",
+        RecoveryReason::LostAccess => "lostAccess",
+        RecoveryReason::Compromise => "compromise",
+        RecoveryReason::Continuity => "continuity",
+        RecoveryReason::Other => "other",
+    }
+}
+
+pub(crate) fn reason_from(name: &str) -> Result<RecoveryReason, ApiError> {
+    [
+        RecoveryReason::Departure,
+        RecoveryReason::Absence,
+        RecoveryReason::LostAccess,
+        RecoveryReason::Compromise,
+        RecoveryReason::Continuity,
+        RecoveryReason::Other,
+    ]
+    .into_iter()
+    .find(|reason| reason_name(*reason) == name)
+    .ok_or(ApiError::Internal)
+}
+
+pub(crate) fn kind_from(name: &str) -> Result<AccessKind, ApiError> {
+    match name {
+        "list" => Ok(AccessKind::List),
+        "workspace" => Ok(AccessKind::Workspace),
+        "recovery" => Ok(AccessKind::Recovery),
+        _ => Err(ApiError::Internal),
+    }
+}
+
 /// Proof that the account is an active member of an organization.
 pub(crate) struct Membership {
     role: Role,
+    duties: Duties,
 }
 
 impl Membership {
@@ -152,8 +189,8 @@ impl Membership {
         member: &Member,
         organization: Uuid,
     ) -> Result<Self, ApiError> {
-        let role: String = sqlx::query_scalar(
-            "SELECT role FROM members
+        let row = sqlx::query(
+            "SELECT role, security_officer, auditor FROM members
              WHERE organization_id = $1 AND account_id = $2 AND NOT suspended",
         )
         .bind(organization)
@@ -162,8 +199,30 @@ impl Membership {
         .await?
         .ok_or(ApiError::NotFound)?;
         Ok(Self {
-            role: role_from(&role)?,
+            role: role_from(row.try_get("role")?)?,
+            duties: Duties {
+                security_officer: row.try_get("security_officer")?,
+                auditor: row.try_get("auditor")?,
+            },
         })
+    }
+
+    /// Reads the event log and who may do what.
+    pub(crate) fn audits(&self) -> Result<(), ApiError> {
+        if self.role == Role::Owner || self.duties.auditor || self.duties.security_officer {
+            Ok(())
+        } else {
+            Err(ApiError::Forbidden)
+        }
+    }
+
+    /// Changes the rules of the organization.
+    pub(crate) fn sets_rules(&self) -> Result<(), ApiError> {
+        if self.role == Role::Owner || self.duties.security_officer {
+            Ok(())
+        } else {
+            Err(ApiError::Forbidden)
+        }
     }
 
     pub(crate) fn at_least(&self, role: Role) -> Result<(), ApiError> {
@@ -198,6 +257,7 @@ pub(crate) struct Collection {
     key_version: i64,
     writes: bool,
     shares: bool,
+    manages: bool,
 }
 
 impl Collection {
@@ -210,7 +270,8 @@ impl Collection {
         let row = sqlx::query(
             "SELECT c.organization_id, c.key_version,
                 c.owner_account_id IS NOT NULL OR a.writes AS writes,
-                c.owner_account_id IS NULL AND a.shares AS shares
+                c.owner_account_id IS NULL AND a.shares AS shares,
+                c.owner_account_id IS NULL AND a.manages AS manages
              FROM collections c LEFT JOIN effective_access a
                 ON a.collection_id = c.id AND a.account_id = $2
              WHERE c.id = $1 AND (c.owner_account_id = $2 OR a.account_id = $2)",
@@ -226,6 +287,7 @@ impl Collection {
             key_version: row.try_get("key_version")?,
             writes: row.try_get("writes")?,
             shares: row.try_get("shares")?,
+            manages: row.try_get("manages")?,
         })
     }
 
@@ -251,7 +313,8 @@ impl Collection {
         }
     }
 
-    /// Never succeeds for personal vaults. Returns the organization as well.
+    /// May hand the key to those who should have it, and replace it. Never succeeds for
+    /// personal vaults. Returns the organization as well.
     pub(crate) async fn to_share(
         connection: &mut PgConnection,
         account: &Member,
@@ -262,6 +325,44 @@ impl Collection {
             Some(organization) if access.shares => Ok((access, organization)),
             _ => Err(ApiError::Forbidden),
         }
+    }
+
+    /// May decide who else has access. Never succeeds for workspaces, or for a trustee with
+    /// limited time.
+    pub(crate) async fn to_manage(
+        connection: &mut PgConnection,
+        account: &Member,
+        collection: Uuid,
+    ) -> Result<(Self, Uuid), ApiError> {
+        let (access, organization) = Self::to_share(connection, account, collection).await?;
+        if access.manages {
+            Ok((access, organization))
+        } else {
+            Err(ApiError::Forbidden)
+        }
+    }
+
+    /// Whether a new or changed record may be stored there. What is in a personal vault can
+    /// always be read, moved and deleted, but not grow when a rule prohibits it.
+    pub(crate) async fn accepts_records(
+        &self,
+        connection: &mut PgConnection,
+        account: &Member,
+    ) -> Result<(), ApiError> {
+        let allowed: bool = self.organization.is_some()
+            || sqlx::query_scalar("SELECT personal_vault_allowed($1)")
+                .bind(account.id)
+                .fetch_one(connection)
+                .await?;
+        if allowed {
+            Ok(())
+        } else {
+            Err(ApiError::PersonalVaultDisabled)
+        }
+    }
+
+    pub(crate) fn manages(&self) -> bool {
+        self.manages
     }
 
     pub(crate) fn id(&self) -> Uuid {

@@ -12,8 +12,8 @@ mod account;
 mod aead;
 mod collection;
 mod context;
+mod corporate;
 mod error;
-mod escrow;
 mod identity;
 mod keys;
 mod organization;
@@ -30,10 +30,11 @@ pub use collection::{
     unwrap_previous_key, wrap_personal_key, wrap_previous_key,
 };
 pub use context::{AccountContext, CollectionContext, Id, RecordContext, RecoveryContext, Scope};
-pub use error::CryptoError;
-pub use escrow::{
-    RecoveryStatement, open_escrow, open_recovery_key, seal_escrow, seal_recovery_key,
+pub use corporate::{
+    RecoveryStatement, open_collection_escrow, open_previous_recovery_key, open_trustee_key,
+    seal_collection_escrow, seal_previous_recovery_key, seal_trustee_key,
 };
+pub use error::CryptoError;
 pub use identity::{SealingKeyPair, SealingPublicKey, SigningKeyPair, SigningPublicKey};
 pub use keys::{AccountKey, CollectionKey, RecoveryKey, UnlockKey};
 pub use organization::{

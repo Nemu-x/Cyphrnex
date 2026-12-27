@@ -19,11 +19,11 @@ use crate::{
     backups::{self, Backups},
     certificate, collections,
     company::{self, CompanyState},
-    connection, deletion,
+    connection, corporate, deletion,
     error::ApiError,
     events,
     factors::{self, FactorState},
-    groups, mail, metrics, organizations, policies, recovery, rotation,
+    groups, mail, metrics, offboarding, organizations, policies, rotation,
     secret::InstallationSecret,
     session, vault,
 };
@@ -192,6 +192,10 @@ pub fn router(state: AppState) -> Router {
             "/api/admin/policies",
             get(policies::read).put(policies::change),
         )
+        .route(
+            "/api/admin/personal-vaults",
+            get(policies::read_personal_vaults),
+        )
         .route("/api/admin/backups", get(backups::state))
         .route(
             "/api/admin/mail",
@@ -236,32 +240,68 @@ pub fn router(state: AppState) -> Router {
                 .delete(organizations::delete),
         )
         .route(
-            "/api/organizations/{organization}/export-rule",
-            put(organizations::set_export_rule),
+            "/api/organizations/{organization}/rules",
+            get(organizations::rules).put(organizations::set_rules),
+        )
+        .route(
+            "/api/organizations/{organization}/personal-vaults",
+            get(organizations::personal_vaults),
+        )
+        .route(
+            "/api/organizations/{organization}/workspace",
+            post(collections::create_workspace),
+        )
+        .route(
+            "/api/organizations/{organization}/exposure",
+            get(offboarding::exposure),
         )
         .route(
             "/api/organizations/{organization}/recovery",
-            put(recovery::set_up).delete(recovery::turn_off),
+            put(corporate::set_up).delete(corporate::turn_off),
+        )
+        .route(
+            "/api/organizations/{organization}/recovery/overview",
+            get(corporate::overview),
+        )
+        .route(
+            "/api/organizations/{organization}/recovery/pass-on",
+            post(corporate::pass_on),
         )
         .route(
             "/api/organizations/{organization}/recovery/enrolment",
-            put(recovery::enrol).delete(recovery::withdraw),
+            delete(corporate::erase_old_agreement),
         )
         .route(
             "/api/organizations/{organization}/recovery/requests",
-            post(recovery::start),
+            post(corporate::start),
         )
         .route(
             "/api/organizations/{organization}/recovery/requests/{request}",
-            put(recovery::prepare).delete(recovery::cancel),
+            delete(corporate::finish),
         )
         .route(
             "/api/organizations/{organization}/recovery/requests/{request}/approve",
-            post(recovery::approve),
+            post(corporate::approve),
         )
         .route(
-            "/api/organizations/{organization}/recovery/requests/{request}/keys",
-            post(recovery::keys),
+            "/api/organizations/{organization}/recovery/requests/{request}/open",
+            post(corporate::open),
+        )
+        .route(
+            "/api/organizations/{organization}/recovery/requests/{request}/unusable",
+            post(corporate::report),
+        )
+        .route(
+            "/api/organizations/{organization}/recovery/requests/{request}/hand-over",
+            post(corporate::hand_over),
+        )
+        .route(
+            "/api/organizations/{organization}/members/{account}/duties",
+            put(organizations::set_duties),
+        )
+        .route(
+            "/api/organizations/{organization}/members/{account}/offboarding",
+            get(offboarding::read),
         )
         .route(
             "/api/organizations/{organization}/events",
@@ -318,6 +358,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/collections/{collection}/keys",
             post(collections::give_keys).put(collections::replace_key),
+        )
+        .route(
+            "/api/collections/{collection}/escrow",
+            put(corporate::save_escrow),
         )
         .route(
             "/api/collections/{collection}/keys/unusable",

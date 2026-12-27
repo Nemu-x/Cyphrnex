@@ -225,15 +225,17 @@ async fn organizations_decide_about_exports(pool: PgPool) {
         .await;
     alice.grant(shared, &[(&bob, true, false)]).await;
     let passphrase: SecretString = "correct horse battery staple synthetic".to_owned().into();
-    let path = format!("/api/organizations/{organization}/export-rule");
+    let path = format!("/api/organizations/{organization}/rules");
 
+    let body =
+        |rule: &str| json!({"exportRule": rule, "workspaces": false, "personalVaults": true});
     // Rule, and who may export: Alice manages the collection, Bob only writes.
     for (rule, managers, others) in [
         ("everyone", true, true),
         ("managers", true, false),
         ("nobody", false, false),
     ] {
-        done(&alice.call(Method::PUT, &path, &json!({"rule": rule})).await);
+        done(&alice.call(Method::PUT, &path, &body(rule)).await);
         for (person, allowed) in [(&mut alice, managers), (&mut bob, others)] {
             person.sync().await;
             assert_eq!(person.vault.exports(shared), allowed, "{rule}");
@@ -246,18 +248,16 @@ async fn organizations_decide_about_exports(pool: PgPool) {
             assert_eq!(both.is_ok(), allowed);
         }
     }
-    bob.call(Method::PUT, &path, &json!({"rule": "everyone"}))
+    bob.call(Method::PUT, &path, &body("everyone"))
         .await
         .fails(StatusCode::FORBIDDEN, "forbidden");
-    let unknown = alice
-        .call(Method::PUT, &path, &json!({"rule": "sometimes"}))
-        .await;
+    let unknown = alice.call(Method::PUT, &path, &body("sometimes")).await;
     assert!(unknown.status.is_client_error());
-    let logged: Vec<String> = sqlx::query_scalar(
-        "SELECT detail FROM events WHERE kind = 'exportRuleChanged' ORDER BY id",
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    assert_eq!(logged, ["everyone", "managers", "nobody"]);
+    let logged: Vec<String> =
+        sqlx::query_scalar("SELECT detail FROM events WHERE kind = 'rulesChanged' ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    // The first one was the rule before.
+    assert_eq!(logged, ["", "export=managers", "export=nobody"]);
 }

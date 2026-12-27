@@ -228,7 +228,7 @@ pub(crate) async fn replace(
         }
     }
     for query in [
-        // They contain the old key. The member can agree again.
+        // From the recovery of ADR 0019. They contain the old key, which nobody needs now.
         "DELETE FROM recovery_enrolments WHERE account_id = $1",
         "DELETE FROM sessions WHERE account_id = $1",
     ] {

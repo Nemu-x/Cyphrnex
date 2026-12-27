@@ -8,8 +8,8 @@ use axum::{
     http::StatusCode,
 };
 use cyphrnex_protocol::{
-    AccessChange, ChangeAccess, CreateCollection, GiveKeys, Grant, KeyFor, RenameCollection,
-    ReplaceKey, ReportKey, Role,
+    AccessChange, ChangeAccess, CreateCollection, CreateWorkspace, GiveKeys, Grant, KeyFor,
+    RenameCollection, ReplaceKey, ReportKey, Role,
 };
 use serde::Deserialize;
 use sqlx::PgConnection;
@@ -18,6 +18,7 @@ use uuid::Uuid;
 use crate::{
     AppState,
     access::{Approval, Change, Collection, Member, Membership, Seen, lock_organization},
+    corporate,
     error::ApiError,
     events::{Event, Kind},
     organizations::{SEALED_KEY_LEN, check_lengths},
@@ -51,7 +52,7 @@ pub(crate) async fn create(
     lock_organization(&mut transaction, organization).await?;
     let membership = Membership::load(&mut transaction, &member, organization).await?;
     if let Some(parent) = body.parent {
-        let (_, owner) = Collection::to_share(&mut transaction, &member, parent).await?;
+        let (_, owner) = Collection::to_manage(&mut transaction, &member, parent).await?;
         if owner != organization {
             return Err(ApiError::NotFound);
         }
@@ -89,6 +90,53 @@ pub(crate) async fn create(
     };
     insert_keys(&mut transaction, body.id, member.id, &[key]).await?;
     Event::by(member.id, Kind::CollectionCreated)
+        .organization(organization)
+        .collection(body.id)
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::CREATED)
+}
+
+/// The own workspace. It belongs to the organization, and nobody else gets a key, except
+/// trustees if the organization has any.
+pub(crate) async fn create_workspace(
+    State(state): State<AppState>,
+    member: Member,
+    Path(organization): Path<Uuid>,
+    Json(body): Json<CreateWorkspace>,
+) -> Result<StatusCode, ApiError> {
+    check_encrypted_name(&body.name.0)?;
+    check_lengths(&[(&body.sealed_key.0, SEALED_KEY_LEN)])?;
+    if body.id == organization {
+        return Err(ApiError::BadRequest);
+    }
+    let mut transaction = state.pool.begin().await?;
+    lock_organization(&mut transaction, organization).await?;
+    Membership::load(&mut transaction, &member, organization)
+        .await?
+        .at_least(Role::Member)?;
+    let created = sqlx::query(
+        "INSERT INTO collections (id, organization_id, workspace_of, workspace_open, inherits,
+            key_version, name, name_revision)
+         SELECT $1, id, $3, true, false, 1, $4, 1 FROM organizations WHERE id = $2 AND workspaces
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(body.id)
+    .bind(organization)
+    .bind(member.id)
+    .bind(body.name.0)
+    .execute(&mut *transaction)
+    .await?;
+    if created.rows_affected() == 0 {
+        return Err(ApiError::Conflict);
+    }
+    let key = KeyFor {
+        account: member.id,
+        sealed_key: body.sealed_key,
+    };
+    insert_keys(&mut transaction, body.id, member.id, &[key]).await?;
+    Event::by(member.id, Kind::WorkspaceCreated)
         .organization(organization)
         .collection(body.id)
         .record(&mut transaction)
@@ -206,17 +254,17 @@ pub(crate) async fn change_access(
         return Err(ApiError::BadRequest);
     }
     let mut transaction = state.pool.begin().await?;
-    let (_, organization) = Collection::to_share(&mut transaction, &member, collection).await?;
+    let (_, organization) = Collection::to_manage(&mut transaction, &member, collection).await?;
     let change = Change::begin(&mut transaction, organization).await?;
     // Again, because the rights may have changed while waiting for the lock.
-    Collection::to_share(&mut transaction, &member, collection).await?;
+    Collection::to_manage(&mut transaction, &member, collection).await?;
     let present: Option<Uuid> =
         sqlx::query_scalar("SELECT parent_id FROM collections WHERE id = $1")
             .bind(collection)
             .fetch_one(&mut *transaction)
             .await?;
     if let Some(parent) = body.parent.filter(|_| body.parent != present) {
-        let (_, owner) = Collection::to_share(&mut transaction, &member, parent).await?;
+        let (_, owner) = Collection::to_manage(&mut transaction, &member, parent).await?;
         if owner != organization {
             return Err(ApiError::NotFound);
         }
@@ -311,21 +359,23 @@ pub(crate) async fn delete(
     lock_organization(&mut transaction, organization).await?;
     let membership = Membership::load(&mut transaction, &member, organization).await?;
     let owns = membership.at_least(Role::Owner);
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM collections WHERE id = $1 AND organization_id = $2)",
+    let in_use: bool = sqlx::query_scalar(
+        "SELECT workspace_open FROM collections WHERE id = $1 AND organization_id = $2",
     )
     .bind(collection)
     .bind(organization)
-    .fetch_one(&mut *transaction)
-    .await?;
-    if !exists {
-        return Err(ApiError::NotFound);
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    // Not even by an owner, as long as somebody works in it.
+    if in_use {
+        return Err(ApiError::Forbidden);
     }
     if options.with_records {
         owns?;
         confirmed?;
     } else if owns.is_err() {
-        Collection::to_share(&mut transaction, &member, collection).await?;
+        Collection::to_manage(&mut transaction, &member, collection).await?;
     }
     let occupied: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM collections WHERE parent_id = $1)
@@ -475,6 +525,10 @@ pub(crate) async fn replace_key(
         .execute(&mut *transaction)
         .await?;
     insert_keys(&mut transaction, collection, member.id, &body.keys).await?;
+    // Together, so that the new key can be recovered from the start.
+    if let Some(escrow) = body.escrow {
+        corporate::store_escrow(&mut transaction, member.id, collection, escrow).await?;
+    }
     Event::by(member.id, Kind::KeyReplaced)
         .organization(organization)
         .collection(collection)

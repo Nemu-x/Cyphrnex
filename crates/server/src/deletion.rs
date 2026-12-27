@@ -14,7 +14,7 @@ use crate::{
     admin::lock_administration,
     error::ApiError,
     events::{Event, Kind},
-    organizations::keep_owner,
+    organizations::{Workspaces, keep_owner},
 };
 
 /// Erases a disabled account with its personal vault. What the person wrote for
@@ -113,6 +113,7 @@ async fn leave(
             .await?;
         return Ok(());
     }
+    let workspaces = Workspaces::before(connection, organization, account).await?;
     let role: String = sqlx::query_scalar(
         "DELETE FROM members WHERE organization_id = $1 AND account_id = $2 RETURNING role",
     )
@@ -120,6 +121,9 @@ async fn leave(
     .bind(account)
     .fetch_one(&mut *connection)
     .await?;
+    // An administrator of the server does not decide that an organization loses records. An
+    // owner can, by removing the member.
+    workspaces.keep(connection).await?;
     // If the owner is disabled as well, that is no reason to keep everybody else.
     if role_from(&role)? == Role::Owner {
         keep_owner(connection, organization).await?;

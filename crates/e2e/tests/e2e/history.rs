@@ -3,7 +3,7 @@
 use axum::http::{Method, StatusCode};
 use cyphrnex_client::{
     ClientError,
-    protocol::{History, Policies},
+    protocol::{History, Policies, Profile},
 };
 use cyphrnex_server::{MIGRATOR, maintenance::clean_up};
 use serde_json::json;
@@ -84,6 +84,8 @@ async fn earlier_revisions_can_be_read_and_restored(pool: PgPool) {
         company_sign_in_required: false,
         attachment_mib: 10,
         attachment_space_mib: 1024,
+        profile: Profile::Personal,
+        personal_vaults: true,
     };
     let revisions = || async {
         let history: History = alice.call(Method::GET, &path, &()).await.json();

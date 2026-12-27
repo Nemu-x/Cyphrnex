@@ -1,7 +1,7 @@
 //! Rules that administrators set for the whole server.
 
 use axum::{Json, extract::State, http::StatusCode};
-use cyphrnex_protocol::{MAX_ATTACHMENT_MIB, Policies};
+use cyphrnex_protocol::{MAX_ATTACHMENT_MIB, PersonalVaultUse, Policies, Profile};
 use sqlx::{PgConnection, Row};
 
 use crate::{
@@ -9,6 +9,7 @@ use crate::{
     access::{Administrator, ConfirmedAdministrator},
     error::ApiError,
     events::{Event, Kind},
+    vault,
 };
 
 fn unsigned(value: i32) -> Result<u32, ApiError> {
@@ -29,7 +30,42 @@ pub(crate) async fn load(connection: &mut PgConnection) -> Result<Policies, ApiE
         company_sign_in_required: row.try_get("company_sign_in_required")?,
         attachment_mib: unsigned(row.try_get("attachment_mib")?)?,
         attachment_space_mib: unsigned(row.try_get("attachment_space_mib")?)?,
+        profile: match row.try_get("profile")? {
+            "enterprise" => Profile::Enterprise,
+            _ => Profile::Personal,
+        },
+        personal_vaults: row.try_get("personal_vaults")?,
     })
+}
+
+/// How many people keep records in their personal vault, on the whole server or among the
+/// members of an organization. Shown before a rule prohibits it.
+pub(crate) async fn personal_vaults(
+    connection: &mut PgConnection,
+    organization: Option<uuid::Uuid>,
+) -> Result<PersonalVaultUse, ApiError> {
+    let row = sqlx::query(
+        "SELECT count(DISTINCT c.owner_account_id) AS accounts, count(*) AS records
+         FROM records r JOIN collections c ON c.id = r.collection_id
+         WHERE c.owner_account_id IS NOT NULL AND r.deleted_at IS NULL
+            AND ($1::uuid IS NULL OR c.owner_account_id IN (
+                SELECT account_id FROM members WHERE organization_id = $1))",
+    )
+    .bind(organization)
+    .fetch_one(connection)
+    .await?;
+    Ok(PersonalVaultUse {
+        accounts: vault::unsigned(row.try_get("accounts")?)?,
+        records: vault::unsigned(row.try_get("records")?)?,
+    })
+}
+
+pub(crate) async fn read_personal_vaults(
+    State(state): State<AppState>,
+    _: Administrator,
+) -> Result<Json<PersonalVaultUse>, ApiError> {
+    let mut connection = state.pool.acquire().await?;
+    personal_vaults(&mut connection, None).await.map(Json)
 }
 
 pub(crate) async fn read(
@@ -61,7 +97,8 @@ pub(crate) async fn change(
     sqlx::query(
         "UPDATE policies SET second_factor_required = $1, min_password_length = $2,
             max_lock_minutes = $3, trash_days = $4, history_limit = $5, event_days = $6,
-            company_sign_in_required = $7, attachment_mib = $8, attachment_space_mib = $9",
+            company_sign_in_required = $7, attachment_mib = $8, attachment_space_mib = $9,
+            profile = $10, personal_vaults = $11",
     )
     .bind(body.second_factor_required)
     .bind(number(body.min_password_length)?)
@@ -72,6 +109,11 @@ pub(crate) async fn change(
     .bind(body.company_sign_in_required)
     .bind(number(body.attachment_mib)?)
     .bind(number(body.attachment_space_mib)?)
+    .bind(match body.profile {
+        Profile::Personal => "personal",
+        Profile::Enterprise => "enterprise",
+    })
+    .bind(body.personal_vaults)
     .execute(&mut *transaction)
     .await?;
     Event::by(administrator.id(), Kind::PoliciesChanged)

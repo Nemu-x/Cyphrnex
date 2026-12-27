@@ -5,15 +5,16 @@
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
 };
 use cyphrnex_protocol::{
     AcceptInvitation, AccessChange, AccessReason, ChangeMember, CollectionEntry, CollectionGrant,
-    ConfirmMember, CreateOrganization, Grant, Group, IDENTITY_VERSION, InvitationDetails,
+    ConfirmMember, CreateOrganization, Duties, Grant, Group, IDENTITY_VERSION, InvitationDetails,
     InviteMember, KeyFor, MemberEntry, MemberInvitation, OpenInvitation, OrganizationDetails,
-    Rename, Role, SetExportRule, normalize_email,
+    OrganizationRules, PersonalVaultUse, Rename, Role, normalize_email,
 };
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use uuid::Uuid;
@@ -21,11 +22,12 @@ use uuid::Uuid;
 use crate::{
     AppState,
     access::{
-        Administrator, Approval, Change, Member, Membership, Seen, export_rule_name,
-        lock_organization, role_from, role_name,
+        Administrator, Approval, Change, Member, Membership, Seen, export_rule_from,
+        export_rule_name, kind_from, lock_organization, role_from, role_name,
     },
     error::ApiError,
     events::{Event, Kind},
+    policies,
     session::ConfirmedAccount,
 };
 
@@ -70,7 +72,8 @@ pub(crate) async fn create(
         .ok_or(ApiError::Conflict)?;
     let created = sqlx::query(
         // Not the identifier of a deleted one either: its events are still there.
-        "INSERT INTO organizations (id, name, wrapped_signing_key) SELECT $1, $2, $3
+        "INSERT INTO organizations (id, name, wrapped_signing_key, workspaces, personal_vaults)
+         SELECT $1, $2, $3, profile = 'enterprise', profile <> 'enterprise' FROM policies
          WHERE NOT EXISTS (SELECT 1 FROM events WHERE organization_id = $1)
          ON CONFLICT DO NOTHING",
     )
@@ -144,7 +147,7 @@ pub(crate) async fn rename(
     let mut transaction = state.pool.begin().await?;
     Membership::load(&mut transaction, &member, organization)
         .await?
-        .administers()?;
+        .at_least(Role::Owner)?;
     sqlx::query("UPDATE organizations SET name = $2 WHERE id = $1")
         .bind(organization)
         .bind(name)
@@ -159,28 +162,135 @@ pub(crate) async fn rename(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Needs the master password: loosening the rule would outlast a stolen session.
-pub(crate) async fn set_export_rule(
+/// Every member lives by them, so every member may read them.
+pub(crate) async fn rules(
+    State(state): State<AppState>,
+    member: Member,
+    Path(organization): Path<Uuid>,
+) -> Result<Json<OrganizationRules>, ApiError> {
+    let mut connection = state.pool.acquire().await?;
+    Membership::load(&mut connection, &member, organization).await?;
+    load_rules(&mut connection, organization).await.map(Json)
+}
+
+async fn load_rules(
+    connection: &mut PgConnection,
+    organization: Uuid,
+) -> Result<OrganizationRules, ApiError> {
+    let row = sqlx::query(
+        "SELECT export_rule, workspaces, personal_vaults FROM organizations WHERE id = $1",
+    )
+    .bind(organization)
+    .fetch_one(connection)
+    .await?;
+    Ok(OrganizationRules {
+        export_rule: export_rule_from(row.try_get("export_rule")?)?,
+        workspaces: row.try_get("workspaces")?,
+        personal_vaults: row.try_get("personal_vaults")?,
+    })
+}
+
+/// Needs the master password: loosening a rule would outlast a stolen session. Never moves
+/// or converts a record: what is in a personal vault stays there and stays readable.
+pub(crate) async fn set_rules(
     State(state): State<AppState>,
     member: Member,
     _: ConfirmedAccount,
     Path(organization): Path<Uuid>,
-    Json(body): Json<SetExportRule>,
+    Json(body): Json<OrganizationRules>,
 ) -> Result<StatusCode, ApiError> {
-    let rule = export_rule_name(body.rule);
+    if !body.personal_vaults && !body.workspaces {
+        return Err(ApiError::BadRequest);
+    }
     let mut transaction = state.pool.begin().await?;
     lock_organization(&mut transaction, organization).await?;
     Membership::load(&mut transaction, &member, organization)
         .await?
-        .administers()?;
-    sqlx::query("UPDATE organizations SET export_rule = $2 WHERE id = $1")
-        .bind(organization)
-        .bind(rule)
-        .execute(&mut *transaction)
-        .await?;
-    Event::by(member.id, Kind::ExportRuleChanged)
+        .sets_rules()?;
+    let before = load_rules(&mut transaction, organization).await?;
+    let rule = export_rule_name(body.export_rule);
+    sqlx::query(
+        "UPDATE organizations SET export_rule = $2, workspaces = $3, personal_vaults = $4
+         WHERE id = $1",
+    )
+    .bind(organization)
+    .bind(rule)
+    .bind(body.workspaces)
+    .bind(body.personal_vaults)
+    .execute(&mut *transaction)
+    .await?;
+    let switch = |on: bool| if on { "on" } else { "off" };
+    let mut changes = Vec::new();
+    if before.export_rule != body.export_rule {
+        changes.push(format!("export={rule}"));
+    }
+    if before.workspaces != body.workspaces {
+        changes.push(format!("workspaces={}", switch(body.workspaces)));
+    }
+    if before.personal_vaults != body.personal_vaults {
+        changes.push(format!("personalVaults={}", switch(body.personal_vaults)));
+    }
+    Event::by(member.id, Kind::RulesChanged)
         .organization(organization)
-        .detail(rule)
+        .detail(&changes.join(" "))
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// How many members keep records in a personal vault, before a rule prohibits it.
+pub(crate) async fn personal_vaults(
+    State(state): State<AppState>,
+    member: Member,
+    Path(organization): Path<Uuid>,
+) -> Result<Json<PersonalVaultUse>, ApiError> {
+    let mut connection = state.pool.acquire().await?;
+    Membership::load(&mut connection, &member, organization)
+        .await?
+        .sets_rules()?;
+    policies::personal_vaults(&mut connection, Some(organization))
+        .await
+        .map(Json)
+}
+
+/// Only owners give tasks, also to themselves.
+pub(crate) async fn set_duties(
+    State(state): State<AppState>,
+    member: Member,
+    _: ConfirmedAccount,
+    Path((organization, account)): Path<(Uuid, Uuid)>,
+    Json(body): Json<Duties>,
+) -> Result<StatusCode, ApiError> {
+    let mut transaction = state.pool.begin().await?;
+    lock_organization(&mut transaction, organization).await?;
+    Membership::load(&mut transaction, &member, organization)
+        .await?
+        .at_least(Role::Owner)?;
+    let changed = sqlx::query(
+        "UPDATE members SET security_officer = $3, auditor = $4
+         WHERE organization_id = $1 AND account_id = $2",
+    )
+    .bind(organization)
+    .bind(account)
+    .bind(body.security_officer)
+    .bind(body.auditor)
+    .execute(&mut *transaction)
+    .await?;
+    if changed.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
+    let names: Vec<_> = [
+        (body.security_officer, "securityOfficer"),
+        (body.auditor, "auditor"),
+    ]
+    .into_iter()
+    .filter_map(|(has, name)| has.then_some(name))
+    .collect();
+    Event::by(member.id, Kind::DutiesChanged)
+        .organization(organization)
+        .subject(account)
+        .detail(&names.join(" "))
         .record(&mut transaction)
         .await?;
     transaction.commit().await?;
@@ -605,11 +715,76 @@ pub(crate) async fn change_member(
     Ok(Json(result))
 }
 
+/// Corporate records that only trustees can still open, or will have to once somebody left.
+pub(crate) struct Workspaces {
+    organization: Uuid,
+    recoverable: Vec<Uuid>,
+    /// The person has records that nobody could open.
+    lost: bool,
+}
+
+impl Workspaces {
+    /// Belongs before the membership of `leaving` ends.
+    pub(crate) async fn before(
+        connection: &mut PgConnection,
+        organization: Uuid,
+        leaving: Uuid,
+    ) -> Result<Self, ApiError> {
+        let rows = sqlx::query(
+            "SELECT c.id, c.workspace_open AS own,
+                c.id IN (SELECT id FROM recoverable_collections) AS recoverable
+             FROM collections c WHERE c.organization_id = $1 AND c.workspace_of IS NOT NULL
+                AND (NOT c.workspace_open OR c.workspace_of = $2)
+                AND EXISTS (SELECT 1 FROM records WHERE collection_id = c.id)",
+        )
+        .bind(organization)
+        .bind(leaving)
+        .fetch_all(connection)
+        .await?;
+        let mut workspaces = Self {
+            organization,
+            recoverable: Vec::new(),
+            lost: false,
+        };
+        for row in &rows {
+            if row.try_get("recoverable")? {
+                workspaces.recoverable.push(row.try_get("id")?);
+            } else if row.try_get("own")? {
+                workspaces.lost = true;
+            }
+        }
+        Ok(workspaces)
+    }
+
+    /// Fails if records of the organization would be lost, also because a trustee left.
+    pub(crate) async fn keep(&self, connection: &mut PgConnection) -> Result<(), ApiError> {
+        let kept: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM recoverable_collections WHERE id = ANY($1)")
+                .bind(&self.recoverable)
+                .fetch_one(connection)
+                .await?;
+        if self.lost || usize::try_from(kept).ok() != Some(self.recoverable.len()) {
+            tracing::info!(organization = %self.organization, "kept a workspace from being lost");
+            return Err(ApiError::WorkspaceNotRecoverable);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct RemovalOptions {
+    /// Records in workspaces may be lost for ever. Only owners decide that.
+    #[serde(default)]
+    losing_workspace: bool,
+}
+
 /// Removes someone, or lets a member leave.
 pub(crate) async fn remove_member(
     State(state): State<AppState>,
     member: Member,
     Path((organization, account)): Path<(Uuid, Uuid)>,
+    Query(options): Query<RemovalOptions>,
 ) -> Result<Json<AccessChange>, ApiError> {
     let mut transaction = state.pool.begin().await?;
     let change = Change::begin(&mut transaction, organization).await?;
@@ -618,11 +793,18 @@ pub(crate) async fn remove_member(
     if account != member.id {
         membership.manages(role)?;
     }
+    if options.losing_workspace {
+        membership.at_least(Role::Owner)?;
+    }
+    let workspaces = Workspaces::before(&mut transaction, organization, account).await?;
     sqlx::query("DELETE FROM members WHERE organization_id = $1 AND account_id = $2")
         .bind(organization)
         .bind(account)
         .execute(&mut *transaction)
         .await?;
+    if !options.losing_workspace {
+        workspaces.keep(&mut transaction).await?;
+    }
     keep_owner(&mut transaction, organization).await?;
     let result = change
         .finish(
@@ -659,11 +841,11 @@ pub(crate) async fn details(
         .execute(&mut *transaction)
         .await?;
     let membership = Membership::load(&mut transaction, &member, organization).await?;
-    let everything = membership.administers().is_ok();
+    let everything = membership.administers().is_ok() || membership.audits().is_ok();
     let managed: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM collections c WHERE organization_id = $1 AND ($2 OR EXISTS (
             SELECT 1 FROM effective_access a
-            WHERE a.collection_id = c.id AND a.account_id = $3 AND a.shares))
+            WHERE a.collection_id = c.id AND a.account_id = $3 AND a.manages))
          ORDER BY id",
     )
     .bind(organization)
@@ -676,7 +858,7 @@ pub(crate) async fn details(
     }
 
     let members = sqlx::query(
-        "SELECT account_id, email, role, suspended, disabled
+        "SELECT account_id, email, role, suspended, disabled, security_officer, auditor
          FROM members JOIN accounts ON id = account_id WHERE organization_id = $1 ORDER BY email",
     )
     .bind(organization)
@@ -700,7 +882,9 @@ pub(crate) async fn details(
     .fetch_all(&mut *transaction)
     .await?;
     let collections = sqlx::query(
-        "SELECT id, parent_id, inherits FROM collections WHERE id = ANY($1) ORDER BY id",
+        "SELECT id, parent_id, inherits, workspace_of,
+            workspace_of IS NOT NULL AND NOT workspace_open AS closed
+         FROM collections WHERE id = ANY($1) ORDER BY id",
     )
     .bind(&managed)
     .fetch_all(&mut *transaction)
@@ -713,7 +897,8 @@ pub(crate) async fn details(
     .fetch_all(&mut *transaction)
     .await?;
     let reasons = sqlx::query(
-        "SELECT collection_id, source_id, account_id, group_id, writes, shares FROM access_reasons
+        "SELECT collection_id, source_id, account_id, group_id, writes, shares, kind
+         FROM access_reasons
          WHERE organization_id = $1 AND collection_id = ANY($2)
          ORDER BY collection_id, account_id, group_id",
     )
@@ -731,6 +916,10 @@ pub(crate) async fn details(
                 role: role_from(row.try_get("role")?)?,
                 suspended: row.try_get("suspended")?,
                 disabled: row.try_get("disabled")?,
+                duties: Duties {
+                    security_officer: row.try_get("security_officer")?,
+                    auditor: row.try_get("auditor")?,
+                },
             })
         })?,
         invitations: collect(&invitations, |row| {
@@ -754,6 +943,8 @@ pub(crate) async fn details(
                 id: row.try_get("id")?,
                 parent: row.try_get("parent_id")?,
                 inherits: row.try_get("inherits")?,
+                workspace_of: row.try_get("workspace_of")?,
+                closed: row.try_get("closed")?,
             })
         })?,
         grants: collect(&grants, |row| {
@@ -775,6 +966,7 @@ pub(crate) async fn details(
                 group: row.try_get("group_id")?,
                 writes: row.try_get("writes")?,
                 shares: row.try_get("shares")?,
+                kind: kind_from(row.try_get("kind")?)?,
             })
         })?,
     }))

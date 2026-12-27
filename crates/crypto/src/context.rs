@@ -52,8 +52,8 @@ pub struct RecordContext {
     pub revision: u64,
 }
 
-/// The means of an organization to restore access, in one version: new officers need a
-/// new one.
+/// The means of an organization to recover its collections, in one version: new trustees need
+/// a new one.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RecoveryContext {
     /// The organization.
@@ -89,11 +89,15 @@ pub(crate) enum Purpose {
     InvitationVouch = 20,
     MembershipCertificate = 21,
     PreviousCollectionKey = 22,
-    RecoveryStatement = 23,
-    RecoveryKeyGrant = 24,
-    RecoveryKeyGrantSignature = 25,
-    AccountKeyEscrow = 26,
-    AccountKeyEscrowSignature = 27,
+    // 23 to 27 sealed whole account keys to officers of an organization, see ADR 0019. They
+    // are taken for ever, but nothing reads or writes them any more.
+    CorporateRecoveryStatement = 28,
+    TrusteeKeyGrant = 29,
+    TrusteeKeyGrantSignature = 30,
+    PreviousRecoveryKey = 31,
+    PreviousRecoveryKeySignature = 32,
+    CollectionEscrow = 33,
+    CollectionEscrowSignature = 34,
 }
 
 /// Builds an encoding field by field.

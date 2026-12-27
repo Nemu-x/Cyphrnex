@@ -1,16 +1,16 @@
 //! The part of the vault that comes from organizations.
 
 use cyphrnex_protocol::{
-    Bytes, Certificate, IDENTITY_VERSION, Joining, Organization, OrganizationKeys, PreviousKey,
-    Reader, Role, SealedKey, SharedCollection,
+    Bytes, Certificate, Duties, IDENTITY_VERSION, Joining, Organization, OrganizationKeys,
+    PreviousKey, Reader, Role, SealedKey, SharedCollection,
 };
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::{
     access::{export_rule_from, role_from},
+    corporate,
     error::ApiError,
-    recovery,
     vault::unsigned,
 };
 
@@ -21,7 +21,12 @@ pub(crate) async fn shared_collections(
 ) -> Result<Vec<SharedCollection>, ApiError> {
     let rows = sqlx::query(
         "SELECT c.id, c.organization_id, c.parent_id, c.key_version, c.name, c.name_revision,
-            k.sender_id, k.sealed_key, a.writes, a.shares
+            k.sender_id, k.sealed_key, a.writes, a.shares, c.workspace_of,
+            (SELECT extract(epoch FROM q.access_until)::bigint FROM valid_access_recoveries q
+             WHERE q.collection_id = c.id AND q.requester_id = $1 AND q.approved) AS recovered_until,
+            EXISTS (SELECT 1 FROM collection_escrows e JOIN corporate_recoveries r
+                ON r.id = e.recovery_id AND r.active
+                WHERE e.collection_id = c.id AND e.key_version = c.key_version) AS sealed
          FROM effective_access a
          JOIN collections c ON c.id = a.collection_id
          JOIN collection_keys k ON k.collection_id = c.id AND k.account_id = a.account_id
@@ -57,6 +62,9 @@ pub(crate) async fn shared_collections(
             shares,
             readers,
             outdated,
+            workspace_of: row.try_get("workspace_of")?,
+            recovered_until: row.try_get("recovered_until")?,
+            sealed_for_recovery: row.try_get("sealed")?,
         });
     }
     Ok(collections)
@@ -123,6 +131,12 @@ pub(crate) async fn organizations(
 ) -> Result<Vec<Organization>, ApiError> {
     let rows = sqlx::query(
         "SELECT o.id, o.name, o.wrapped_signing_key, o.export_rule, m.role, m.pin,
+            m.security_officer, m.auditor, o.workspaces, o.personal_vaults,
+            o.workspaces AND m.role <> 'readOnly' AND NOT EXISTS (
+                SELECT 1 FROM collections c WHERE c.organization_id = o.id
+                    AND c.workspace_of = $1 AND c.workspace_open) AS workspace_missing,
+            EXISTS (SELECT 1 FROM recovery_enrolments e
+                WHERE e.organization_id = o.id AND e.account_id = $1) AS old_agreement,
             (SELECT count(*) FROM effective_access a
              WHERE a.organization_id = o.id AND a.account_id = $1 AND NOT EXISTS (
                 SELECT 1 FROM collection_keys k
@@ -153,7 +167,15 @@ pub(crate) async fn organizations(
             certificates: certificates(connection, id).await?,
             waiting: unsigned(row.try_get("waiting")?)?,
             administration,
-            recovery: recovery::describe(connection, id, account, role).await?,
+            duties: Duties {
+                security_officer: row.try_get("security_officer")?,
+                auditor: row.try_get("auditor")?,
+            },
+            workspaces: row.try_get("workspaces")?,
+            personal_vaults: row.try_get("personal_vaults")?,
+            workspace_missing: row.try_get("workspace_missing")?,
+            recovery: corporate::describe(connection, id, account).await?,
+            old_agreement: row.try_get("old_agreement")?,
         });
     }
     Ok(organizations)

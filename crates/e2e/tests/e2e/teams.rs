@@ -229,6 +229,11 @@ async fn members_share_records_and_lose_access(pool: PgPool) {
     assert_eq!(exposed(&alice), 2);
     let change = json!({"id": record, "title": "Router", "otps": []});
     alice.browser.save(&mut alice.vault, draft(&change)).await;
+    // The password is still the old one.
+    assert_eq!(exposed(&alice), 2);
+    let change = json!({"id": record, "title": "Router", "otps": [], "fields": [
+        {"name": "password", "concealed": true, "value": "another password"}]});
+    alice.browser.save(&mut alice.vault, draft(&change)).await;
     alice.sync().await;
     assert_eq!((exposed(&alice), alice.titles().len()), (1, 2));
 
@@ -242,7 +247,7 @@ async fn members_share_records_and_lose_access(pool: PgPool) {
     let path = format!("{}/history", record_path(collection, record));
     let history = carol.get(&path).await.json();
     let view = carol.vault.open_history(record, &history).unwrap();
-    assert_eq!((view.revisions.len(), view.rejected), (1, 0));
+    assert_eq!((view.revisions.len(), view.rejected), (2, 0));
     // The role limits what the list grants.
     let draft = draft(&json!({"collection": collection, "otps": []}));
     assert_eq!(

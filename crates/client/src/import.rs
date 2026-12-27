@@ -179,6 +179,8 @@ fn username(item: &Item) -> Option<&str> {
 fn without_files(item: &Item) -> Item {
     Item {
         attachments: Vec::new(),
+        // Another collection counts them differently.
+        secret_versions: None,
         ..item.clone()
     }
 }
@@ -361,7 +363,8 @@ impl Vault {
             .entries
             .get(entry)
             .ok_or(ClientError::UnknownRecord)?;
-        self.seal(Uuid::new_v4(), target, 1, item.clone())
+        let item = item.clone();
+        self.seal(Uuid::new_v4(), target, 1, item)
     }
 
     /// The names of a collection and those above it.
