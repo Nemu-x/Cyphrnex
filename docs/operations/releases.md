@@ -32,7 +32,7 @@ While the repository is private, so is the image. Sign in with `docker login ghc
 node scripts/release-local.mjs ../cyphrnex-release
 ```
 
-This needs Docker, a clean working copy and about ten minutes. It publishes nothing, creates no tag and signs nothing. The new folder contains:
+This needs Docker, a clean working copy and, the first time, about ten minutes. It publishes nothing, creates no tag and signs nothing. The new folder contains:
 
 - `server`: the [bundle for a server](production.md) with both images.
 - `cyphrnex-<version>-chrome.zip`, `-edge.zip`, `-firefox.zip`: the extension as the stores expect it. The same files always give the same archive.

@@ -74,7 +74,9 @@ try {
   // The old program must not touch the database of the new one.
   assert.throws(() => start(before), 'the old version refuses the new database');
   const log = run(before, ['logs', '--no-color', '--tail', '20', 'cyphrnex']);
-  step(`${before} on the new database: ${/migration \d+ was .*/.exec(log)?.[0] ?? 'does not start'}`);
+  step(
+    `${before} on the new database: ${/migration \d+ was .*/.exec(log)?.[0] ?? 'does not start'}`,
+  );
   start(after);
   await enter();
   await reveal('After the update');

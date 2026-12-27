@@ -10,8 +10,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 - Handing over the keys of many collections at once no longer ends with an error about too many requests
 - The vault of people who manage many collections loads faster
 
+### Security
+
+- The image takes the current packages of Alpine, with fixes in BusyBox and zlib, and no longer contains `curl`
+
 ### Added
 
+- One command builds a whole release on a computer, with a [list of all components and their known vulnerabilities](docs/operations/releases.md#build-without-publishing)
 - The desktop application locks together with Windows
 - Import from Psono with folders and rights: who had access is shown for each folder and compared with the chosen collection, and a new collection can get the same access, with a [guide](docs/migration/psono.md#moving-a-team)
 - Email through Microsoft 365 as an application, because Microsoft is ending passwords for SMTP, with [instructions](docs/operations/microsoft-365-mail.md)
