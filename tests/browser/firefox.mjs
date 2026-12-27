@@ -29,7 +29,7 @@ export async function launchFirefox(preferences = {}) {
       firefoxUserPrefs: preferences,
     })
     .catch((error) => {
-      if (/is not found|isn't installed|Executable doesn't exist/i.test(String(error))) return null;
+      if (/Cannot find Firefox|is not supported on/.test(String(error))) return null;
       throw error;
     });
   if (!browser) return null;
