@@ -21,6 +21,8 @@ import { Recovery } from './Recovery.tsx';
 
 interface Props {
   vault: OpenVault;
+  /** Changes after a refresh in the background, which may have confirmed new people. */
+  refreshed: number;
   /** An invitation link that was opened, to be joined after a question. */
   link: string | null;
   onLinkUsed: () => void;
@@ -37,7 +39,7 @@ export interface SectionProps {
   onChanged: () => Promise<void>;
 }
 
-export function Organizations({ vault, link, onLinkUsed, onChanged }: Props) {
+export function Organizations({ vault, refreshed, link, onLinkUsed, onChanged }: Props) {
   const { t } = useTranslation();
   const id = useId();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -82,7 +84,13 @@ export function Organizations({ vault, link, onLinkUsed, onChanged }: Props) {
         </div>
       )}
       {selected ? (
-        <Selected key={selected.id} vault={vault} organization={selected} onChanged={onChanged} />
+        <Selected
+          key={selected.id}
+          vault={vault}
+          refreshed={refreshed}
+          organization={selected}
+          onChanged={onChanged}
+        />
       ) : (
         <p>{t('organization.none')}</p>
       )}
@@ -101,6 +109,23 @@ export function Organizations({ vault, link, onLinkUsed, onChanged }: Props) {
   );
 }
 
+/** Answers may arrive in another order. Only the one to the last question counts. */
+function latestOnly<T>(question: () => Promise<T>) {
+  let last = 0;
+  return (onAnswer: (answer: T) => void, onFailure: (cause: unknown) => void) => {
+    last += 1;
+    const own = last;
+    return question().then(
+      (answer) => {
+        if (own === last) onAnswer(answer);
+      },
+      (cause: unknown) => {
+        if (own === last) onFailure(cause);
+      },
+    );
+  };
+}
+
 const nothing: OrganizationDetails = {
   members: [],
   invitations: [],
@@ -114,10 +139,12 @@ type Section = 'general' | 'people' | 'groups' | 'collections' | 'events' | 'exp
 
 function Selected({
   vault,
+  refreshed,
   organization,
   onChanged,
 }: {
   vault: OpenVault;
+  refreshed: number;
   organization: OrganizationSummary;
   onChanged: () => void;
 }) {
@@ -148,22 +175,23 @@ function Selected({
   const [chosen, setChosen] = useState<Section | null>(null);
   const section = chosen && sections.includes(chosen) ? chosen : sections[0];
 
+  const ask = useMemo(() => latestOnly(() => server.details()), [server]);
   const load = useCallback(
     () =>
-      server.details().then(
+      ask(
         (loaded) => {
           setLoaded(loaded);
           setError(null);
         },
-        (cause: unknown) => {
+        (cause) => {
           setError(errorCode(cause));
         },
       ),
-    [server],
+    [ask],
   );
   useEffect(() => {
     if (isManager) void load();
-  }, [load, isManager]);
+  }, [load, isManager, refreshed]);
 
   const props = details && {
     vault,

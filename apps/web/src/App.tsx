@@ -449,6 +449,7 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
       )}
       {page === 'organizations' && (
         <Organizations
+          refreshed={refreshed}
           vault={vault}
           link={link}
           onLinkUsed={onLinkUsed}

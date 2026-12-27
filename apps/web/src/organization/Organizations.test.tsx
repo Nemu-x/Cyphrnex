@@ -279,6 +279,24 @@ it('invites people with a link and manages members', async () => {
   expect(screen.queryByRole('button', { name: 'Remove: alice@example.com' })).toBeNull();
 });
 
+it('shows somebody who was confirmed in the background while the page was open', async () => {
+  let current = { ...details, members: details.members.slice(0, 1) };
+  let finish: () => void = () => undefined;
+  const vault = teamVault({ details: () => Promise.resolve(current) });
+  vault.reload = () =>
+    new Promise((resolve) => {
+      finish = resolve;
+    });
+  const user = await unlock(vault);
+  await user.click(button('Refresh'));
+  await user.click(button('Organizations'));
+  await screen.findByText('alice@example.com');
+  expect(screen.queryByText('bob@example.com')).toBeNull();
+  current = details;
+  finish();
+  expect(await screen.findByText('bob@example.com')).toBeTruthy();
+});
+
 it('lets administrators manage only people below them', async () => {
   await open('People', teamVault({}, 'administrator'));
   const role = await screen.findByLabelText('Role');
