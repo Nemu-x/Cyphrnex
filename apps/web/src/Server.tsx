@@ -1,33 +1,46 @@
 import {
   errorCode,
+  type AccountSecurity,
   type Administration,
   type ErrorCode,
   type SystemState,
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { CertificateFactsList, ReplaceCertificate } from './Certificate.tsx';
 import { useFormat } from './useFormat.ts';
 
 /** Automatic certificates are renewed weeks before. So this always needs a person. */
 const soon = 14 * 24 * 60 * 60;
 
+interface Props {
+  server: Administration;
+  security: AccountSecurity;
+}
+
 /** Facts about the installation. The server asks nobody on the internet for them. */
-export function Server({ server }: { server: Administration }) {
+export function Server({ server, security }: Props) {
   const { t } = useTranslation();
   const { date } = useFormat();
   const [loaded, setLoaded] = useState<{ state: SystemState; now: number } | null>(null);
   const [error, setError] = useState<ErrorCode | null>(null);
 
+  const load = useCallback(
+    () =>
+      server.system().then(
+        (state) => {
+          setError(null);
+          setLoaded({ state, now: Date.now() / 1000 });
+        },
+        (cause: unknown) => {
+          setError(errorCode(cause));
+        },
+      ),
+    [server],
+  );
   useEffect(() => {
-    server.system().then(
-      (state) => {
-        setLoaded({ state, now: Date.now() / 1000 });
-      },
-      (cause: unknown) => {
-        setError(errorCode(cause));
-      },
-    );
-  }, [server]);
+    void load();
+  }, [load]);
 
   const certificate = loaded?.state.certificate;
   const expiresAt = certificate?.expiresAt ?? null;
@@ -39,6 +52,7 @@ export function Server({ server }: { server: Administration }) {
         {error && t(`error.${error}`)}
         {certificate?.failed &&
           t(certificate.automatic ? 'admin.certificateFailed' : 'admin.certificateUnreadable')}{' '}
+        {certificate?.temporary && t('admin.certificateTemporary')}{' '}
         {loaded &&
           expiresAt !== null &&
           expiresAt < loaded.now + soon &&
@@ -47,15 +61,22 @@ export function Server({ server }: { server: Administration }) {
       {loaded && (
         <>
           <p>{t('admin.version', { version: loaded.state.version })}</p>
-          <p>
-            {!certificate && t('admin.certificateElsewhere')}
-            {certificate &&
-              expiresAt !== null &&
-              t(certificate.automatic ? 'admin.certificateAutomatic' : 'admin.certificateManual', {
-                issuer: certificate.issuer,
-                time,
-              })}
-          </p>
+          {!certificate && <p>{t('admin.certificateElsewhere')}</p>}
+          {certificate && expiresAt !== null && (
+            <CertificateFactsList
+              certificate={certificate}
+              expiresAt={expiresAt}
+              automatic={certificate.automatic}
+            />
+          )}
+          {certificate?.replaceable && (
+            <ReplaceCertificate
+              server={server}
+              security={security}
+              requested={certificate.requested}
+              onChange={load}
+            />
+          )}
         </>
       )}
     </>

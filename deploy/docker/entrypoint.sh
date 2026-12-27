@@ -27,8 +27,15 @@ if [ -n "$question" ]; then
 fi
 
 if [ "$CYPHRNEX_TLS" = manual ]; then
+  # Either both files, or none: then the certificate comes from the administration. A folder
+  # that cannot be read, or a link that leads nowhere, is a mistake and not "none".
+  if [ -e /certs ] && { [ ! -r /certs ] || [ ! -x /certs ]; }; then
+    echo "error: the folder certs is not readable by user $(id -u)" >&2
+    exit 1
+  fi
+  exists() { [ -e "$1" ] || [ -L "$1" ]; }
   for file in /certs/tls.crt /certs/tls.key; do
-    if [ ! -r "$file" ]; then
+    if [ ! -r "$file" ] && { exists /certs/tls.crt || exists /certs/tls.key; }; then
       echo "error: $file is missing or not readable by user $(id -u)" >&2
       exit 1
     fi
@@ -62,6 +69,7 @@ if [ "$CYPHRNEX_TLS" = acme ]; then
   mkdir -p /tmp/acme
   certificates configure
 fi
+if [ "$CYPHRNEX_TLS" = manual ]; then certificates prepare; fi
 nginx -t -q -c "$config"
 
 cyphrnex-server &

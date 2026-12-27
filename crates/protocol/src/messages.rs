@@ -584,6 +584,48 @@ messages! {
         expires_at: Option<i64>,
         /// Who issued it.
         issuer: String,
+        /// Names it is valid for.
+        names: Vec<String>,
+        /// SHA-256 of the certificate, to compare it with what a browser shows.
+        fingerprint: String,
+        /// Whether Cyphrnex signed it itself, because there is no other one yet.
+        temporary: bool,
+        /// Whether it can be replaced in the administration.
+        replaceable: bool,
+        /// Whether a request for an authority was created, whose key waits for a certificate.
+        requested: bool,
+    }
+
+    /// A certificate that an administrator brings along.
+    NewCertificate {
+        /// The own certificate first, then those that lead to the authority, as PEM.
+        /// Secret, because some programs write the key into the same file.
+        chain: Secret,
+        /// The private key without a passphrase, as PEM. Missing for the certificate that
+        /// belongs to the last request.
+        key: Option<Secret>,
+    }
+
+    /// What a certificate contains. Never the key.
+    CertificateFacts {
+        /// Names it is valid for.
+        names: Vec<String>,
+        /// Who issued it.
+        issuer: String,
+        /// Unix time.
+        begins_at: i64,
+        /// Unix time.
+        expires_at: i64,
+        /// SHA-256 of the certificate.
+        fingerprint: String,
+        /// Whether this server knows the authority. Others can still be right for a company.
+        trusted: bool,
+    }
+
+    /// What an authority needs to issue a certificate.
+    CertificateRequest {
+        /// PKCS #10 as PEM. Contains no secret.
+        request: String,
     }
 
     /// How the server sends email.

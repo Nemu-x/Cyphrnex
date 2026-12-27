@@ -23,7 +23,7 @@ use crate::{
     error::ApiError,
     events,
     factors::{self, FactorState},
-    groups, mail, metrics, offboarding, organizations, policies, rotation,
+    groups, mail, manual_certificate, metrics, offboarding, organizations, policies, rotation,
     secret::InstallationSecret,
     session, vault,
 };
@@ -177,6 +177,15 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/setup", get(admin::setup_state))
         .route("/api/admin/system", get(certificate::system))
+        .route("/api/admin/certificate", put(manual_certificate::replace))
+        .route(
+            "/api/admin/certificate/check",
+            post(manual_certificate::preview),
+        )
+        .route(
+            "/api/admin/certificate/request",
+            post(manual_certificate::request),
+        )
         .route("/api/admin/people", get(admin::people))
         .route("/api/admin/invitations", post(admin::invite))
         .route("/api/admin/invitations/{id}", delete(admin::withdraw))

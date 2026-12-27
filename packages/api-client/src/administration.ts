@@ -3,6 +3,7 @@ import type { Send } from './send.ts';
 import type {
   Administration,
   BackupState,
+  CertificateFacts,
   IdentityProvider,
   PersonalVaultUse,
   Policies,
@@ -40,6 +41,22 @@ export function administration(send: Send): Administration {
     },
     async system() {
       return JSON.parse(await send('GET', '/api/admin/system')) as SystemState;
+    },
+    async checkCertificate(certificate) {
+      const body = JSON.stringify(certificate);
+      return JSON.parse(
+        await send('POST', '/api/admin/certificate/check', body),
+      ) as CertificateFacts;
+    },
+    async replaceCertificate(certificate) {
+      const body = JSON.stringify(certificate);
+      return JSON.parse(await send('PUT', '/api/admin/certificate', body)) as CertificateFacts;
+    },
+    async requestCertificate() {
+      const answer = JSON.parse(await send('POST', '/api/admin/certificate/request')) as {
+        request: string;
+      };
+      return answer.request;
     },
     async mail() {
       return JSON.parse(await send('GET', '/api/admin/mail')) as Awaited<
