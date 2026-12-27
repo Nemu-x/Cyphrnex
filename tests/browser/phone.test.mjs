@@ -35,7 +35,7 @@ function findProblems() {
   }
   for (const element of document.querySelectorAll('button, h1, h2, label')) {
     for (const node of element.childNodes) {
-      if (node.nodeType !== Node.TEXT_NODE) continue;
+      if (node.nodeName !== '#text') continue;
       for (const { 0: word, index } of node.data.matchAll(/[\p{L}\p{N}]+/gu)) {
         const range = document.createRange();
         range.setStart(node, index);
