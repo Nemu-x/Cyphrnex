@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ## Unreleased
 
+### Fixed
+
+- Exports written by Psono 4.9.9 itself are read completely. Two of its fields were reported as lost, and encrypted files were not recognized
+
 ### Added
 
 - Email through Microsoft 365 as an application, because Microsoft is ending passwords for SMTP, with [instructions](docs/operations/microsoft-365-mail.md)
