@@ -411,6 +411,9 @@ export const ru = {
     revoke: 'Снять права администратора',
     disable: 'Отключить',
     enable: 'Включить',
+    delete: 'Удалить аккаунт',
+    deleteQuestion:
+      'Удалить аккаунт {{email}}? Личное хранилище и организации без других участников будут стёрты, отменить это нельзя. Общие записи останутся. В резервных копиях аккаунт остаётся, пока они не устареют.',
     withdraw: 'Отозвать',
     hasSecondFactor: 'Второй фактор включён',
     noSecondFactor: 'Нет второго фактора',
@@ -693,6 +696,7 @@ export const ru = {
     invited: 'Приглашение на сервер',
     invitationWithdrawn: 'Приглашение на сервер отозвано',
     accountChanged: 'Аккаунт изменён',
+    accountDeleted: 'Аккаунт удалён',
     policiesChanged: 'Правила изменены',
     identityProviderChanged: 'Вход через компанию изменён',
     identityProviderRemoved: 'Вход через компанию удалён',

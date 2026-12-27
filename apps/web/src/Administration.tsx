@@ -14,6 +14,7 @@ import { Mail } from './Mail.tsx';
 import { Providers } from './Providers.tsx';
 import { Rules } from './Rules.tsx';
 import { Server as ServerState } from './Server.tsx';
+import { Question } from './organization/Question.tsx';
 import { useConfirmed } from './useConfirmed.tsx';
 import { usePlatform } from './platform.ts';
 
@@ -30,6 +31,7 @@ export function Administration({ server, security, email }: Props) {
   const { t } = useTranslation();
   const [people, setPeople] = useState<People | null>(null);
   const [error, setError] = useState<ErrorCode | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const confirmed = useConfirmed(security);
 
   const load = useCallback(
@@ -116,6 +118,31 @@ export function Administration({ server, security, email }: Props) {
                   {t(label)}
                 </button>
               ))}
+            {account.email !== email && account.disabled && deleting !== account.id && (
+              <button
+                type="button"
+                className="danger"
+                aria-label={`${t('admin.delete')}: ${account.email}`}
+                onClick={() => {
+                  setDeleting(account.id);
+                }}
+              >
+                {t('admin.delete')}
+              </button>
+            )}
+            {deleting === account.id && (
+              <Question
+                text={t('admin.deleteQuestion', { email: account.email })}
+                label={t('admin.delete')}
+                onCancel={() => {
+                  setDeleting(null);
+                }}
+                onConfirm={() => {
+                  setDeleting(null);
+                  void run(() => server.deleteAccount(account.id));
+                }}
+              />
+            )}
           </li>
         ))}
       </ul>

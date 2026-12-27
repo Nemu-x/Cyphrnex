@@ -13,6 +13,7 @@ mod basics;
 mod bulk;
 mod company;
 mod connection;
+mod deletion;
 mod directory;
 mod factors;
 mod history;

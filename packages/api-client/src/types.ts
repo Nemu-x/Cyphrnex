@@ -447,6 +447,11 @@ export interface Administration {
   invite(email: string, administrator: boolean): Promise<{ code: string; emailed: boolean }>;
   withdraw(invitation: string): Promise<void>;
   change(account: string, state: { administrator: boolean; disabled: boolean }): Promise<void>;
+  /**
+   * Erases a disabled account with its personal vault, and organizations nobody else belongs
+   * to. What the person wrote for others stays.
+   */
+  deleteAccount(account: string): Promise<void>;
   /** For people who lost their second factor. The master password stays necessary. */
   resetSecondFactor(account: string): Promise<void>;
   policies(): Promise<Policies>;

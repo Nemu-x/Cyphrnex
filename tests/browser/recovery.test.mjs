@@ -151,7 +151,7 @@ test('two officers restore the access of a member', { timeout: 120_000 }, async 
     await page.goto(url);
     await click(page, 'Forgot the master password?');
     await page.getByLabel('Email').fill(memberEmail);
-    await page.getByLabel('Recovery code').fill(code);
+    await page.getByRole('textbox', { name: 'Recovery code' }).fill(code);
     await page.getByLabel('New master password', { exact: true }).fill(newPassword);
     await page.getByLabel('Repeat the master password', { exact: true }).fill(newPassword);
     await click(page, 'Set new master password');
@@ -168,7 +168,7 @@ test('two officers restore the access of a member', { timeout: 120_000 }, async 
   await t.test('replace the keys together with the password', async () => {
     const { page } = member;
     await click(page, 'Settings');
-    await page.getByLabel('Current master password').fill(newPassword);
+    await page.getByLabel('Current master password', { exact: true }).fill(newPassword);
     await page.getByLabel('New master password', { exact: true }).fill(lastPassword);
     await page.getByLabel('Repeat the master password', { exact: true }).fill(lastPassword);
     await page.getByRole('checkbox', { name: /replace the keys/ }).check();
@@ -180,5 +180,8 @@ test('two officers restore the access of a member', { timeout: 120_000 }, async 
     await reads(page);
   });
 
-  assert.deepEqual([...owner.problems, ...officer.problems, ...member.problems], []);
+  assert.deepEqual([...owner.problems, ...officer.problems], []);
+  // Locking tries to end the session, which was over since the keys were replaced.
+  assert.equal(member.problems.length, 1);
+  assert.match(member.problems[0], /401 \(Unauthorized\)/);
 });

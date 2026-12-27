@@ -53,6 +53,7 @@ kinds! {
     Invited = "invited",
     InvitationWithdrawn = "invitationWithdrawn",
     AccountChanged = "accountChanged",
+    AccountDeleted = "accountDeleted",
     PoliciesChanged = "policiesChanged",
     IdentityProviderChanged = "identityProviderChanged",
     IdentityProviderRemoved = "identityProviderRemoved",

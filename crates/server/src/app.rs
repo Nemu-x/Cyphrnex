@@ -19,7 +19,7 @@ use crate::{
     backups::{self, Backups},
     certificate, collections,
     company::{self, CompanyState},
-    connection,
+    connection, deletion,
     error::ApiError,
     events,
     factors::{self, FactorState},
@@ -180,7 +180,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/admin/people", get(admin::people))
         .route("/api/admin/invitations", post(admin::invite))
         .route("/api/admin/invitations/{id}", delete(admin::withdraw))
-        .route("/api/admin/accounts/{id}", put(admin::change_account))
+        .route(
+            "/api/admin/accounts/{id}",
+            put(admin::change_account).delete(deletion::delete_account),
+        )
         .route(
             "/api/admin/accounts/{id}/second-factor",
             delete(admin::reset_second_factor),

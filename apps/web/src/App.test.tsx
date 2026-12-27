@@ -282,6 +282,26 @@ describe('security settings', () => {
     expect(await screen.findByText(fakeConnectionCode)).toBeTruthy();
   });
 
+  it('deletes only disabled accounts, after a question', async () => {
+    const administration = fakeAdministration();
+    const user = await unlock(createFakeVault([], { administration }));
+    await user.click(button('Admin'));
+    await screen.findByText('bob@example.com');
+    expect(screen.queryByRole('button', { name: /^Delete account/ })).toBeNull();
+    const [bob] = (await administration.people()).accounts;
+    if (!bob) throw new Error('nobody to delete');
+    administration.people.mockResolvedValue({
+      accounts: [{ ...bob, disabled: true }],
+      invitations: [],
+    });
+    await user.click(button('Disable: bob@example.com'));
+    await user.click(await screen.findByRole('button', { name: /^Delete account: bob/ }));
+    expect(screen.getByText(/personal vault .* cannot be undone/)).toBeTruthy();
+    expect(administration.deleteAccount).not.toHaveBeenCalled();
+    await user.click(button('Delete account'));
+    expect(administration.deleteAccount).toHaveBeenCalledWith(bob.id);
+  });
+
   it('limits the time until locking to the rules of the server', async () => {
     localStorage.setItem('cyphrnex.lockMinutes', '480');
     const vault = createFakeVault([], { policies: { maxLockMinutes: 5 } });
@@ -319,6 +339,7 @@ function fakeAdministration() {
     removeMail: vi.fn<Administration['removeMail']>().mockResolvedValue(),
     withdraw: vi.fn<Administration['withdraw']>(),
     change: vi.fn<Administration['change']>(),
+    deleteAccount: vi.fn<Administration['deleteAccount']>().mockResolvedValue(),
     resetSecondFactor: vi.fn<Administration['resetSecondFactor']>().mockResolvedValue(),
     unlinkCompany: vi.fn<Administration['unlinkCompany']>().mockResolvedValue(),
     providers: vi.fn<Administration['providers']>().mockResolvedValue([

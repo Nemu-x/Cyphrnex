@@ -15,6 +15,7 @@ mod collections;
 mod company;
 mod config;
 mod connection;
+mod deletion;
 mod directory;
 mod error;
 mod events;

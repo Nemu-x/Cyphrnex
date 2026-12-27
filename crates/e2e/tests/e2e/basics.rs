@@ -297,6 +297,11 @@ async fn only_administrators_manage_people(pool: PgPool) {
             json!(null),
         ),
         (Method::PUT, format!("/api/admin/accounts/{id}"), change),
+        (
+            Method::DELETE,
+            format!("/api/admin/accounts/{id}"),
+            json!(null),
+        ),
     ];
     for (method, path, body) in &requests {
         member

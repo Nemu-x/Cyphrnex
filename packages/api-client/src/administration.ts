@@ -28,6 +28,9 @@ export function administration(send: Send): Administration {
     async change(account, state) {
       await send('PUT', `/api/admin/accounts/${account}`, JSON.stringify(state));
     },
+    async deleteAccount(account) {
+      await send('DELETE', `/api/admin/accounts/${account}`);
+    },
     async resetSecondFactor(account) {
       await send('DELETE', `/api/admin/accounts/${account}/second-factor`);
     },

@@ -517,7 +517,10 @@ async fn standing(
 }
 
 /// Fails if nobody could manage the organization any more.
-async fn keep_owner(connection: &mut PgConnection, organization: Uuid) -> Result<(), ApiError> {
+pub(crate) async fn keep_owner(
+    connection: &mut PgConnection,
+    organization: Uuid,
+) -> Result<(), ApiError> {
     let exists: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM members JOIN accounts ON id = account_id
          WHERE organization_id = $1 AND role = 'owner' AND NOT suspended AND NOT disabled)",

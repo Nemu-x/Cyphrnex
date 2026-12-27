@@ -387,6 +387,9 @@ export const en = {
     revoke: 'Remove as administrator',
     disable: 'Disable',
     enable: 'Enable',
+    delete: 'Delete account',
+    deleteQuestion:
+      'Delete the account {{email}}? The personal vault and organizations without other members are erased, and this cannot be undone. Shared records stay. Backups keep the account until they expire.',
     withdraw: 'Withdraw',
     hasSecondFactor: 'Second factor active',
     noSecondFactor: 'No second factor',
@@ -663,6 +666,7 @@ export const en = {
     invited: 'Invited to the server',
     invitationWithdrawn: 'Invitation to the server withdrawn',
     accountChanged: 'Account changed',
+    accountDeleted: 'Account deleted',
     policiesChanged: 'Rules changed',
     identityProviderChanged: 'Company sign-in changed',
     identityProviderRemoved: 'Company sign-in removed',
