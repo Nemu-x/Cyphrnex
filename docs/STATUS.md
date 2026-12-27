@@ -81,9 +81,9 @@ The plan of 2026-12-27 names four priorities. *Done* means written, tested autom
 | 2 | Desktop: locking together with Windows | Done. Tested with the message that Windows sends, not by locking a computer |
 | 2 | Vulnerability in `zbus` | Done: the program does not use it any more |
 | 2 | Installable web app on real phones | **Not tested** |
-| 3 | Fresh installation, update, return to an older version | Installation and update once by hand. Return: missing |
+| 3 | Fresh installation, update, return to an older version | Done once each, [see](TESTING.md#done-once-by-hand). From 0.8 and 0.9 to the current state |
 | 3 | Load with up to 1,000 people | Done on the development computer, [results and limits](TESTING.md#load) |
-| 3 | List of components (SBOM), releases built locally, archives for the stores | Prepared in the workflow, partly run by hand |
+| 3 | List of components (SBOM), releases built locally, archives for the stores | Built locally with [one command](operations/releases.md#build-without-publishing). The workflow on GitHub never ran |
 
 ## Checks of this review
 
