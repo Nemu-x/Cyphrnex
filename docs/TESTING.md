@@ -20,7 +20,8 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Teams | Roles and rights against every request, isolation of organizations, a server that lies about keys, access against an independent model | `authorization.rs`, `teams.rs`, `hostile_members.rs` in `crates/e2e/tests/e2e` |
 | Ownership and corporate recovery | Personal vaults out of reach, approvals, expiry, trustees who leave, lying servers, records that must not get lost, exposed secrets. Two people in a browser | `ownership.rs` and `corporate.rs` in `crates/e2e/tests/e2e`, `tests/browser/recovery.test.mjs` |
 | Company accounts | An OpenID Connect provider that also lies: wrong signature, issuer, audience, nonce, address, reused and foreign answers, stolen password | `crates/e2e/tests/e2e/company.rs` |
-| Directories | A real OpenLDAP with attributes of Active Directory: names, disabled and ambiguous people, people who leave, a broken directory, wrong certificates | `crates/e2e/tests/e2e/directory.rs` |
+| Directories | A real OpenLDAP with attributes of Active Directory: names, disabled and ambiguous people, people who leave, groups, a broken directory, wrong certificates | `crates/e2e/tests/e2e/directory.rs` |
+| Groups of companies | Who joins, is only suggested or leaves, unclear statements, own links, links of demoted people, invitations with groups | `crates/e2e/tests/e2e/group_links.rs` |
 | Addresses | Every address of the server, read from its source: without a session, without rights, without a required second factor | `crates/e2e/tests/e2e/routes.rs` |
 | Monitoring | Closed without a setting, wrong tokens, nothing about people | `crates/e2e/tests/e2e/metrics.rs` |
 | Several records at once | Completely or not at all, outdated ones, readers, the rule for exports | `crates/e2e/tests/e2e/bulk.rs` |
@@ -28,7 +29,7 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Connection codes | Used twice, expired, foreign, without the password, after the end of the session, no endless chain | `crates/e2e/tests/e2e/connection.rs` |
 | Interface | Components with a stand-in for the server, accessibility with axe | `apps/{web,browser-extension}/src/**/*.test.tsx` |
 | Contrast, translations | Every theme and every key | `packages/themes`, `packages/i18n` |
-| Whole system | Chromium against the Docker stack: web vault, passkeys, teams with two people, company account, directory with an own certificate authority, extension, offline start | `tests/browser` |
+| Whole system | Chromium against the Docker stack: web vault, passkeys, teams with two people, company account with groups, directory with an own certificate authority, extension, offline start | `tests/browser` |
 | Email | A mail server that also refuses, disappears and hides its encryption: settings, invitations, notices. A provider of tokens that refuses, redirects and answers nonsense | `crates/e2e/tests/e2e/mail.rs` |
 | Certificates and proxies | Pebble, the test server of Let's Encrypt, with proofs over HTTP and a stand-in for Cloudflare: renewal without interruption, rollback, an unreachable authority. Invented addresses | `tests/browser/certificates.test.mjs` |
 | Certificates in the administration | A network without any way out: temporary certificate, request signed by an authority, replacement during visits, mistakes, a certificate that Nginx refuses, return to files, no key in answers and logs | `tests/browser/manual-certificates.test.mjs` |

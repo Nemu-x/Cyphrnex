@@ -140,6 +140,7 @@ Please write to the maintainer privately, see the [security policy](../../SECURI
 | Looking for | Here |
 | --- | --- |
 | Vault ownership, enterprise recovery | [ADR 0021](../adr/0021-ownership-and-corporate-recovery.md) |
+| Groups that follow a directory or identity provider | [ADR 0022](../adr/0022-groups-of-directories.md) |
 | Permissions | [Authorization model](authorization-model.md) |
 | Security reviews | `audit-0.2.md` to [`audit-0.10.md`](audit-0.10.md) |
 | Deployment | [Trial](../operations/docker.md), [server](../operations/production.md), [closed network](../operations/closed-network.md) |
