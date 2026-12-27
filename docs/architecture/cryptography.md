@@ -22,12 +22,13 @@ Random values come from the operating system or the browser's `crypto.getRandomV
 ```
 master password --OPAQUE + Argon2id--> export key --HKDF--> unlock key --.
 recovery code (160 random bits) --HKDF--> recovery key ------------------+--> each wraps the account key
-organization recovery public key (only if enrolled) ---------------------'
                                                                           |
 account key (random) --wraps--> X25519 and Ed25519 private keys <---------+
-                     '--wraps--> personal vault key
+                     '--wraps--> personal vault key, which nothing else can open
 
 collection key (random, versioned) --HPKE, signed by the sender--> X25519 public key of each member
+                                 '--HPKE, signed by the sender--> recovery public key of the organization
+recovery private key (random, one for each choice of trustees) --HPKE, signed--> X25519 public key of each trustee
 collection key --wraps--> record key (random) --encrypts--> record content
                '--wraps--> previous collection key
 
@@ -68,14 +69,16 @@ Backups must include it, encrypted, and a restore test must unlock a test accoun
 
 **Personal recovery code** (default). 160 random bits in Base32 with a checksum. It opens the account key and forces a new master password, a new account key and a new code. The key and a separate proof are both derived from the code. The server stores only the SHA-256 hash of the proof, so it can require a valid code and limit attempts. Without the password and the code, a personal vault is lost.
 
-**Organization recovery** (off by default), see [ADR 0019](../adr/0019-organization-recovery.md).
+**Corporate access recovery** (off by default), see [ADR 0021](../adr/0021-ownership-and-corporate-recovery.md). It opens collections of an organization, never an account or a personal vault.
 
-1. An owner enables it. The client creates a recovery key pair and seals the private key to at least two officers. The key of the organization signs the public key and the list of officers.
-2. Every member sees who the officers are and enrols explicitly. Only then is their account key sealed to the recovery public key and signed by the member.
-3. Recovery needs a request and approval by a second officer, notifies the member and is audited.
-4. The officer hands over a code that works once. With it, the member sets a new master password, and the account key is replaced.
+1. An owner names at least two trustees. The client creates a recovery key pair and seals the private key to each of them. The key of the organization signs the public key, the trustees, the number of approvals and the previous version.
+2. Clients verify that signature. Then every client that may share a collection of the organization seals its key to the recovery public key. The library refuses to do this with a personal vault.
+3. A trustee asks for one collection. The server hands out the sealed key after the approvals and for a limited time.
+4. Other trustees mean another key pair. A trustee of the previous version seals the old private key to the new public key.
 
-An officer who completes a recovery **can read the member's personal vault**, and the interface says so before enrolment. The two-person rule is enforced by the server, not by cryptography: an officer who also controls the server can bypass it. An organization cannot require enrolment.
+Approvals, reason and time are enforced by the server, not by cryptography: a trustee who also controls the server can read every collection that is sealed. The [ADR](../adr/0021-ownership-and-corporate-recovery.md#why-no-threshold-encryption) says why there is no threshold encryption.
+
+The earlier recovery of [ADR 0019](../adr/0019-organization-recovery.md) sealed account keys. Its purposes 23 to 27 are not used any more and are never assigned again.
 
 ## Records
 
@@ -111,7 +114,7 @@ If the server itself sent the link by email, this protection would be lost, so i
 
 **Groups** have no keys of their own in version 1. The collection key is sealed to each member. When a group gains a member, for example through LDAP, the server lists who lacks a key, and the client of any member allowed to share hands it over when online. Access through directory synchronization is therefore not instant. For organizations of the intended size this is simpler than keys for nested groups.
 
-**Removing someone** takes effect on the server immediately. The next client of a member allowed to share then creates a new collection key version for the remaining members. It encrypts the previous version with the new one, so that the remaining members can still read older records. New and changed records use the new version. Old content must be treated as known to the removed member, so the security report lists these records until they are changed.
+**Removing someone** takes effect on the server immediately. The next client of a member allowed to share then creates a new collection key version for the remaining members. It encrypts the previous version with the new one, so that the remaining members can still read older records. New and changed records use the new version. Old content must be treated as known to the removed member, so the security report lists these records until their secrets are changed. Each record contains, encrypted, since which version of the collection key each secret is the same, see [ADR 0021](../adr/0021-ownership-and-corporate-recovery.md#secrets-that-somebody-may-still-know).
 
 ## Binary formats
 
@@ -120,7 +123,7 @@ Each ciphertext starts with the format byte `1`, which selects all algorithms ab
 | Data | Layout (bytes) |
 | --- | --- |
 | Encrypted value | format (1), nonce (24), ciphertext, tag (16) |
-| Shared collection key, recovery key for an officer, account key for the officers | format (1), HPKE encapsulated key (32), ciphertext and tag (48), signature (64) |
+| Shared collection key, recovery key for a trustee or for the next recovery key, collection key for the trustees | format (1), HPKE encapsulated key (32), ciphertext and tag (48), signature (64) |
 | Record revision | encrypted record key (73), signature (64), encrypted content |
 | Recovery code | secret (20), checksum (5), as Base32 |
 

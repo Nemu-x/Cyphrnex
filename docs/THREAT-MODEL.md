@@ -32,8 +32,8 @@ Within the device, there are two further boundaries. The extension: web pages an
 | Member of another organization | Cross-tenant access | Tenant id in every query, central authorization, denial tests | Unknown bugs |
 | Member of the same organization | Exceed their rights | Per-collection keys, server-enforced writes and sharing | Copying anything they may read |
 | Removed member | Keep access | Session revocation, key rotation for future data | Data already decrypted or copied |
-| Organization administrator | Read personal vaults | Separate personal keys, no implicit recovery, visible recovery enrolment | Actions within their documented rights, which are audited |
-| Recovery officer | Read the vault of a member, take over the account | Only members who agreed, consent of a second officer, notices to the member, event log, second factor stays necessary | **Two officers together, or one who also controls the server**, for members who agreed |
+| Organization administrator | Read personal vaults or workspaces | Separate personal keys, which no recovery key fits. Roles and duties contain no key | Actions within their documented rights, which are audited |
+| Trustee of an organization | Read records of others, take them away | Approvals of other trustees, one collection, limited time, second factor, notice to the person, event log. No personal vault, no export, no erasing, no workspace of their own as target | **One who also controls the server**, for records of the organization. Copying what they read |
 | Holder of an invitation link | Join in place of the invited person | Works once, for seven days, only for the invited address, shown only once | Whoever has both the link and the server can join under a false key |
 | Compromised server or administrator | Read vaults | Ciphertext-only storage, authenticated public keys, signed desktop and extension releases | **Serving malicious web code that captures the master password** |
 | Identity provider, or someone who controls it | Take over accounts | Proves identity only, the master password stays necessary, links by subject instead of address, listed domains | Creating new accounts if allowed, locking out everyone except administrators |
@@ -54,13 +54,25 @@ Within the device, there are two further boundaries. The extension: web pages an
 | Supply chain | Ship malicious code | Lockfiles, install scripts disabled, release delay, audits, pinned actions, later signing and SBOM | A trusted maintainer turning malicious |
 | Device thief or local malware | Read an unlocked vault | Automatic locking, no plaintext at rest, clipboard clearing where supported | Malware on an unlocked device wins |
 
+## Personal and corporate recovery
+
+| Attacker | Personal vault | Records of the organization |
+| --- | --- | --- |
+| One trustee, honest server | impossible, no key for it exists | only after the approvals, one collection, for some hours, with a notice and in the log |
+| As many trustees together as the policy asks for | impossible | every collection, one after the other, visibly |
+| Owner or administrator who is no trustee | impossible | an owner can name accomplices, visibly. That opens what is sealed from then on, not older closed workspaces |
+| Server or database alone | impossible, except with malicious web code | impossible, except with malicious web code |
+| **One trustee who also controls the server** | impossible, except with malicious web code | **every collection that is sealed, without approval or trace** |
+| Officer of the recovery of 0.9 with a copy of the old database | possible for members who agreed, until they replace their account key | not affected |
+
 ## Accepted limits
 
 These must stay visible in user documentation:
 
 - **We do not claim zero knowledge.** The web client is delivered by the server, so a compromised server can defeat end-to-end encryption for web and PWA users. The extension and the desktop application bring their own code, but updates of them have to be trusted as well.
 - Revoking access cannot recall data someone has already seen.
-- Losing the master password without a recovery code and without having agreed to the recovery of an organization means losing the personal vault.
+- Losing the master password and the recovery code means losing the personal vault. No administrator, organization or trustee can help.
+- The number of approvals, the reason and the time limit of a corporate recovery are rules of the server, not encryption.
 - The browser cannot guarantee that decrypted values are erased from memory.
 - Clipboard contents are visible to other software and may be synchronized by the operating system.
 

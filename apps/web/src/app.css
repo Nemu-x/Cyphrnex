@@ -28,6 +28,8 @@
   border-radius: 8px;
   color: var(--muted);
   font-weight: 500;
+  overflow-wrap: anywhere;
+  text-align: left;
 }
 .nav-item:hover {
   background: var(--raised);
@@ -349,6 +351,36 @@
 }
 .grant .icon-button {
   margin-left: auto;
+}
+.settings .duties {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.settings li > .form,
+.settings li > .confirm {
+  flex: 1 1 100%;
+}
+.note {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.offboarding > ul,
+.offboarding > p,
+.offboarding > .choice {
+  flex: 1 1 100%;
+  margin: 0;
+}
+.offboarding > ul > li {
+  display: list-item;
+  margin-left: 18px;
+  padding: 2px 0;
+  border: 0;
+  list-style: disc;
 }
 .confirm h3,
 .preview-part {

@@ -93,6 +93,8 @@ export interface BulkChange {
   favorite?: boolean;
   addTags?: string[];
   removeTags?: string[];
+  /** What was done about exposed secrets. Applies only to records that have some. */
+  handled?: 'rotated' | 'accepted';
 }
 
 /** `keep` refers to a position in the stored record whose value stays unchanged. */
@@ -100,7 +102,7 @@ export interface RecordDraft {
   id: string | null;
   /** The state that a changed record is based on. Any other one is a `conflict`. */
   revision?: number;
-  /** Where a new record goes. Without it, into the personal vault. */
+  /** Where a new record goes. Without it, into the collection marked as `default`. */
   collection?: string;
   kind: RecordKind;
   title: string;
@@ -151,6 +153,18 @@ export interface Policies {
   attachmentMib: number;
   /** Space for the files of each collection in MiB. */
   attachmentSpaceMib: number;
+  /** Only chooses the rules that new organizations start with. */
+  profile: Profile;
+  /** Whether people may add to their personal vault. What is there stays readable. */
+  personalVaults: boolean;
+}
+
+export const profiles = ['personal', 'enterprise'] as const;
+export type Profile = (typeof profiles)[number];
+
+/** How many people keep how many records in a personal vault. */
+export interface PersonalVaultUse {
+  accounts: number;
 }
 
 /** How to find people in a directory (LDAP, Active Directory). */
@@ -226,7 +240,21 @@ export interface CollectionSummary {
   parent: string | null;
   /** Empty if it cannot be decrypted. */
   name: string;
+  /**
+   * Whose workspace it is. Its records belong to the organization. Null for shared
+   * collections and for the personal vault.
+   */
+  workspaceOf: string | null;
+  /** When the access of a corporate recovery ends, in seconds since 1970. */
+  recoveredUntil: number | null;
+  /** Whether trustees could open it. Only known to those who hand out its key. */
+  recoverable: boolean;
+  /** New records go here without another choice. */
+  default: boolean;
+  /** Whether records can be moved and deleted. */
   writes: boolean;
+  /** Whether records can be added and changed. The personal vault may be switched off. */
+  accepts: boolean;
   /** Whether access can be managed. */
   shares: boolean;
   /** Whether the organization allows to export the records. */
@@ -239,51 +267,138 @@ export interface CollectionSummary {
 export const exportRules = ['everyone', 'managers', 'nobody'] as const;
 export type ExportRule = (typeof exportRules)[number];
 
-export interface OrganizationSummary {
+export interface OrganizationRules {
+  exportRule: ExportRule;
+  /** Whether members get a workspace that belongs to the organization. */
+  workspaces: boolean;
+  /** Whether members may add to their personal vault. Only with workspaces can it be off. */
+  personalVaults: boolean;
+}
+
+/** Tasks in addition to a role. Neither gives access to records. */
+export interface Duties {
+  /** Rules, event log and exposed records. */
+  securityOfficer: boolean;
+  /** Reads event log and rights. */
+  auditor: boolean;
+}
+
+export interface OrganizationSummary extends OrganizationRules {
   id: string;
   name: string;
   role: Role;
-  exportRule: ExportRule;
+  duties: Duties;
   /** Collections whose key somebody still has to hand over. */
   waiting: number;
   /** Everyone whose keys were certified, also former members. */
   people: { account: string; email: string }[];
   /** Administrators, according to the server, who lack the key of the administrators. */
   lacking: { account: string; email: string }[];
-  /** Null while nobody can restore access for others. */
+  /** This account agreed to the recovery of earlier versions, which opened everything. */
+  oldAgreement: boolean;
+  /** Null while nobody can open the collections of others. */
   recovery: RecoverySummary | null;
 }
 
-/** How officers of an organization restore access. Two of them have to act together. */
+/** Who can open collections of an organization. Never reaches a personal vault. */
 export interface RecoverySummary {
-  /** Changes with the officers. Everyone has to agree again then. */
+  /** Changes with the trustees and the number of approvals. */
   id: string;
-  /** Who could read the personal vaults of those who agree, confirmed by the organization. */
-  officers: { account: string; email: string; active: boolean }[];
-  /** Whether this account is an officer who can act. */
-  officer: boolean;
-  /** Whether this account agreed. */
-  enrolled: boolean;
-  /** Who agreed. Only known to owners and officers. */
-  members: { account: string; email: string }[];
-  requests: RecoveryRequest[];
+  trustees: { account: string; email: string; active: boolean }[];
+  /** How many of them have to approve, besides the one who asks. The server enforces it. */
+  approvals: number;
+  /** Whether this account is a trustee who can act. */
+  trustee: boolean;
+  /** Whether this account should pass on an earlier key, so that nothing is lost. */
+  handover: boolean;
+  /** Requests that wait for this account. */
+  waiting: number;
 }
 
-/** An attempt to restore someone's access. Others only see those about themselves. */
-export interface RecoveryRequest {
+export const recoveryReasons = [
+  'departure',
+  'absence',
+  'lostAccess',
+  'compromise',
+  'continuity',
+  'other',
+] as const;
+export type RecoveryReason = (typeof recoveryReasons)[number];
+
+/** A collection of the organization. The server knows no names. */
+export interface OwnedCollection {
   id: string;
+  /** Whose workspace it is, or null for a shared collection. */
+  workspaceOf: string | null;
+  /** Whether the person of the workspace left. */
+  closed: boolean;
+  /** Records that are not in the trash. */
+  records: number;
+  /** Whether the present trustees could open it. */
+  recoverable: boolean;
+}
+
+/** A request of a trustee to open one collection. Times are seconds since 1970. */
+export interface AccessRecovery {
+  id: string;
+  collection: string;
+  workspaceOf: string | null;
+  requester: string;
+  reason: RecoveryReason;
+  /** Empty for the person concerned. */
+  note: string;
+  hours: number;
+  approvals: string[];
+  needed: number;
+  state: 'pending' | 'approved' | 'open' | 'over';
+  createdAt: number;
+  /** When it ends without another step. */
+  endsAt: number;
+}
+
+export interface RecoveryOverview {
+  collections: OwnedCollection[];
+  requests: AccessRecovery[];
+}
+
+/** Everything that has to be known before somebody leaves. */
+export interface Offboarding {
   account: string;
   email: string;
-  requester: string;
-  approver: string | null;
-  /** Whether this account carries it out. */
-  own: boolean;
-  /** Whether this account may agree to it. */
-  approvable: boolean;
-  /** Whether there is a code already. */
-  prepared: boolean;
-  /** Seconds since 1970. */
-  expiresAt: number;
+  role: Role;
+  suspended: boolean;
+  disabled: boolean;
+  /** Signed-in clients on the whole server. */
+  sessions: number;
+  groups: string[];
+  /** Without the workspace. */
+  collections: string[];
+  /** Collections that only they can share now. */
+  onlyManager: string[];
+  /** In those collections and the workspace. */
+  records: number;
+  workspace: OwnedCollection | null;
+  trustee: boolean;
+  /** Closed workspaces with records that nobody could open without this person. */
+  neededFor: number;
+  lastOwner: boolean;
+}
+
+/** Records whose secrets somebody may know who lost access. */
+export interface ExposureReport {
+  collections: {
+    id: string;
+    workspaceOf: string | null;
+    records: number;
+    /** Whether somebody without access still knows the key itself. */
+    outdated: boolean;
+  }[];
+  /** Who lost access, as far as the event log goes back. */
+  people: { collection: string; email: string; at: number }[];
+  /** Records reported as changed at the service. Nobody verified it. */
+  rotated: number;
+  /** Records whose risk was accepted. */
+  accepted: number;
 }
 
 /** Exactly one of `account` and `group` is set. Always includes reading. */
@@ -301,6 +416,7 @@ export interface MemberEntry {
   role: Role;
   suspended: boolean;
   disabled: boolean;
+  duties: Duties;
 }
 
 export interface Group {
@@ -318,6 +434,8 @@ export interface AccessReason {
   group: string | null;
   writes: boolean;
   shares: boolean;
+  /** Their list, the own workspace, or a corporate recovery for a limited time. */
+  kind: 'list' | 'workspace' | 'recovery';
 }
 
 /** People who only manage single collections see the access of those. */
@@ -326,7 +444,14 @@ export interface OrganizationDetails {
   invitations: { id: string; email: string; role: Role; accepted: boolean; expired: boolean }[];
   groups: Group[];
   /** Without names: the server does not know them. */
-  collections: { id: string; parent: string | null; inherits: boolean }[];
+  collections: {
+    id: string;
+    parent: string | null;
+    inherits: boolean;
+    workspaceOf: string | null;
+    /** Whether the person of the workspace left. */
+    closed: boolean;
+  }[];
   grants: { collection: string; grant: Grant }[];
   reasons: AccessReason[];
 }
@@ -384,7 +509,13 @@ export interface Organization {
   events: LoadEvents;
   rename(name: string): Promise<void>;
   /** Needs the master password again. */
-  setExportRule(rule: ExportRule): Promise<void>;
+  setRules(rules: OrganizationRules): Promise<void>;
+  /** Only for those who change the rules. */
+  personalVaults(): Promise<PersonalVaultUse>;
+  /** Only for owners. Needs the master password again. */
+  setDuties(account: string, duties: Duties): Promise<void>;
+  offboarding(account: string): Promise<Offboarding>;
+  exposure(): Promise<ExposureReport>;
   /** Deletes all collections and records. Needs the master password again. */
   remove(): Promise<void>;
   /** Returns the link for the invited person. It cannot be shown again. */
@@ -397,8 +528,11 @@ export interface Organization {
   ): Promise<AccessChange>;
   /** Gives an administrator the key that decides whose keys are trusted. */
   handOver(account: string): Promise<void>;
-  /** With the own account, leaves the organization. */
-  removeMember(account: string): Promise<void>;
+  /**
+   * With the own account, leaves the organization. Fails with `workspaceNotRecoverable` if
+   * records of the organization would be lost, unless an owner accepts that.
+   */
+  removeMember(account: string, losingWorkspace?: boolean): Promise<void>;
   saveGroup(
     group: { id: string | null; name: string; members: string[] },
     seen: AccessEntry[],
@@ -417,17 +551,27 @@ export interface Organization {
   ): Promise<AccessChange>;
   /** Deleting records as well is up to owners and needs the master password again. */
   removeCollection(collection: string, withRecords: boolean): Promise<void>;
-  /** Makes these members the officers. Ends all agreements. Needs the master password again. */
-  setUpRecovery(officers: string[]): Promise<void>;
+  /** Makes these members the trustees. Needs the master password again, like all of these. */
+  setUpRecovery(trustees: string[], approvals: number): Promise<void>;
   turnOffRecovery(): Promise<void>;
-  /** Lets the officers of this version read the personal vault. Needs the master password. */
-  agreeToRecovery(recovery: string): Promise<void>;
-  withdrawFromRecovery(): Promise<void>;
-  askForRecovery(account: string): Promise<void>;
-  approveRecovery(request: string): Promise<void>;
-  /** Returns the code for the member. It cannot be shown again. */
-  createRecoveryCode(request: { id: string; account: string }): Promise<string>;
-  cancelRecovery(request: string): Promise<void>;
+  /** Lets the present trustees open what was sealed when this account was one. */
+  passOnRecovery(): Promise<void>;
+  /** Members who are neither trustees, owners nor auditors see what concerns them. */
+  recoveryOverview(): Promise<RecoveryOverview>;
+  requestAccess(request: {
+    collection: string;
+    reason: RecoveryReason;
+    note: string;
+    hours: number;
+  }): Promise<void>;
+  approveAccess(request: string): Promise<void>;
+  /** Gives this account the key of the one collection, for the time of the request. */
+  openAccess(request: string): Promise<void>;
+  /** Makes a closed workspace a shared collection of a successor, and ends the own access. */
+  handOverWorkspace(request: string, account: string): Promise<void>;
+  finishAccess(request: string): Promise<void>;
+  /** Erases the account key that was sealed for the recovery of earlier versions. */
+  eraseOldAgreement(): Promise<void>;
 }
 
 /** What an invitation link is for. */
@@ -456,6 +600,7 @@ export interface Administration {
   resetSecondFactor(account: string): Promise<void>;
   policies(): Promise<Policies>;
   setPolicies(policies: Policies): Promise<void>;
+  personalVaults(): Promise<PersonalVaultUse>;
   system(): Promise<SystemState>;
   mail(): Promise<{ settings: MailSettings | null; failed: boolean }>;
   /** Sends a test message first. Without a password, the stored one stays. */

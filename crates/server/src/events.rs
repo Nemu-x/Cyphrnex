@@ -65,7 +65,11 @@ kinds! {
     OrganizationDeleted = "organizationDeleted",
     // One organization.
     OrganizationRenamed = "organizationRenamed",
-    ExportRuleChanged = "exportRuleChanged",
+    RulesChanged = "rulesChanged",
+    DutiesChanged = "dutiesChanged",
+    WorkspaceCreated = "workspaceCreated",
+    SecretsRotated = "secretsRotated",
+    ExposureAccepted = "exposureAccepted",
     MemberInvited = "memberInvited",
     MemberInvitationWithdrawn = "memberInvitationWithdrawn",
     InvitationAccepted = "invitationAccepted",
@@ -83,15 +87,16 @@ kinds! {
     AccessLost = "accessLost",
     KeyShared = "keyShared",
     KeyReplaced = "keyReplaced",
-    RecoverySetUp = "recoverySetUp",
-    RecoveryTurnedOff = "recoveryTurnedOff",
-    RecoveryAgreed = "recoveryAgreed",
+    // Others of ADR 0019 may still be in the log, the interface knows them.
     RecoveryAgreementWithdrawn = "recoveryAgreementWithdrawn",
-    RecoveryRequested = "recoveryRequested",
-    RecoveryApproved = "recoveryApproved",
-    RecoveryKeysRead = "recoveryKeysRead",
-    RecoveryCancelled = "recoveryCancelled",
-    RecoveryCompleted = "recoveryCompleted",
+    TrusteeNamed = "trusteeNamed",
+    RecoveryKeyPassedOn = "recoveryKeyPassedOn",
+    CorporateRecoveryTurnedOff = "corporateRecoveryTurnedOff",
+    AccessRecoveryRequested = "accessRecoveryRequested",
+    AccessRecoveryApproved = "accessRecoveryApproved",
+    AccessRecoveryOpened = "accessRecoveryOpened",
+    AccessRecoveryEnded = "accessRecoveryEnded",
+    OwnershipHandedOver = "ownershipHandedOver",
     KeyUnusable = "keyUnusable",
     ManagementKeyShared = "managementKeyShared",
     RecordCreated = "recordCreated",
@@ -214,7 +219,7 @@ pub(crate) async fn of_organization(
     let mut connection = state.pool.acquire().await?;
     Membership::load(&mut connection, &member, organization)
         .await?
-        .administers()?;
+        .audits()?;
     load(&state.pool, Some(organization), filter)
         .await
         .map(Json)

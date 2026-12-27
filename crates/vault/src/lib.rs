@@ -7,6 +7,7 @@ mod document;
 mod generator;
 mod item;
 mod otp;
+mod secrets;
 
 pub use document::DocumentError;
 pub use generator::{
@@ -16,3 +17,4 @@ pub use generator::{
 pub use item::{Attachment, Field, FieldKind, Item, ItemKind};
 pub use otp::{EnrolmentKey, OtpAlgorithm, OtpError, TotpConfig};
 pub use secrecy::{ExposeSecret, SecretString};
+pub use secrets::SecretVersions;

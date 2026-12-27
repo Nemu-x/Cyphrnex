@@ -1,6 +1,6 @@
 # ADR 0019: Organization recovery and new account keys
 
-- Status: The recovery was designed in [ADR 0005](0005-cryptographic-design.md), which the owner accepted. The owner ordered it built on 2026-12-27. The details below were decided while building it. Not externally reviewed
+- Status: **The recovery is replaced by [ADR 0021](0021-ownership-and-corporate-recovery.md) and switched off.** The part about new account keys stays valid. The recovery was designed in [ADR 0005](0005-cryptographic-design.md), which the owner accepted. The owner ordered it built on 2026-12-27. The details below were decided while building it. Not externally reviewed
 - Date: 2026-12-27
 
 ## Context

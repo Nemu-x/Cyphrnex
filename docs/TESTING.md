@@ -18,6 +18,7 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | TOTP, imports, generator | Official vectors, property tests with arbitrary input | `crates/vault`, `crates/migration` |
 | Accounts, factors, sessions, history, trash | Real client core against the server and PostgreSQL, including denied and interrupted cases | `crates/e2e` |
 | Teams | Roles and rights against every request, isolation of organizations, a server that lies about keys, access against an independent model | `authorization.rs`, `teams.rs`, `hostile_members.rs` in `crates/e2e/tests/e2e` |
+| Ownership and corporate recovery | Personal vaults out of reach, approvals, expiry, trustees who leave, lying servers, records that must not get lost, exposed secrets. Two people in a browser | `ownership.rs` and `corporate.rs` in `crates/e2e/tests/e2e`, `tests/browser/recovery.test.mjs` |
 | Company accounts | An OpenID Connect provider that also lies: wrong signature, issuer, audience, nonce, address, reused and foreign answers, stolen password | `crates/e2e/tests/e2e/company.rs` |
 | Directories | A real OpenLDAP with attributes of Active Directory: names, disabled and ambiguous people, people who leave, a broken directory, wrong certificates | `crates/e2e/tests/e2e/directory.rs` |
 | Addresses | Every address of the server, read from its source: without a session, without rights, without a required second factor | `crates/e2e/tests/e2e/routes.rs` |

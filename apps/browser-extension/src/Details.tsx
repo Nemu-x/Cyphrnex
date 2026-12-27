@@ -5,13 +5,12 @@ import {
   type RecordSummary,
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
-import { draftOf, RecordFields } from '@cyphrnex/vault-ui';
+import { draftOf, RecordFields, OwnershipHint } from '@cyphrnex/vault-ui';
 import { useState } from 'react';
 import { NewPassword } from './NewPassword.tsx';
 import { belongsTo } from './origin.ts';
 import type { Page } from './page.ts';
 import { withPassword } from './SaveLogin.tsx';
-import { SharedHint } from './SharedHint.tsx';
 
 interface Props {
   vault: OpenVault;
@@ -30,7 +29,7 @@ export function Details({ vault, record, page, onChanged }: Props) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<ErrorCode | null>(null);
   const [busy, setBusy] = useState(false);
-  const canWrite = vault.collections().find(({ id }) => id === record.collection)?.writes ?? false;
+  const canWrite = vault.collections().find(({ id }) => id === record.collection)?.accepts ?? false;
   const hasPassword = record.fields.some(({ name }) => name === 'password');
   const own = page && belongsTo(record, page.origin) ? page : null;
   const other = page && hasPassword && !own ? page : null;
@@ -99,7 +98,7 @@ export function Details({ vault, record, page, onChanged }: Props) {
             void save(withPassword(record, password));
           }}
         >
-          <SharedHint vault={vault} collection={record.collection} />
+          <OwnershipHint vault={vault} collection={record.collection} />
           <NewPassword vault={vault} page={open.page} value={password} onChange={setPassword} />
           <div className="form-actions">
             <button type="submit" className="primary" disabled={busy}>

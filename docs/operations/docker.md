@@ -140,16 +140,28 @@ Make an existing account an active administrator. This needs access to the serve
 docker compose exec cyphrnex cyphrnex-server grant-admin you@example.com
 ```
 
-It changes rights only. A forgotten master password still needs the recovery code, or two [recovery officers](#before-somebody-forgets-the-master-password) of an organization.
+It changes rights only. A forgotten master password still needs the recovery code.
 
-## Before somebody forgets the master password
+## Before somebody forgets the master password or leaves
 
-Nobody can help afterwards, also no administrator. So prepare it now, under **Organizations → Recovery**:
+**Personal vaults** open only with the master password or the recovery code. Without both they are lost, and no administrator can help. Everybody should write the code down.
 
-1. An owner switches it on and names at least two officers.
-2. Every member opens the same page and agrees. It says who the officers are and that they could read the personal vault.
+**Records of a company** should not depend on one person. Prepare this before people start:
 
-If it happens, one officer asks, the other one approves, and the first one makes a code. Hand it over personally. The member enters it under **Forgot the master password?** The second factor is still needed. Details and limits: [ADR 0019](../adr/0019-organization-recovery.md).
+1. As administrator of the server, choose under **Admin → Rules** whether the installation is for people or for a company. A company starts new organizations with workspaces and without personal vaults.
+2. For existing organizations, use **Organizations → General**: every member gets a workspace that belongs to the organization. The page says how many people have records in a personal vault. Nothing is moved: they decide about each record.
+3. Under **Organizations → Recovery**, an owner names the trustees. Name **at least two more than the number of approvals**, so that also the workspaces of the trustees themselves are covered. Every trustee needs a second factor.
+4. Check on the same page that no collection is listed as not covered. Keys are sealed when somebody who can open the collection is next online.
+
+If somebody leaves or cannot sign in any more, a trustee asks for the workspace with a reason, the others approve, and the trustee opens it for some hours and names a successor.
+
+Trustees can never open a personal vault. Rules, limits and what a dishonest trustee could do: [ADR 0021](../adr/0021-ownership-and-corporate-recovery.md).
+
+## When somebody leaves
+
+**Organizations → People → Remove** first shows what depends on the person: workspace, collections that only they manage, sessions, and whether they are needed as a trustee. Pausing is the safe first step and can be undone. Removing keeps the workspace, closed, until trustees hand it over.
+
+Afterwards, **Exposure** shows how many secrets the person may still know. New keys do not help there: change these passwords at the services.
 
 ## Deleting an account
 

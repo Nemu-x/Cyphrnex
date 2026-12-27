@@ -4,7 +4,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axum::http::{Method, StatusCode};
-use cyphrnex_client::protocol::{AccessChange, Events, OrganizationDetails, Role};
+use cyphrnex_client::protocol::{
+    AccessChange, Events, OrganizationDetails, RecoveryOverview, Role,
+};
 use cyphrnex_server::MIGRATOR;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -30,7 +32,7 @@ struct Fixture {
     victim: Uuid,
     invitation: Uuid,
     recovery: Uuid,
-    /// The victim asks for the owner.
+    /// The victim is a trustee and asks for the second collection.
     recovery_request: Uuid,
     owner: Uuid,
 }
@@ -49,7 +51,8 @@ impl Fixture {
         let request = format!("{organization}/recovery/requests/{}", self.recovery_request);
         let new = Uuid::new_v4();
         let nothing = json!(null);
-        let save = json!({"keyVersion": 1, "revision": 1, "data": bytes(100)});
+        let save = json!({"keyVersion": 1, "revision": 1, "data": bytes(100),
+            "secretsKeyVersion": null});
         vec![
             (
                 "details",
@@ -70,17 +73,54 @@ impl Fixture {
                 json!({"name": "New"}),
             ),
             (
-                "set export rule",
-                Method::PUT,
-                format!("{organization}/export-rule"),
-                json!({"rule": "nobody"}),
+                "read rules",
+                Method::GET,
+                format!("{organization}/rules"),
+                nothing.clone(),
             ),
             (
-                "set up recovery",
+                "set rules",
+                Method::PUT,
+                format!("{organization}/rules"),
+                json!({"exportRule": "nobody", "workspaces": true, "personalVaults": false}),
+            ),
+            (
+                "count personal vaults",
+                Method::GET,
+                format!("{organization}/personal-vaults"),
+                nothing.clone(),
+            ),
+            (
+                "create workspace",
+                Method::POST,
+                format!("{organization}/workspace"),
+                json!({"id": new, "name": bytes(50), "sealedKey": bytes(145)}),
+            ),
+            (
+                "read exposure",
+                Method::GET,
+                format!("{organization}/exposure"),
+                nothing.clone(),
+            ),
+            (
+                "read offboarding",
+                Method::GET,
+                format!("{organization}/members/{}/offboarding", self.victim),
+                nothing.clone(),
+            ),
+            (
+                "set duties",
+                Method::PUT,
+                format!("{organization}/members/{}/duties", self.victim),
+                json!({"securityOfficer": true, "auditor": true}),
+            ),
+            (
+                "name trustees",
                 Method::PUT,
                 format!("{organization}/recovery"),
                 json!({
-                    "id": new, "publicKey": bytes(32), "signature": bytes(64), "keys": [
+                    "id": new, "publicKey": bytes(32), "approvals": 1,
+                    "previous": self.recovery, "signature": bytes(64), "links": [], "keys": [
                         {"account": self.victim, "sealedKey": bytes(145)},
                         {"account": self.owner, "sealedKey": bytes(145)},
                     ],
@@ -93,16 +133,16 @@ impl Fixture {
                 nothing.clone(),
             ),
             (
-                "agree to recovery",
-                Method::PUT,
-                format!("{organization}/recovery/enrolment"),
-                json!({"recovery": self.recovery, "keyVersion": 1, "sealedKey": bytes(145)}),
+                "read recovery",
+                Method::GET,
+                format!("{organization}/recovery/overview"),
+                nothing.clone(),
             ),
             (
                 "ask for recovery",
                 Method::POST,
                 format!("{organization}/recovery/requests"),
-                json!({"account": self.owner}),
+                json!({"collection": self.open, "reason": "other", "note": "x", "hours": 1}),
             ),
             (
                 "approve recovery",
@@ -111,22 +151,34 @@ impl Fixture {
                 nothing.clone(),
             ),
             (
-                "read recovery keys",
+                "open recovery",
                 Method::POST,
-                format!("{request}/keys"),
+                format!("{request}/open"),
                 nothing.clone(),
             ),
             (
-                "prepare recovery",
-                Method::PUT,
-                request.clone(),
-                json!({"verifier": bytes(32), "wrappedAccountKey": bytes(73)}),
+                "report recovery",
+                Method::POST,
+                format!("{request}/unusable"),
+                nothing.clone(),
             ),
             (
-                "cancel recovery",
+                "hand over workspace",
+                Method::POST,
+                format!("{request}/hand-over"),
+                json!({"account": self.owner}),
+            ),
+            (
+                "end recovery",
                 Method::DELETE,
                 request.clone(),
                 nothing.clone(),
+            ),
+            (
+                "seal for trustees",
+                Method::PUT,
+                format!("{collection}/escrow"),
+                json!({"recovery": self.recovery, "keyVersion": 1, "sealedKey": bytes(145)}),
             ),
             (
                 "invite",
@@ -283,7 +335,7 @@ impl Fixture {
                 Method::PUT,
                 format!("{collection}/records"),
                 json!({"records": [{"record": self.record, "body": {
-                    "keyVersion": 1, "revision": 2, "data": bytes(100),
+                    "keyVersion": 1, "revision": 2, "data": bytes(100), "secretsKeyVersion": 1,
                 }}]}),
             ),
             (
@@ -358,36 +410,28 @@ impl Fixture {
     }
 }
 
-/// The owner and the victim are officers, and the victim asks for the owner.
-async fn recovery(owner: &mut Person, victim: &mut Person, organization: Uuid) -> (Uuid, Uuid) {
+/// The owner and the victim are trustees, and the victim asks for a collection.
+async fn recovery(
+    owner: &mut Person,
+    victim: &mut Person,
+    organization: Uuid,
+    collection: Uuid,
+) -> (Uuid, Uuid) {
     let path = format!("/api/organizations/{organization}/recovery");
-    let officers = [owner.vault.account(), victim.vault.account()];
-    let body = owner
-        .vault
-        .set_up_recovery(organization, &officers)
-        .unwrap();
+    let trustees = [owner.vault.account(), victim.vault.account()];
+    let body = owner.vault.set_up_recovery(organization, &trustees, 1);
+    let body = body.unwrap();
     let recovery = body.id;
     let body = serde_json::to_value(body).unwrap();
     done(&owner.call(Method::PUT, &path, &body).await);
     owner.sync().await;
-    let body = owner.vault.enrol_recovery(organization, recovery).unwrap();
-    let body = serde_json::to_value(body).unwrap();
-    done(
-        &owner
-            .call(Method::PUT, &format!("{path}/enrolment"), &body)
-            .await,
-    );
-    let body = json!({"account": owner.vault.account()});
-    done(
-        &victim
-            .call(Method::POST, &format!("{path}/requests"), &body)
-            .await,
-    );
+    victim.browser.enrol().await;
+    let body = json!({"collection": collection, "reason": "other", "note": "x", "hours": 1});
+    let requests = format!("{path}/requests");
+    done(&victim.call(Method::POST, &requests, &body).await);
     victim.sync().await;
-    let known = victim.vault.organizations();
-    let known = known.into_iter().find(|known| known.id == organization);
-    let request = known.unwrap().recovery.unwrap().requests[0].id;
-    (recovery, request)
+    let overview: RecoveryOverview = victim.get(&format!("{path}/overview")).await.json();
+    (recovery, overview.requests[0].id)
 }
 
 async fn fixture(owner: &mut Person, name: &str, domain: &str) -> (Fixture, Person) {
@@ -414,7 +458,7 @@ async fn fixture(owner: &mut Person, name: &str, domain: &str) -> (Fixture, Pers
         .unwrap();
     let path = format!("/api/organizations/{organization}/invitations");
     done(&owner.browser.post(&path, &new.message).await);
-    let (recovery, recovery_request) = recovery(owner, &mut victim, organization).await;
+    let (recovery, recovery_request) = recovery(owner, &mut victim, organization, open).await;
     let fixture = Fixture {
         recovery,
         recovery_request,
@@ -457,10 +501,12 @@ async fn state(pool: &PgPool) -> String {
         "attachments",
         "record_attachments",
         "management_keys",
-        "recoveries",
-        "recovery_officers",
-        "recovery_enrolments",
-        "recovery_requests",
+        "corporate_recoveries",
+        "trustees",
+        "recovery_links",
+        "collection_escrows",
+        "access_recoveries",
+        "access_recovery_approvals",
     ] {
         let query = format!(
             "SELECT coalesce(string_agg(t::text, '|' ORDER BY t::text), '') FROM {table} t"
@@ -490,6 +536,8 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
         ("reader", Role::Member, Some((false, false))),
         ("writer", Role::Member, Some((true, false))),
         ("sharer", Role::Member, Some((true, true))),
+        ("officer", Role::Member, None),
+        ("auditor", Role::Member, None),
         ("suspended", Role::Owner, Some((true, true))),
     ];
     // What each may do. Everything that is not listed must be denied.
@@ -498,9 +546,8 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
             "administrator",
             vec![
                 "details",
-                "events",
-                "rename",
-                "set export rule",
+                "read exposure",
+                "read offboarding",
                 "invite",
                 "withdraw",
                 "report management key",
@@ -570,14 +617,28 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
                 "give key",
             ],
         ),
+        (
+            "officer",
+            vec![
+                "details",
+                "events",
+                "set rules",
+                "count personal vaults",
+                "read exposure",
+            ],
+        ),
+        ("auditor", vec!["details", "events", "read exposure"]),
         ("suspended", vec![]),
         ("stranger", vec![]),
     ]
     .map(|(name, actions)| {
         let mut actions: HashSet<_> = actions.into_iter().collect();
-        // Everyone decides about their own account.
+        // What everyone in the organization may do.
         if !["suspended", "stranger"].contains(&name) {
-            actions.insert("agree to recovery");
+            actions.extend(["read rules", "read recovery"]);
+            if name != "readonly" {
+                actions.insert("create workspace");
+            }
         }
         (name, actions)
     })
@@ -610,6 +671,17 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
     );
     let body = json!({"role": "owner", "suspended": true, "confirmed": true});
     done(&owner.call(Method::PUT, &path, &body).await);
+    for (name, security_officer) in [("officer", true), ("auditor", false)] {
+        let account = askers[name].vault.account();
+        let path = format!("/api/organizations/{organization}/members/{account}/duties");
+        let body = json!({"securityOfficer": security_officer, "auditor": !security_officer});
+        done(&owner.call(Method::PUT, &path, &body).await);
+    }
+    // After everybody was online, so that nobody has a workspace yet.
+    sqlx::query("UPDATE organizations SET workspaces = true")
+        .execute(&pool)
+        .await
+        .unwrap();
     let code = owner.browser.invite("stranger@example.com", false).await;
     let mut browser = crate::Browser::new(&app);
     browser
@@ -631,10 +703,12 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
             }
             let status = outcome(person, (method, &path, &body)).await;
             // They have the right, but the request does not fit: the recipient is not an
-            // administrator, or the sender would lose the key. Other tests cover success.
+            // administrator, the sender would lose the key, or it is sealed already. Other
+            // tests cover success.
             let unfit = [
                 ("administrator", "hand over management"),
                 ("sharer", "replace key"),
+                ("sharer", "seal for trustees"),
             ];
             if unfit.contains(&(*name, action)) {
                 assert_eq!(status, StatusCode::CONFLICT, "{name}: {action}");
@@ -648,7 +722,7 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
             denied += 1;
         }
     }
-    assert!(denied > 190, "{denied}");
+    assert!(denied > 400, "{denied}");
     assert_eq!(state(&pool).await, before);
 
     // Then what must work, each on its own copy of the data.
@@ -673,16 +747,15 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
 /// from the same state.
 struct Snapshot;
 
-const TABLES: [&str; 19] = [
+const TABLES: [&str; 21] = [
     "organizations",
     "members",
     "certificates",
     "organization_invitations",
     "management_keys",
-    "recoveries",
-    "recovery_officers",
-    "recovery_enrolments",
-    "recovery_requests",
+    "corporate_recoveries",
+    "trustees",
+    "recovery_links",
     "groups",
     "group_members",
     "collections",
@@ -693,6 +766,9 @@ const TABLES: [&str; 19] = [
     "record_revisions",
     "attachments",
     "record_attachments",
+    "collection_escrows",
+    "access_recoveries",
+    "access_recovery_approvals",
 ];
 
 impl Snapshot {
@@ -741,11 +817,11 @@ async fn organizations_cannot_reach_each_other(pool: PgPool) {
     done(&first.browser.change(id, true, false).await);
     attacker.browser = {
         let mut browser = crate::Browser::new(&app);
+        browser.backup_codes = std::mem::take(&mut attacker.browser.backup_codes);
         browser
             .open("victim@first.example.com", crate::PASSWORD)
             .await
             .unwrap();
-        browser.enrol().await;
         browser
     };
     let path = format!("/api/organizations/{}/members/{id}", one.organization);

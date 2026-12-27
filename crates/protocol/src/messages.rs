@@ -73,6 +73,70 @@ pub enum ExportRule {
     Nobody,
 }
 
+/// What an installation is for. Only chooses defaults for new organizations.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Profile {
+    /// For people and families: everyone has a personal vault.
+    Personal,
+    /// For companies: records belong to the organization.
+    Enterprise,
+}
+
+/// Why trustees open a collection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RecoveryReason {
+    /// The person left.
+    Departure,
+    /// Away for long.
+    Absence,
+    /// They cannot sign in any more.
+    LostAccess,
+    /// Somebody else may use the account.
+    Compromise,
+    /// Work has to go on.
+    Continuity,
+    /// See the note.
+    Other,
+}
+
+/// Where a corporate recovery stands.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RecoveryState {
+    /// Waits for approvals.
+    Pending,
+    /// Can be opened.
+    Approved,
+    /// The trustee has access.
+    Open,
+    /// Over, for whatever reason.
+    Over,
+}
+
+/// What gives somebody a right in a collection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AccessKind {
+    /// The list of a collection.
+    List,
+    /// The own workspace.
+    Workspace,
+    /// A corporate recovery, for a limited time.
+    Recovery,
+}
+
+/// How a person dealt with exposed secrets. Nobody can verify it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Handled {
+    /// Changed at the service as well.
+    Rotated,
+    /// Left as it is on purpose.
+    Accepted,
+}
+
 /// A text that is never shown when debugging, and erased from memory after use.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -496,6 +560,10 @@ messages! {
         attachment_mib: u32,
         /// Space for the files of each collection in MiB.
         attachment_space_mib: u32,
+        /// Defaults for new organizations.
+        profile: Profile,
+        /// Whether people may use their personal vault.
+        personal_vaults: bool,
     }
 
     /// Facts about the installation.
@@ -708,8 +776,8 @@ messages! {
         wrapped_account_key: Bytes,
         /// Version of the account key.
         key_version: u32,
-        /// The account key is always replaced: officers of an organization who made the code
-        /// could read it, and only the server knows whether they did.
+        /// The account key is always replaced: nobody knows who else saw the code, or why the
+        /// password was lost.
         material: KeyMaterial,
     }
 
@@ -763,6 +831,8 @@ messages! {
         records: Vec<Record>,
         /// Names of organizations that still have to confirm the account.
         joining: Vec<String>,
+        /// Whether new and changed records are accepted in the personal vault.
+        personal_vault_allowed: bool,
     }
 
     /// An organization as one of its members sees it.
@@ -783,82 +853,291 @@ messages! {
         waiting: u32,
         /// Only for administrators.
         administration: Option<OrganizationKeys>,
-        /// Whether and how the organization can restore access.
-        recovery: Option<OrganizationRecovery>,
+        /// Tasks of this account.
+        duties: Duties,
+        /// Whether members get a workspace.
+        workspaces: bool,
+        /// Whether members may use their personal vault.
+        personal_vaults: bool,
+        /// This account should get a workspace and has none.
+        workspace_missing: bool,
+        /// Whether and how the organization can recover its collections.
+        recovery: Option<CorporateRecovery>,
+        /// This account agreed to the recovery of ADR 0019. Its sealed account key is still
+        /// stored, although nothing uses it.
+        old_agreement: bool,
     }
 
-    /// How an organization restores access for members who agreed.
-    OrganizationRecovery {
-        /// Changes whenever the key or the officers change.
+    /// How an organization recovers its own collections. Never opens a personal vault.
+    CorporateRecovery {
+        /// Changes whenever the key, the trustees or the approvals change.
         id: Uuid,
-        /// X25519 public key to which members seal their account key.
+        /// X25519 public key to which clients seal the keys of collections.
         public_key: Bytes,
         /// Everyone who received its private half.
-        officers: Vec<Uuid>,
+        trustees: Vec<Uuid>,
+        /// How many trustees have to approve, besides the one who asks.
+        approvals: u8,
+        /// The version before.
+        previous: Option<Uuid>,
         /// Signature of the organization over the values above.
         signature: Bytes,
-        /// Officers who can no longer act, for example because they left.
+        /// Trustees who can no longer act, for example because they left.
         inactive: Vec<Uuid>,
-        /// Whether this account agreed.
-        enrolled: bool,
-        /// Who agreed. Only for owners and officers.
-        members: Vec<Uuid>,
-        /// Open requests: all of them for officers, for others only those about themselves.
-        requests: Vec<RecoveryRequest>,
+        /// Earlier versions whose private key only this account can pass on.
+        handovers: Vec<TrusteeKey>,
+        /// Requests that wait for this account.
+        waiting: u32,
     }
 
-    /// An attempt to restore access for a member.
-    RecoveryRequest {
-        /// The request.
-        id: Uuid,
-        /// Whose access it is.
-        account: Uuid,
-        /// The officer who carries it out.
-        requester: Uuid,
-        /// The other officer who agreed.
-        approver: Option<Uuid>,
-        /// Whether there is a code for the member already.
-        prepared: bool,
-        /// Unix time.
-        expires_at: i64,
-    }
-
-    /// Turns recovery on, or replaces its key and officers. Members have to agree again.
-    SetUpRecovery {
-        /// New identifier.
-        id: Uuid,
-        /// See [`OrganizationRecovery`].
-        public_key: Bytes,
-        /// See [`OrganizationRecovery`].
-        signature: Bytes,
-        /// The private key for each officer.
-        keys: Vec<KeyFor>,
-    }
-
-    /// Agrees that officers may restore access.
-    EnrolRecovery {
-        /// The version that the member saw.
+    /// The private key of one version, sealed for a trustee.
+    TrusteeKey {
+        /// The version.
         recovery: Uuid,
-        /// Version of the account key.
-        key_version: u32,
-        /// The account key, sealed to the recovery key and signed.
+        /// The key.
+        key: SealedKey,
+    }
+
+    /// Names trustees, with a new key.
+    SetUpCorporateRecovery {
+        /// Chosen by the client, because the signatures contain it.
+        id: Uuid,
+        /// The new public key.
+        public_key: Bytes,
+        /// How many trustees have to approve, besides the one who asks.
+        approvals: u8,
+        /// The present version, if there is one.
+        previous: Option<Uuid>,
+        /// Signature of the organization.
+        signature: Bytes,
+        /// The private key, sealed for each trustee.
+        keys: Vec<KeyFor>,
+        /// Earlier private keys that the sender could pass on.
+        links: Vec<RecoveryLink>,
+    }
+
+    /// An earlier private key, sealed to the present public key.
+    RecoveryLink {
+        /// The earlier version.
+        previous: Uuid,
+        /// The key.
         sealed_key: Bytes,
     }
 
-    /// Asks for access for a member.
-    StartRecovery {
-        /// The member.
+    /// Passes an earlier private key on to the present trustees.
+    PassOnRecovery {
+        /// The present version.
+        recovery: Uuid,
+        /// The key.
+        link: RecoveryLink,
+    }
+
+    /// The key of a collection, sealed to the recovery key.
+    EscrowKey {
+        /// The version of the recovery key.
+        recovery: Uuid,
+        /// Version of the collection key.
+        key_version: u32,
+        /// The key.
+        sealed_key: Bytes,
+    }
+
+    /// What trustees, owners and auditors see.
+    RecoveryOverview {
+        /// Everything that belongs to the organization, without names.
+        collections: Vec<OwnedCollection>,
+        /// Requests, the newest first.
+        requests: Vec<AccessRecovery>,
+    }
+
+    /// A collection of the organization.
+    OwnedCollection {
+        /// The collection.
+        id: Uuid,
+        /// Whose workspace it is, or none for a shared collection.
+        workspace_of: Option<Uuid>,
+        /// Whether the person left.
+        closed: bool,
+        /// Records that are not in the trash.
+        records: u32,
+        /// Whether the present trustees could open it.
+        recoverable: bool,
+    }
+
+    /// A request to open one collection.
+    AccessRecovery {
+        /// The request.
+        id: Uuid,
+        /// The collection.
+        collection: Uuid,
+        /// Whose workspace it is.
+        workspace_of: Option<Uuid>,
+        /// The trustee who asked.
+        requester: Uuid,
+        /// Why.
+        reason: RecoveryReason,
+        /// In their own words. Empty for the person concerned.
+        note: String,
+        /// How long the access lasts.
+        hours: u8,
+        /// Who approved and still counts.
+        approvals: Vec<Uuid>,
+        /// How many are needed.
+        needed: u8,
+        /// Where it stands.
+        state: RecoveryState,
+        /// Unix time.
+        created_at: i64,
+        /// Unix time at which it ends without another step.
+        ends_at: i64,
+    }
+
+    /// Asks to open one collection.
+    StartAccessRecovery {
+        /// The collection.
+        collection: Uuid,
+        /// Why.
+        reason: RecoveryReason,
+        /// In own words, for the approvers and the event log. Never secrets.
+        note: String,
+        /// How long the access lasts, 1 to 72.
+        hours: u8,
+    }
+
+    /// Everything a trustee needs to open one collection, and nothing else.
+    RecoveredKeys {
+        /// The organization.
+        organization: Uuid,
+        /// The collection.
+        collection: Uuid,
+        /// Version of its key.
+        key_version: u32,
+        /// The version of the recovery key to which it is sealed.
+        recovery: Uuid,
+        /// The key of the collection.
+        escrow: SealedKey,
+        /// The present private recovery key.
+        trustee_key: SealedKey,
+        /// The way from the present version to `recovery`.
+        links: Vec<OpenedLink>,
+    }
+
+    /// One step to an earlier recovery key.
+    OpenedLink {
+        /// The later version, whose key opens it.
+        recovery: Uuid,
+        /// The earlier version.
+        previous: Uuid,
+        /// Its private key.
+        key: SealedKey,
+    }
+
+    /// Makes a closed workspace a shared collection of a successor.
+    HandOverWorkspace {
+        /// The successor.
         account: Uuid,
     }
 
-    /// What an officer needs to carry out an approved request.
-    RecoveryKeys {
-        /// Version of the account key.
-        key_version: u32,
-        /// The sealed account key.
-        account_key: Bytes,
-        /// The private recovery key.
-        recovery_key: SealedKey,
+    /// Creates the workspace of the sender.
+    CreateWorkspace {
+        /// Chosen by the client, because the encryption is bound to it.
+        id: Uuid,
+        /// The encrypted name, revision 1.
+        name: Bytes,
+        /// The key, sealed for the sender.
+        sealed_key: Bytes,
+    }
+
+    /// Rules of an organization.
+    OrganizationRules {
+        /// Who may export.
+        export_rule: ExportRule,
+        /// Whether members get a workspace of their own.
+        workspaces: bool,
+        /// Whether members may use their personal vault. Only possible to refuse with
+        /// workspaces.
+        personal_vaults: bool,
+    }
+
+    /// Personal vaults that a rule concerns.
+    PersonalVaultUse {
+        /// People with records in their personal vault.
+        accounts: u32,
+    }
+
+    /// Tasks in addition to a role. Neither contains a key.
+    Duties {
+        /// Rules, event log and exposed records.
+        security_officer: bool,
+        /// Reads event log and rights.
+        auditor: bool,
+    }
+
+    /// What has to be known before somebody leaves.
+    Offboarding {
+        /// The person.
+        account: Uuid,
+        /// Email address.
+        email: String,
+        /// Role.
+        role: Role,
+        /// Whether access is paused.
+        suspended: bool,
+        /// Whether the account is disabled on the whole server.
+        disabled: bool,
+        /// Signed-in clients on the whole server.
+        sessions: u32,
+        /// Groups.
+        groups: Vec<Uuid>,
+        /// Collections they can use now, without the workspace.
+        collections: Vec<Uuid>,
+        /// Collections that only they can share now.
+        only_manager: Vec<Uuid>,
+        /// Records in those collections and the workspace.
+        records: u32,
+        /// The workspace.
+        workspace: Option<OwnedCollection>,
+        /// Whether they are a trustee.
+        trustee: bool,
+        /// Closed workspaces with records that nobody could open without this person.
+        needed_for: u32,
+        /// Whether they are the last active owner.
+        last_owner: bool,
+    }
+
+    /// Records whose secrets somebody may know who lost access. Without names.
+    ExposureReport {
+        /// One for each collection with such records.
+        collections: Vec<ExposedCollection>,
+        /// People who lost access to these collections, as far as the event log goes back.
+        people: Vec<LostAccess>,
+        /// Records whose secrets were reported as changed at the service, or whose risk was
+        /// accepted, as far as the event log goes back. Nobody verified it.
+        rotated: u32,
+        /// See above.
+        accepted: u32,
+    }
+
+    /// Exposed records of a collection.
+    ExposedCollection {
+        /// The collection.
+        id: Uuid,
+        /// Whose workspace it is.
+        workspace_of: Option<Uuid>,
+        /// How many records.
+        records: u32,
+        /// Whether somebody without access still knows the key itself.
+        outdated: bool,
+    }
+
+    /// Somebody who could read a collection.
+    LostAccess {
+        /// The collection.
+        collection: Uuid,
+        /// Email address at that time.
+        email: String,
+        /// Unix time.
+        at: i64,
     }
 
     /// What the clients of administrators need to confirm members.
@@ -951,6 +1230,13 @@ messages! {
         readers: Vec<Reader>,
         /// Someone who may no longer read had the key, so it must be replaced.
         outdated: bool,
+        /// Whose workspace it is, or none for a shared collection.
+        workspace_of: Option<Uuid>,
+        /// Unix time at which access of a corporate recovery ends.
+        recovered_until: Option<i64>,
+        /// Whether the present trustees can open the present key. Only for accounts that
+        /// manage access.
+        sealed_for_recovery: bool,
     }
 
     /// An earlier collection key.
@@ -1110,6 +1396,8 @@ messages! {
         /// One for the sender and each other reader whose keys are certified. Readers
         /// left out have to wait until somebody gives them the key.
         keys: Vec<KeyFor>,
+        /// The new key for the trustees, if the organization has any.
+        escrow: Option<EscrowKey>,
     }
 
     /// Who may use a collection: exactly one of account and group. Always includes reading.
@@ -1200,6 +1488,8 @@ messages! {
         suspended: bool,
         /// Whether the account is disabled on the whole server.
         disabled: bool,
+        /// Tasks.
+        duties: Duties,
     }
 
     /// An invitation that is not completed.
@@ -1234,6 +1524,10 @@ messages! {
         parent: Option<Uuid>,
         /// Whether the list of the parent applies.
         inherits: bool,
+        /// Whose workspace it is, or none for a shared collection.
+        workspace_of: Option<Uuid>,
+        /// Whether the person of the workspace left.
+        closed: bool,
     }
 
     /// One line of the list of a collection.
@@ -1258,6 +1552,8 @@ messages! {
         writes: bool,
         /// May manage access.
         shares: bool,
+        /// What gives the right.
+        kind: AccessKind,
     }
 
     /// Copies a record into another collection and moves the original to the trash.
@@ -1290,12 +1586,6 @@ messages! {
     TrashedRecords {
         /// At most [`MAX_BATCH`].
         records: Vec<Uuid>,
-    }
-
-    /// Changes who may export records of an organization.
-    SetExportRule {
-        /// The new rule.
-        rule: ExportRule,
     }
 
     /// Stores several records of a collection: all of them, or none. Either all are new, or
@@ -1366,6 +1656,15 @@ messages! {
         /// Encrypted files that this revision uses. The content names them as well.
         #[serde(default)]
         attachments: Vec<Uuid>,
+        /// The oldest version of the collection key under which a secret of the record was
+        /// already the same, or 0 if somebody without access knew it before. None without
+        /// secrets. Lets the organization count what has to be changed, without seeing it.
+        /// Required, because clients that do not know it would hide exposed secrets.
+        #[serde(deserialize_with = "Option::deserialize")]
+        secrets_key_version: Option<u32>,
+        /// Set if a person says that exposed secrets are dealt with.
+        #[serde(default)]
+        handled: Option<Handled>,
     }
 
     /// An encrypted file, see ADR 0018.

@@ -28,7 +28,7 @@ use crate::{
     events::{Event, Kind},
     factors::{self, PendingFactor},
     limits::{Attempts, Limiter},
-    policies, recovery, rotation,
+    policies, rotation,
     session::{self, CurrentAccount},
     vault::unsigned,
 };
@@ -48,7 +48,7 @@ const WRAPPED_KEY_LEN: usize = 73;
 pub(crate) struct AuthState {
     /// Long enough to write down a recovery code.
     registrations: Attempts<PendingRegistration>,
-    recoveries: Attempts<PendingRecovery>,
+    recoveries: Attempts<Credentials>,
     pub(crate) logins: Attempts<PendingLogin>,
     second_factors: Attempts<PendingFactor>,
     limiter: Limiter,
@@ -67,12 +67,6 @@ struct PendingRegistration {
 pub(crate) struct Credentials {
     pub(crate) account: Uuid,
     pub(crate) version: i64,
-}
-
-struct PendingRecovery {
-    credentials: Credentials,
-    /// Set if officers of an organization made the code.
-    request: Option<Uuid>,
 }
 
 pub(crate) struct PendingLogin {
@@ -606,29 +600,14 @@ pub(crate) async fn recover_start(
     .bind(account)
     .fetch_optional(&state.pool)
     .await?;
-    // Or the code that officers of an organization made. Always asked for, so that the time
-    // of the answer does not tell which accounts exist.
-    let requests = sqlx::query(
-        "SELECT id, verifier, wrapped_key FROM valid_requests
-         WHERE account_id = $1 AND verifier IS NOT NULL",
-    )
-    .bind(account)
-    .fetch_all(&state.pool)
-    .await?;
     let row = row.ok_or(ApiError::InvalidCredentials)?;
     let proof = Sha256::digest(&body.proof.0);
     let matches = |verifier: Vec<u8>| bool::from(proof.as_slice().ct_eq(&verifier));
-    let (request, wrapped_key) = if matches(row.try_get("recovery_verifier")?) {
-        (None, row.try_get("recovery_wrapped_key")?)
-    } else {
-        let mut found = None;
-        for row in &requests {
-            if matches(row.try_get("verifier")?) {
-                found = Some((Some(row.try_get("id")?), row.try_get("wrapped_key")?));
-            }
-        }
-        found.ok_or(ApiError::InvalidCredentials)?
-    };
+    // Only the person's own code. Nobody else can restore access to an account.
+    if !matches(row.try_get("recovery_verifier")?) {
+        return Err(ApiError::InvalidCredentials);
+    }
+    let wrapped_key = row.try_get("recovery_wrapped_key")?;
     let material = rotation::material(&mut *state.pool.acquire().await?, account).await?;
     state.auth.succeeded(&keys);
     let response = state
@@ -637,12 +616,9 @@ pub(crate) async fn recover_start(
         .register(body.request.as_ref(), account.as_bytes())?;
     Ok(Json(RecoverChallenge {
         registration: RegistrationChallenge {
-            attempt: state.auth.recoveries.insert(PendingRecovery {
-                credentials: Credentials {
-                    account,
-                    version: row.try_get("credentials_version")?,
-                },
-                request,
+            attempt: state.auth.recoveries.insert(Credentials {
+                account,
+                version: row.try_get("credentials_version")?,
             }),
             account,
             response: response.into(),
@@ -657,10 +633,7 @@ pub(crate) async fn recover_finish(
     State(state): State<AppState>,
     Json(body): Json<RecoverFinish>,
 ) -> Result<StatusCode, ApiError> {
-    let PendingRecovery {
-        credentials: Credentials { account, version },
-        request,
-    } = state
+    let Credentials { account, version } = state
         .auth
         .recoveries
         .take(body.attempt)
@@ -690,23 +663,6 @@ pub(crate) async fn recover_finish(
     if changed.rows_affected() == 0 {
         return Err(ApiError::AttemptExpired);
     }
-    if let Some(request) = request {
-        // It may have expired, or an officer may have been dismissed in the meantime.
-        let organization: Uuid = sqlx::query_scalar(
-            "DELETE FROM recovery_requests
-             WHERE id = $1 AND id IN (SELECT id FROM valid_requests)
-             RETURNING organization_id",
-        )
-        .bind(request)
-        .fetch_optional(&mut *transaction)
-        .await?
-        .ok_or(ApiError::AttemptExpired)?;
-        Event::by(account, Kind::RecoveryCompleted)
-            .organization(organization)
-            .record(&mut transaction)
-            .await?;
-    }
-    recovery::cancel_all(&mut transaction, account).await?;
     // Ends all sessions as well.
     rotation::replace(&mut transaction, account, body.keys).await?;
     Event::by(account, Kind::AccountRecovered)

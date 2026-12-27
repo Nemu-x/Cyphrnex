@@ -227,13 +227,13 @@ async fn interrupted_and_foreign_uploads_lead_nowhere(pool: PgPool) {
 
     // A record cannot use files of another collection, or invented ones.
     for file in [file.id, Uuid::new_v4()] {
-        let save = json!({"keyVersion": 1, "revision": 1, "data": "AAAA", "attachments": [file]});
+        let save = json!({"keyVersion": 1, "revision": 1, "data": "AAAA", "secretsKeyVersion": null, "attachments": [file]});
         let to = crate::record_path(personal, Uuid::new_v4());
         let reply = alice.call(Method::PUT, &to, &save).await;
         reply.fails(StatusCode::CONFLICT, "conflict");
     }
     let many: Vec<_> = (0..21).map(|_| Uuid::new_v4()).collect();
-    let save = json!({"keyVersion": 1, "revision": 1, "data": "AAAA", "attachments": many});
+    let save = json!({"keyVersion": 1, "revision": 1, "data": "AAAA", "secretsKeyVersion": null, "attachments": many});
     let to = crate::record_path(personal, Uuid::new_v4());
     let reply = alice.call(Method::PUT, &to, &save).await;
     reply.fails(StatusCode::BAD_REQUEST, "badRequest");

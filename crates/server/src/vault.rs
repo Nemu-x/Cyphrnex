@@ -6,8 +6,8 @@ use axum::{
     http::StatusCode,
 };
 use cyphrnex_protocol::{
-    AddRecords, Bytes, History, MAX_BATCH, MoveOne, MoveRecord, MoveRecords, Record, SaveRecord,
-    TrashRecords, TrashedRecords, Vault,
+    AddRecords, Bytes, Handled, History, MAX_BATCH, MoveOne, MoveRecord, MoveRecords, Record,
+    SaveRecord, TrashRecords, TrashedRecords, Vault,
 };
 use serde::Deserialize;
 use sqlx::{
@@ -85,8 +85,13 @@ pub(crate) async fn read(
     .bind(readable)
     .fetch_all(&mut *transaction)
     .await?;
+    let personal_vault_allowed = sqlx::query_scalar("SELECT personal_vault_allowed($1)")
+        .bind(account.id)
+        .fetch_one(&mut *transaction)
+        .await?;
     transaction.commit().await?;
     Ok(Json(Vault {
+        personal_vault_allowed,
         collections,
         organizations,
         shared,
@@ -214,6 +219,12 @@ async fn store(
     if i64::from(body.key_version) != collection.key_version() {
         return Err(ApiError::Conflict);
     }
+    if body.secrets_key_version > Some(body.key_version) {
+        return Err(ApiError::BadRequest);
+    }
+    collection
+        .accepts_records(&mut *transaction, account)
+        .await?;
     if revision > 1 {
         // Kept exactly as it is: the signature covers all of it.
         sqlx::query(
@@ -231,12 +242,14 @@ async fn store(
         .await?;
     }
     let query = if revision == 1 {
-        "INSERT INTO records (id, collection_id, key_version, revision, author_id, data)
-         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING"
+        "INSERT INTO records
+            (id, collection_id, key_version, revision, author_id, data, secrets_key_version)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING"
     } else {
         // Someone else's change in the meantime makes the revision differ.
         "UPDATE records
-         SET key_version = $3, revision = $4, author_id = $5, data = $6, updated_at = now()
+         SET key_version = $3, revision = $4, author_id = $5, data = $6,
+            secrets_key_version = $7, updated_at = now()
          WHERE id = $1 AND collection_id = $2 AND revision = $4 - 1
             AND deleted_at IS NULL"
     };
@@ -247,6 +260,7 @@ async fn store(
         .bind(revision)
         .bind(account.id)
         .bind(body.data.0)
+        .bind(body.secrets_key_version.map(i64::from))
         .execute(&mut *transaction)
         .await?;
     if result.rows_affected() == 0 {
@@ -271,7 +285,24 @@ async fn store(
     } else {
         Kind::RecordChanged
     };
-    log(transaction, account, kind, collection, record).await
+    log(transaction, account, kind, collection, record).await?;
+    match body.handled {
+        Some(Handled::Rotated) => {
+            log(
+                transaction,
+                account,
+                Kind::SecretsRotated,
+                collection,
+                record,
+            )
+            .await
+        }
+        Some(Handled::Accepted) => {
+            let kind = Kind::ExposureAccepted;
+            log(transaction, account, kind, collection, record).await
+        }
+        None => Ok(()),
+    }
 }
 
 /// Copies a record into another collection and moves the original to the trash. Its
@@ -318,6 +349,14 @@ async fn relocate_all(
     let mut transaction = state.pool.begin().await?;
     let source = Access::to_write(&mut transaction, account, collection).await?;
     let target = Access::to_write(&mut transaction, account, target).await?;
+    // The records get another owner. Only who manages the collection decides that, which
+    // nobody does for a workspace.
+    let leaves = source.organization().is_some() && source.organization() != target.organization();
+    // Trustees do not make their own access permanent.
+    let keeps = source.recovered() && target.is_workspace();
+    if keeps || (leaves && !source.manages()) {
+        return Err(ApiError::Forbidden);
+    }
     for MoveOne { original, to } in moves {
         let revision = i64::try_from(to.revision).map_err(|_| ApiError::BadRequest)?;
         trash(&mut transaction, &source, original, revision).await?;
@@ -404,6 +443,10 @@ async fn empty_trash(
     records.sort_unstable();
     let mut transaction = state.pool.begin().await?;
     let collection = Access::to_write(&mut transaction, account, collection).await?;
+    // The successor decides what is erased, not the trustee.
+    if collection.recovered() && matches!(action, Trashed::Erase) {
+        return Err(ApiError::Forbidden);
+    }
     let (query, kind) = match action {
         Trashed::Restore => (
             "UPDATE records SET deleted_at = NULL

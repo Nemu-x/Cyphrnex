@@ -19,10 +19,18 @@ export function useNames(
   const people = new Map(organization.people.map(({ account, email }) => [account, email]));
   const groups = new Map(details?.groups.map(({ id, name }) => [id, name]));
   const short = (id: string) => id.slice(0, 8);
+  const person = (id: string) =>
+    people.get(id) ?? details?.members.find(({ account }) => account === id)?.email ?? short(id);
   return {
-    collection: (id: string) => collections.get(id) ?? t('organization.unnamed', { id: short(id) }),
-    person: (id: string) =>
-      people.get(id) ?? details?.members.find(({ account }) => account === id)?.email ?? short(id),
+    /** Whose workspace it is says more than its name, which few people can decrypt. */
+    collection: (
+      id: string,
+      workspaceOf = details?.collections.find((known) => known.id === id)?.workspaceOf ?? null,
+    ) =>
+      workspaceOf !== null && workspaceOf !== vault.account
+        ? t('vault.workspaceOf', { name: person(workspaceOf) })
+        : (collections.get(id) ?? t('organization.unnamed', { id: short(id) })),
+    person,
     group: (id: string) => groups.get(id) ?? short(id),
     rights: ({ reads = true, writes, shares }: Rights) =>
       reads

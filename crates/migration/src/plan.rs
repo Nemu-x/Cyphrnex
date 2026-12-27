@@ -276,6 +276,7 @@ pub(crate) const fn empty_item(kind: ItemKind, title: String) -> Item {
         favorite: false,
         notes: None,
         attachments: Vec::new(),
+        secret_versions: None,
     }
 }
 

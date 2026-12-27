@@ -5,6 +5,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod account_keys;
 mod attachments;
 mod attempts;
 mod audit_04;
@@ -13,6 +14,7 @@ mod basics;
 mod bulk;
 mod company;
 mod connection;
+mod corporate;
 mod deletion;
 mod directory;
 mod factors;
@@ -21,8 +23,8 @@ mod hostile_members;
 mod import;
 mod mail;
 mod metrics;
+mod ownership;
 mod password;
-mod recovery;
 mod review;
 mod routes;
 mod teams;

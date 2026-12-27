@@ -50,8 +50,8 @@ enum Text {
     BackupCodeUsed,
     ConnectionCodeUsed,
     CompanySignInMissing,
-    RecoveryRequested,
-    RecoveryApproved,
+    AccessRecoveryRequested,
+    AccessRecoveryOpened,
     CertificateExpires,
     CertificateExpired,
 }
@@ -69,8 +69,8 @@ impl Text {
             "backupCodeUsed" => Self::BackupCodeUsed,
             "connectionCodeUsed" => Self::ConnectionCodeUsed,
             "companySignInMissing" => Self::CompanySignInMissing,
-            "recoveryRequested" => Self::RecoveryRequested,
-            "recoveryApproved" => Self::RecoveryApproved,
+            "accessRecoveryRequested" => Self::AccessRecoveryRequested,
+            "accessRecoveryOpened" => Self::AccessRecoveryOpened,
             _ => return None,
         })
     }
@@ -126,15 +126,16 @@ impl Text {
                 "Someone entered your master password correctly, but did not sign in with your \
                  company account first. This also happens if you forget that step.",
             ),
-            (MailLanguage::En, Self::RecoveryRequested) => (
-                "Someone wants to restore access to your account",
-                "An officer of your organization asked to restore access to your account. With the \
-                 consent of a second officer, they can read your personal vault.",
+            (MailLanguage::En, Self::AccessRecoveryRequested) => (
+                "Your organization wants to open your workspace",
+                "A trustee of your organization asked to open your workspace. The records in it \
+                 belong to the organization. Your personal vault is not part of this and cannot be \
+                 opened this way.",
             ),
-            (MailLanguage::En, Self::RecoveryApproved) => (
-                "Restoring access to your account was approved",
-                "A second officer of your organization agreed. The first one can now read your \
-                 personal vault and give you a code for a new master password.",
+            (MailLanguage::En, Self::AccessRecoveryOpened) => (
+                "Your organization opened your workspace",
+                "A trustee of your organization can now read the records in your workspace for a \
+                 limited time. Your personal vault is not part of this.",
             ),
             (MailLanguage::En, Self::CertificateExpires) => (
                 "The certificate of your vault expires soon",
@@ -146,16 +147,16 @@ impl Text {
                 "Browsers and applications refuse to open the vault, because its certificate \
                  expired:",
             ),
-            (MailLanguage::Ru, Self::RecoveryRequested) => (
-                "Кто-то хочет восстановить доступ к вашему аккаунту",
-                "Доверенное лицо вашей организации запросило восстановление доступа к вашему \
-                 аккаунту. С согласия второго доверенного лица оно сможет прочитать ваше личное \
-                 хранилище.",
+            (MailLanguage::Ru, Self::AccessRecoveryRequested) => (
+                "Организация хочет открыть ваше рабочее пространство",
+                "Доверенное лицо вашей организации запросило доступ к вашему рабочему \
+                 пространству. Записи в нём принадлежат организации. Личного хранилища это не \
+                 касается, и открыть его таким способом нельзя.",
             ),
-            (MailLanguage::Ru, Self::RecoveryApproved) => (
-                "Восстановление доступа к вашему аккаунту одобрено",
-                "Второе доверенное лицо вашей организации согласилось. Теперь первое может \
-                 прочитать ваше личное хранилище и передать вам код для нового мастер-пароля.",
+            (MailLanguage::Ru, Self::AccessRecoveryOpened) => (
+                "Организация открыла ваше рабочее пространство",
+                "Доверенное лицо вашей организации на ограниченное время может читать записи в \
+                 вашем рабочем пространстве. Личного хранилища это не касается.",
             ),
             (MailLanguage::Ru, Self::CertificateExpires) => (
                 "Сертификат вашего хранилища скоро истечёт",
@@ -254,13 +255,13 @@ impl Text {
                 "Если это были не вы, сейчас же смените мастер-пароль и сообщите администратору. \
                  Откройте хранилище как обычно: ссылки в этом письме нет намеренно."
             }
-            (MailLanguage::En, Self::RecoveryRequested | Self::RecoveryApproved) => {
-                "If you did not ask for this, sign in, cancel it in the settings of the \
-                 organization and tell an owner at once. This message contains no link on purpose."
+            (MailLanguage::En, Self::AccessRecoveryRequested | Self::AccessRecoveryOpened) => {
+                "The settings of the organization show who asked, who approved and why. If you have \
+                 doubts, talk to an owner. This message contains no link on purpose."
             }
-            (MailLanguage::Ru, Self::RecoveryRequested | Self::RecoveryApproved) => {
-                "Если вы об этом не просили, войдите, отмените запрос в настройках организации и \
-                 сразу сообщите владельцу. Ссылки в этом письме нет намеренно."
+            (MailLanguage::Ru, Self::AccessRecoveryRequested | Self::AccessRecoveryOpened) => {
+                "В настройках организации видно, кто запросил доступ, кто одобрил и почему. Если \
+                 есть сомнения, поговорите с владельцем. Ссылки в этом письме нет намеренно."
             }
             (MailLanguage::En, _) => {
                 "If this was not you, tell an administrator at once. Open the vault as usual, this \
@@ -561,8 +562,8 @@ async fn collect_notices(pool: &PgPool) -> Result<(), sqlx::Error> {
          WHERE id > $1 AND id <= $2 AND at > now() - interval '1 day'
            AND kind IN ('passwordChanged', 'recoveryCodeRenewed', 'accountRecovered',
             'factorsChanged', 'factorsReset', 'wrongSecondFactor', 'backupCodeUsed',
-            'connectionCodeUsed', 'companySignInMissing', 'recoveryRequested',
-            'recoveryApproved')
+            'connectionCodeUsed', 'companySignInMissing', 'accessRecoveryRequested',
+            'accessRecoveryOpened')
          ORDER BY id",
     )
     .bind(last)
@@ -576,8 +577,8 @@ async fn collect_notices(pool: &PgPool) -> Result<(), sqlx::Error> {
             "INSERT INTO mail_notices (event_id, account_id, kind, at)
              SELECT e.id, a.id, e.kind, e.at FROM events e
              JOIN accounts a ON NOT a.disabled
-                AND a.id = CASE WHEN e.kind IN ('factorsReset', 'recoveryRequested',
-                    'recoveryApproved') THEN e.subject_id ELSE e.actor_id END
+                AND a.id = CASE WHEN e.kind IN ('factorsReset', 'accessRecoveryRequested',
+                    'accessRecoveryOpened') THEN e.subject_id ELSE e.actor_id END
              WHERE e.id = $1
                AND NOT (e.kind IN ('wrongSecondFactor', 'companySignInMissing')
                 AND EXISTS (SELECT 1 FROM mail_notices n

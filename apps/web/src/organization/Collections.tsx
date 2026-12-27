@@ -19,10 +19,13 @@ export function Collections(props: SectionProps) {
   const [saved, setSaved] = useState(false);
   const [person, setPerson] = useState('');
   const branches = treeOf(
-    [...details.collections].sort((a, b) =>
-      names.collection(a.id).localeCompare(names.collection(b.id)),
-    ),
+    details.collections
+      .filter(({ workspaceOf }) => workspaceOf === null)
+      .sort((a, b) => names.collection(a.id).localeCompare(names.collection(b.id))),
   );
+  const owned = details.collections
+    .filter(({ workspaceOf }) => workspaceOf !== null)
+    .sort((a, b) => names.collection(a.id).localeCompare(names.collection(b.id)));
   const access = new Map(combine(details.reasons, 'collection').map((entry) => [entry.id, entry]));
   const ofPerson = combine(
     details.reasons.filter((reason) => reason.account === person),
@@ -84,6 +87,31 @@ export function Collections(props: SectionProps) {
       {(isManager || parents.length > 0) && (
         <Create {...props} isManager={isManager} parents={parents} />
       )}
+      {owned.length > 0 && (
+        <>
+          <h2>{t('organization.workspaceList')}</h2>
+          <p className="hint">{t('organization.workspacesHint')}</p>
+          <ul>
+            {owned.map((item) => (
+              <li key={item.id}>
+                <span className="entry-text">
+                  <b>{names.collection(item.id)}</b>
+                  {item.closed && <span>{t('organization.closed')}</span>}
+                  <span>
+                    {combine(access.get(item.id)?.reasons ?? [], 'account')
+                      .map((entry) => names.person(entry.id))
+                      .join(', ') || t('organization.nobody')}
+                  </span>
+                </span>
+                {/* Nobody can take a workspace away while somebody uses it. */}
+                {item.closed && organization.role === 'owner' && (
+                  <Removal {...props} collection={item.id} />
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {details.collections.length > 0 && (
         <>
           <h2>{t('organization.effectiveOf')}</h2>
@@ -139,9 +167,13 @@ function Reasons({
       {reasons
         .map((reason) =>
           [
-            reason.group === null
-              ? t('organization.direct')
-              : t('organization.viaGroup', { name: names.group(reason.group) }),
+            reason.kind === 'workspace'
+              ? t('organization.viaWorkspace')
+              : reason.kind === 'recovery'
+                ? t('organization.viaRecovery')
+                : reason.group === null
+                  ? t('organization.direct')
+                  : t('organization.viaGroup', { name: names.group(reason.group) }),
             reason.source !== reason.collection &&
               t('organization.from', { name: names.collection(reason.source) }),
           ]
@@ -278,11 +310,8 @@ interface CollectionProps extends SectionProps {
 }
 
 function Collection(props: CollectionProps) {
-  const { vault, organization, server, details, names, onChanged, collection } = props;
+  const { vault, organization, details, names, collection } = props;
   const { t } = useTranslation();
-  const confirmed = useConfirmed(vault.security);
-  const [removing, setRemoving] = useState(false);
-  const [withRecords, setWithRecords] = useState(false);
   const isOwner = organization.role === 'owner';
   const shares = vault.collections().some(({ id, shares }) => id === collection && shares);
   const people = combine(
@@ -312,49 +341,69 @@ function Collection(props: CollectionProps) {
           </li>
         ))}
       </ul>
-      {(shares || isOwner) &&
-        (removing ? (
-          <Question
-            text={t('organization.removeCollectionQuestion', {
-              name: names.collection(collection),
-            })}
-            label={t('organization.removeCollection')}
-            onCancel={() => {
-              setRemoving(false);
-            }}
-            onConfirm={() =>
-              void confirmed.run(async () => {
-                await server.removeCollection(collection, withRecords);
-                await onChanged();
-              })
-            }
-          >
-            {isOwner && (
-              <label className="choice">
-                <input
-                  type="checkbox"
-                  checked={withRecords}
-                  onChange={(event) => {
-                    setWithRecords(event.target.checked);
-                  }}
-                />
-                {t('organization.withRecords')}
-              </label>
-            )}
-          </Question>
-        ) : (
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => {
-              setRemoving(true);
-            }}
-          >
-            {t('organization.removeCollection')}
-          </button>
-        ))}
-      {confirmed.status}
+      {(shares || isOwner) && <Removal {...props} />}
     </div>
+  );
+}
+
+function Removal({
+  vault,
+  organization,
+  server,
+  names,
+  onChanged,
+  collection,
+}: SectionProps & { collection: string }) {
+  const { t } = useTranslation();
+  const confirmed = useConfirmed(vault.security);
+  const [removing, setRemoving] = useState(false);
+  const [withRecords, setWithRecords] = useState(false);
+  const isOwner = organization.role === 'owner';
+
+  return (
+    <>
+      {removing ? (
+        <Question
+          text={t('organization.removeCollectionQuestion', {
+            name: names.collection(collection),
+          })}
+          label={t('organization.removeCollection')}
+          onCancel={() => {
+            setRemoving(false);
+          }}
+          onConfirm={() =>
+            void confirmed.run(async () => {
+              await server.removeCollection(collection, withRecords);
+              await onChanged();
+            })
+          }
+        >
+          {isOwner && (
+            <label className="choice">
+              <input
+                type="checkbox"
+                checked={withRecords}
+                onChange={(event) => {
+                  setWithRecords(event.target.checked);
+                }}
+              />
+              {t('organization.withRecords')}
+            </label>
+          )}
+        </Question>
+      ) : (
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            setRemoving(true);
+          }}
+        >
+          {t('organization.removeCollection')}
+        </button>
+      )}
+      {confirmed.status}
+    </>
   );
 }
 

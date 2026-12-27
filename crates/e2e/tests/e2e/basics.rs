@@ -438,6 +438,7 @@ async fn accounts_cannot_reach_each_other(pool: PgPool) {
         organizations: Vec::new(),
         shared: Vec::new(),
         joining: Vec::new(),
+        personal_vault_allowed: true,
         collections: alice.fetch().await.collections,
         records: hers,
     };

@@ -6,11 +6,14 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::{Attachment, Field, FieldKind, Item, ItemKind, OtpError, TotpConfig};
+use crate::{Attachment, Field, FieldKind, Item, ItemKind, OtpError, SecretVersions, TotpConfig};
 
 const VERSION: u32 = 1;
 /// Only for records with attachments: older clients would lose them when they save.
 const VERSION_WITH_ATTACHMENTS: u32 = 2;
+/// Only for records whose secrets are older than their last change: older clients would forget
+/// that somebody knows them.
+const VERSION_WITH_SECRET_VERSIONS: u32 = 3;
 
 /// Why a decrypted record could not be read. Never contains its content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -26,6 +29,7 @@ pub enum DocumentError {
 type Secret = Zeroizing<String>;
 
 #[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Document {
     version: u32,
     kind: ItemKind,
@@ -39,6 +43,31 @@ struct Document {
     notes: Option<Secret>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     attachments: Vec<DocumentAttachment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    secret_versions: Option<DocumentSecretVersions>,
+}
+
+impl Document {
+    /// Exactly one for each content, so that nothing can hide in an earlier one.
+    fn expected_version(&self) -> u32 {
+        if self.secret_versions.is_some() {
+            VERSION_WITH_SECRET_VERSIONS
+        } else if self.attachments.is_empty() {
+            VERSION
+        } else {
+            VERSION_WITH_ATTACHMENTS
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct DocumentSecretVersions {
+    fields: Vec<u32>,
+    otps: Vec<u32>,
+    attachments: Vec<u32>,
+    notes: u32,
+    concealed: Vec<bool>,
+    notes_secret: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -81,12 +110,8 @@ fn plains(texts: Vec<Secret>) -> Vec<String> {
 impl Item {
     /// Encodes the record for encryption.
     pub fn to_document(&self) -> Result<Zeroizing<Vec<u8>>, DocumentError> {
-        let document = Document {
-            version: if self.attachments.is_empty() {
-                VERSION
-            } else {
-                VERSION_WITH_ATTACHMENTS
-            },
+        let mut document = Document {
+            version: VERSION,
             kind: self.kind,
             title: secret(&self.title),
             urls: secrets(&self.urls),
@@ -121,7 +146,18 @@ impl Item {
                     key: secret(file.key.expose_secret()),
                 })
                 .collect(),
+            secret_versions: (self.secret_versions.clone()).map(|versions| {
+                DocumentSecretVersions {
+                    fields: versions.fields,
+                    otps: versions.otps,
+                    attachments: versions.attachments,
+                    notes: versions.notes,
+                    concealed: versions.concealed,
+                    notes_secret: versions.notes_secret,
+                }
+            }),
         };
+        document.version = document.expected_version();
         serde_json::to_vec(&document)
             .map(Zeroizing::new)
             .map_err(|_| DocumentError::Malformed)
@@ -132,12 +168,11 @@ impl Item {
         let malformed = |_| DocumentError::Malformed;
         // The version comes first: newer documents may look different.
         let VersionOnly { version } = serde_json::from_slice(bytes).map_err(malformed)?;
-        if version != VERSION && version != VERSION_WITH_ATTACHMENTS {
+        if !(VERSION..=VERSION_WITH_SECRET_VERSIONS).contains(&version) {
             return Err(DocumentError::UnsupportedVersion);
         }
         let document: Document = serde_json::from_slice(bytes).map_err(malformed)?;
-        // Exactly one version for each content, so that nothing can hide in the first one.
-        if document.attachments.is_empty() == (version == VERSION_WITH_ATTACHMENTS) {
+        if version != document.expected_version() {
             return Err(DocumentError::Malformed);
         }
         let attachments: Option<Vec<_>> = document
@@ -159,7 +194,7 @@ impl Item {
             .iter()
             .map(|uri| TotpConfig::from_uri(uri))
             .collect();
-        Ok(Self {
+        let item = Self {
             kind: document.kind,
             title: plain(document.title),
             urls: plains(document.urls),
@@ -181,7 +216,20 @@ impl Item {
             favorite: document.favorite,
             notes: document.notes.map(|notes| plain(notes).into()),
             attachments: attachments.ok_or(DocumentError::Malformed)?,
-        })
+            secret_versions: document.secret_versions.map(|versions| SecretVersions {
+                fields: versions.fields,
+                otps: versions.otps,
+                attachments: versions.attachments,
+                notes: versions.notes,
+                concealed: versions.concealed,
+                notes_secret: versions.notes_secret,
+            }),
+        };
+        let versions = item.secret_versions.as_ref();
+        if versions.is_some_and(|versions| !versions.fits(&item)) {
+            return Err(DocumentError::Malformed);
+        }
+        Ok(item)
     }
 }
 
@@ -217,6 +265,7 @@ mod tests {
             favorite: true,
             notes: Some("line 1\nline 2".to_owned().into()),
             attachments: Vec::new(),
+            secret_versions: None,
         };
         let bytes = item.to_document().unwrap();
         let read = Item::from_document(&bytes).unwrap();
@@ -265,10 +314,32 @@ mod tests {
     }
 
     #[test]
+    fn versions_of_secrets_change_the_version() {
+        let mut item = Item::from_document(
+            br#"{"version":1,"kind":"secureNote","title":"a","urls":[],"fields":[{"name":"password","value":"b","concealed":true}],"otps":[],"tags":[],"favorite":false,"notes":null}"#,
+        )
+        .unwrap();
+        item.follow(&item.clone(), 1, 2);
+        let written = String::from_utf8(item.to_document().unwrap().to_vec()).unwrap();
+        assert!(written.starts_with(r#"{"version":3,"#));
+        let read = Item::from_document(written.as_bytes()).unwrap();
+        assert_eq!(read.secret_versions, item.secret_versions);
+        assert_eq!(read.oldest_secret(2), Some(1));
+        for damaged in [
+            written.replace(r#""version":3"#, r#""version":1"#),
+            written.replace(r#""fields":[1]"#, r#""fields":[1,1]"#),
+        ] {
+            assert_ne!(damaged, written);
+            let error = Item::from_document(damaged.as_bytes()).unwrap_err();
+            assert_eq!(error, DocumentError::Malformed);
+        }
+    }
+
+    #[test]
     fn reports_newer_and_malformed_documents() {
         for (bytes, error) in [
             (
-                r#"{"version":3,"other":[]}"#,
+                r#"{"version":4,"other":[]}"#,
                 DocumentError::UnsupportedVersion,
             ),
             (r#"{"version":1}"#, DocumentError::Malformed),

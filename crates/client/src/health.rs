@@ -30,7 +30,7 @@ pub struct Finding {
     pub insecure_url: bool,
     /// Not changed for a year.
     pub old: bool,
-    /// Not changed since someone who could read it lost access.
+    /// A secret is still the same as when someone who could read it lost access.
     pub exposed: bool,
 }
 
@@ -59,12 +59,13 @@ fn site(url: &str) -> String {
         .to_lowercase()
 }
 
-/// Checks all records that have a password. `now` and the times are Unix seconds.
+/// Checks all records that have a password, and warns about any exposed secret. `now` and the
+/// times are Unix seconds.
 pub(crate) fn check<'a>(records: impl Iterator<Item = Record<'a>>, now: i64) -> Vec<Finding> {
     // Hashes, so that no further copies of the passwords appear in memory.
     let records: Vec<_> = records
         .filter_map(|record| {
-            let password = value(record.item, "password")?;
+            let password = value(record.item, "password").or(record.exposed.then_some(""))?;
             let hash: [u8; 32] = Sha256::digest(password.as_bytes()).into();
             Some((record, password, hash))
         })
@@ -75,7 +76,10 @@ pub(crate) fn check<'a>(records: impl Iterator<Item = Record<'a>>, now: i64) -> 
         let site = site(item.urls.first()?);
         Some((site, value(item, "username")?.to_lowercase()))
     };
-    for (Record { item, .. }, _, hash) in &records {
+    for (Record { item, .. }, password, hash) in &records {
+        if password.is_empty() {
+            continue;
+        }
         *uses.entry(*hash).or_default() += 1;
         if let Some(login) = login(item) {
             *logins.entry(login).or_default() += 1;
@@ -85,6 +89,18 @@ pub(crate) fn check<'a>(records: impl Iterator<Item = Record<'a>>, now: i64) -> 
         .iter()
         .map(|(record, password, hash)| {
             let item = record.item;
+            if password.is_empty() {
+                return Finding {
+                    record: record.id,
+                    weak: false,
+                    reused: 0,
+                    duplicate: false,
+                    without_otp: false,
+                    insecure_url: false,
+                    old: false,
+                    exposed: true,
+                };
+            }
             let mut related: Vec<&str> = vec![&item.title];
             related.extend(value(item, "username"));
             related.extend(item.urls.iter().map(String::as_str));

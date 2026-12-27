@@ -96,5 +96,9 @@ strip = "symbols"
 opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
 [profile.dev.package.curve25519-dalek]
 opt-level = 3

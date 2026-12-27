@@ -4,6 +4,7 @@ import type {
   Administration,
   BackupState,
   IdentityProvider,
+  PersonalVaultUse,
   Policies,
   SystemState,
 } from './types.ts';
@@ -65,6 +66,9 @@ export function administration(send: Send): Administration {
     },
     async unlinkCompany(account) {
       await send('DELETE', `/api/admin/accounts/${account}/identities`);
+    },
+    async personalVaults() {
+      return JSON.parse(await send('GET', '/api/admin/personal-vaults')) as PersonalVaultUse;
     },
     async setPolicies(policies) {
       await send('PUT', '/api/admin/policies', JSON.stringify(policies));

@@ -168,11 +168,14 @@ const PURPOSE = {
   invitationVouch: 20,
   membershipCertificate: 21,
   previousCollectionKey: 22,
-  recoveryStatement: 23,
-  recoveryKeyGrant: 24,
-  recoveryKeyGrantSignature: 25,
-  accountKeyEscrow: 26,
-  accountKeyEscrowSignature: 27,
+  // 23 to 27 belonged to ADR 0019 and are not used any more.
+  corporateRecoveryStatement: 28,
+  trusteeKeyGrant: 29,
+  trusteeKeyGrantSignature: 30,
+  previousRecoveryKey: 31,
+  previousRecoveryKeySignature: 32,
+  collectionEscrow: 33,
+  collectionEscrowSignature: 34,
 };
 const context = (purpose, ...fields) =>
   Buffer.concat([Buffer.from('cyphrnex'), Buffer.from([FORMAT, PURPOSE[purpose]]), ...fields]);
@@ -304,8 +307,11 @@ function sealAndSign(purpose, fields, recipientSeed, senderKeySeed, key) {
 const recovery = fill(0xf1, 16);
 const recoverySeed = fill(0x0f, 32);
 const recoveryFields = [organization, recovery];
-// The officers in ascending order.
-const officersHash = sha256(Buffer.concat([account, member]));
+const previousRecovery = fill(0xf2, 16);
+const previousRecoverySeed = fill(0x1f, 32);
+const approvals = 2;
+// The trustees in ascending order.
+const trusteesHash = sha256(Buffer.concat([account, member]));
 
 const vectors = {
   account: hex(account),
@@ -424,34 +430,49 @@ const vectors = {
   ),
   recovery: hex(recovery),
   recoveryPublicKey: hex(publicBytes(privateKey('x25519', recoverySeed))),
-  recoveryStatement: hex(
+  previousRecovery: hex(previousRecovery),
+  previousRecoveryPublicKey: hex(publicBytes(privateKey('x25519', previousRecoverySeed))),
+  approvals,
+  corporateRecoveryStatement: hex(
     crypto.sign(
       null,
       context(
-        'recoveryStatement',
+        'corporateRecoveryStatement',
         ...recoveryFields,
         publicBytes(privateKey('x25519', recoverySeed)),
-        officersHash,
+        trusteesHash,
+        Buffer.from([approvals]),
+        Buffer.from([1]),
+        previousRecovery,
       ),
       privateKey('ed25519', organizationSeed),
     ),
   ),
-  recoveryKeyGrant: hex(
+  trusteeKeyGrant: hex(
     sealAndSign(
-      'recoveryKeyGrant',
+      'trusteeKeyGrant',
       [...recoveryFields, account, member],
       sealingSeed,
       senderSeed,
       recoverySeed,
     ),
   ),
-  accountKeyEscrow: hex(
+  previousRecoveryKey: hex(
     sealAndSign(
-      'accountKeyEscrow',
-      [...recoveryFields, ...accountFields],
+      'previousRecoveryKey',
+      [...recoveryFields, previousRecovery, member],
       recoverySeed,
-      signingSeed,
-      accountKey,
+      senderSeed,
+      previousRecoverySeed,
+    ),
+  ),
+  collectionEscrow: hex(
+    sealAndSign(
+      'collectionEscrow',
+      [...recoveryFields, ...collectionFields, member],
+      recoverySeed,
+      senderSeed,
+      collectionKey,
     ),
   ),
 };

@@ -45,6 +45,13 @@ pub enum ClientError {
     /// The invitation link is damaged or meant for someone else.
     #[error("the invitation link is invalid")]
     InvalidInvitation,
+    /// No place accepts new records: personal vaults are switched off, and there is no
+    /// workspace yet.
+    #[error("there is no place for new records")]
+    NoPlace,
+    /// Personal vaults are switched off. What is there can be read, exported and moved.
+    #[error("personal vaults are switched off")]
+    PersonalVaultDisabled,
     /// The record has no title.
     #[error("the record needs a title")]
     MissingTitle,

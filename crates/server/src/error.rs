@@ -44,6 +44,10 @@ pub(crate) enum ApiError {
     LastAdministrator,
     /// Records or collections would be lost.
     NotEmpty,
+    /// Nobody could ever open the workspace of the person again.
+    WorkspaceNotRecoverable,
+    /// A rule prohibits personal vaults.
+    PersonalVaultDisabled,
     Conflict,
     /// Larger than the rules allow.
     FileTooLarge,
@@ -77,6 +81,8 @@ impl ApiError {
             Self::LastManager => (StatusCode::CONFLICT, "lastManager"),
             Self::FileTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "fileTooLarge"),
             Self::StorageFull => (StatusCode::CONFLICT, "storageFull"),
+            Self::WorkspaceNotRecoverable => (StatusCode::CONFLICT, "workspaceNotRecoverable"),
+            Self::PersonalVaultDisabled => (StatusCode::FORBIDDEN, "personalVaultDisabled"),
             Self::NotEmpty => (StatusCode::CONFLICT, "notEmpty"),
             Self::LastAdministrator => (StatusCode::CONFLICT, "lastAdministrator"),
             Self::Conflict => (StatusCode::CONFLICT, "conflict"),

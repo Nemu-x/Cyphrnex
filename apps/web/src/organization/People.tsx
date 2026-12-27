@@ -1,16 +1,19 @@
-import { roles, type MemberEntry, type Role } from '@cyphrnex/api-client';
+import { roles, type Role } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { useCopy } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
 import { useConfirmed } from '../useConfirmed.tsx';
-import { Question } from './Question.tsx';
+import { Offboarding } from './Offboarding.tsx';
 import type { SectionProps } from './Organizations.tsx';
 import { useAccessChange } from './useAccessChange.tsx';
 import { usePlatform } from '../platform.ts';
 
-export function People({ vault, organization, server, details, names, onChanged }: SectionProps) {
+export function People(props: SectionProps) {
+  const { vault, organization, server, details, names, onChanged } = props;
   const { t } = useTranslation();
-  const [removing, setRemoving] = useState<MemberEntry | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const isOwner = organization.role === 'owner';
+  const leaving = details.members.find(({ account }) => account === removing);
   const confirmed = useConfirmed(vault.security);
   const change = useAccessChange(vault.security, names, onChanged);
   const busy = confirmed.busy || change.busy;
@@ -85,23 +88,21 @@ export function People({ vault, organization, server, details, names, onChanged 
         </>
       )}
       <h2>{t('organization.members')}</h2>
-      {removing && (
-        <Question
-          text={t('organization.removeQuestion', { email: removing.email })}
-          label={`${t('organization.removeMember')}: ${removing.email}`}
-          onCancel={() => {
+      {isOwner && <p className="hint">{t('organization.dutiesHint')}</p>}
+      {leaving && (
+        <Offboarding
+          key={leaving.account}
+          {...props}
+          member={leaving}
+          onClose={() => {
             setRemoving(null);
-          }}
-          onConfirm={() => {
-            setRemoving(null);
-            void run(() => server.removeMember(removing.account));
           }}
         />
       )}
       {change.status}
       <ul>
         {details.members.map((member) => {
-          const { account, email, role, suspended, disabled } = member;
+          const { account, email, role, suspended, disabled, duties } = member;
           const canManage = account !== vault.account && manageable.includes(role);
           return (
             <li key={account}>
@@ -112,6 +113,8 @@ export function People({ vault, organization, server, details, names, onChanged 
                     !canManage && t(`role.${role}`),
                     suspended && t('organization.suspended'),
                     disabled && t('admin.disabled'),
+                    !isOwner && duties.securityOfficer && t('organization.securityOfficer'),
+                    !isOwner && duties.auditor && t('organization.auditor'),
                     account === vault.account && t('admin.you'),
                   ]
                     .filter(Boolean)
@@ -158,12 +161,31 @@ export function People({ vault, organization, server, details, names, onChanged 
                     disabled={busy}
                     aria-label={`${t('organization.removeMember')}: ${email}`}
                     onClick={() => {
-                      setRemoving(member);
+                      setRemoving(account);
                     }}
                   >
                     {t('organization.removeMember')}
                   </button>
                 </>
+              )}
+              {isOwner && (
+                <fieldset className="duties" aria-label={t('organization.duties', { email })}>
+                  {(['securityOfficer', 'auditor'] as const).map((duty) => (
+                    <label key={duty} className="choice">
+                      <input
+                        type="checkbox"
+                        checked={duties[duty]}
+                        disabled={busy}
+                        onChange={(event) =>
+                          void run(() =>
+                            server.setDuties(account, { ...duties, [duty]: event.target.checked }),
+                          )
+                        }
+                      />
+                      {t(`organization.${duty}`)}
+                    </label>
+                  ))}
+                </fieldset>
               )}
             </li>
           );

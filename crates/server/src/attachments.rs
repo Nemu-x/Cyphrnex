@@ -133,6 +133,9 @@ pub(crate) async fn upload(
         .execute(&mut *transaction)
         .await?;
     let collection = Access::to_write(&mut transaction, &account, collection).await?;
+    collection
+        .accepts_records(&mut transaction, &account)
+        .await?;
     let policies = policies::load(&mut transaction).await?;
     let largest = u64::from(policies.attachment_mib) * MIB;
     if data.is_empty() {

@@ -65,7 +65,7 @@ export function Panel({ vault, onLock }: Props) {
   const writable = new Set(
     vault
       .collections()
-      .filter(({ writes }) => writes)
+      .filter(({ accepts }) => accepts)
       .map(({ id }) => id),
   );
 

@@ -3,6 +3,7 @@ import {
   errorCode,
   recordKinds,
   type Accounts,
+  type CollectionSummary,
   type ErrorCode,
   type LockedVault,
   type OpenVault,
@@ -23,7 +24,7 @@ import {
   type RecordOrder,
   type View,
 } from '@cyphrnex/vault-ui';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Administration } from './Administration.tsx';
 import { Authenticator } from './Authenticator.tsx';
 import { BulkActions } from './BulkActions.tsx';
@@ -301,7 +302,37 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
   const kinds = recordKinds.filter((kind) => active.some((record) => record.kind === kind));
   const collections = vault.collections();
   const collectionNames = useCollectionNames(vault);
-  const shared = collections.filter((collection) => collection.organization !== null);
+  const ofOrganizations = collections.filter((collection) => collection.organization !== null);
+  const workspaces = collections.filter(({ workspaceOf }) => workspaceOf === vault.account);
+  // The same name for the workspaces of several organizations would say nothing.
+  const shortName = (known: CollectionSummary) =>
+    workspaces.length > 1 && workspaces.includes(known)
+      ? collectionNames.full(known)
+      : collectionNames.name(known);
+  const recovered = collections.filter(({ recoveredUntil }) => recoveredUntil !== null);
+  const places = [
+    {
+      title: 'own' as const,
+      icon: 'folder' as const,
+      collections: [
+        ...workspaces,
+        // Without the right to use it, an empty one would only confuse.
+        ...collections.filter(
+          ({ id, organization, accepts }) =>
+            organization === null &&
+            (accepts || records.some(({ collection }) => collection === id)),
+        ),
+      ],
+    },
+    {
+      title: 'shared' as const,
+      icon: 'people' as const,
+      collections: ofOrganizations.filter(
+        (known) => !workspaces.includes(known) && !recovered.includes(known),
+      ),
+    },
+    { title: 'recovered' as const, icon: 'clock' as const, collections: recovered },
+  ];
   const viewed = view.by === 'collection' ? view.collection : '';
 
   async function refresh() {
@@ -382,16 +413,20 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
           </button>
         </div>
         <div className="nav-secondary">
-          {shared.length > 0 && <h2>{t('organization.collections')}</h2>}
-          {shared.length > 0 &&
-            treeOf(collections).map(({ item, depth }) =>
-              navItem(
-                collectionNames.name(item),
-                item.organization === null ? 'lock' : 'people',
-                { by: 'collection', collection: item.id },
-                depth,
-              ),
-            )}
+          {ofOrganizations.length > 0 &&
+            places.map(({ title, collections: listed, icon }) => (
+              <Fragment key={title}>
+                {listed.length > 0 && <h2>{t(`nav.${title}`)}</h2>}
+                {treeOf(listed).map(({ item, depth }) =>
+                  navItem(
+                    shortName(item),
+                    item.organization === null ? 'lock' : icon,
+                    { by: 'collection', collection: item.id },
+                    depth,
+                  ),
+                )}
+              </Fragment>
+            ))}
           {kinds.length > 0 && <h2>{t('nav.types')}</h2>}
           {kinds.map((kind) =>
             navItem(t(`kind.${kind}`), templates[kind].icon, { by: 'kind', kind }),
@@ -454,6 +489,9 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
         <Report
           vault={vault}
           records={records}
+          onChanged={() => {
+            setRecords(vault.records());
+          }}
           onSelect={(id) => {
             show('vault');
             setView({ by: 'all' });
@@ -521,8 +559,8 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
               // Changes nobody saved yet must not be lost.
               if (!editing) void refresh();
             }}
-            collections={shared.length > 0 ? collections : []}
-            nameOf={collectionNames.name}
+            collections={ofOrganizations.length > 0 ? collections : []}
+            nameOf={shortName}
             collection={viewed}
             onCollectionChange={(collection) => {
               setView(collection ? { by: 'collection', collection } : { by: 'all' });

@@ -6,17 +6,18 @@
 
 mod account;
 mod attachment;
+mod corporate;
 mod error;
 mod health;
 mod import;
 mod organization;
 mod qr;
-mod recovery;
 mod rotation;
 mod vault;
 
 pub use account::{PasswordChange, Recovery, Registration, SignIn, Unlock, renew_recovery_code};
 pub use attachment::{AttachmentSummary, SealedFile};
+pub use corporate::{RecoverySummary, Trustee};
 pub use cyphrnex_migration::ParseError;
 pub use cyphrnex_protocol as protocol;
 pub use cyphrnex_vault::{
@@ -29,7 +30,6 @@ pub use import::{
 };
 pub use organization::{Invitation, NewInvitation, OrganizationSummary, Person, Request, Upkeep};
 pub use qr::{QrDrawing, draw_qr_code, read_qr_codes};
-pub use recovery::{Officer, RecoverySummary, RequestSummary};
 pub use vault::{
     Change, CollectionSummary, Draft, DraftAttachment, DraftField, DraftOtp, FieldSummary,
     HistoryView, LoadReport, OtpSummary, PreparedSave, Revision, Summary, Vault,

@@ -34,7 +34,6 @@ use crate::{
     error::ApiError,
     events::{Event, Kind},
     limits::Attempts,
-    recovery,
     secret::Purpose,
     session::{ConfirmedAccount, NewToken},
 };
@@ -539,7 +538,6 @@ pub(crate) async fn credentials_changed(
         .execute(&mut *connection)
         .await?;
     connection::withdraw(&mut *connection, account.id).await?;
-    recovery::cancel_all(&mut *connection, account.id).await?;
     account.replace_token(connection).await
 }
 

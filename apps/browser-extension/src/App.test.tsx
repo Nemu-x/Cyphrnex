@@ -16,7 +16,7 @@ import type { PageRequest } from './fill.ts';
 const PASSWORD = 'synthetic master password';
 const SITE = 'https://portal.example.test';
 const shared = { ...fakePersonal, id: 'shared', organization: 'org', name: 'Shared' };
-const readOnly = { ...shared, id: 'read-only', name: 'Read only', writes: false };
+const readOnly = { ...shared, id: 'read-only', name: 'Read only', writes: false, accepts: false };
 
 function login(extra: Partial<RecordDraft> = {}): Omit<RecordDraft, 'id'> {
   return {
@@ -232,7 +232,7 @@ describe('a login that others can read', () => {
     expect(select.value).toBe('');
     expect(screen.queryByText(/^Everyone with access/)).toBeNull();
     await user.selectOptions(select, 'New password of Team · alice in Shared');
-    screen.getByText('Everyone with access to “Shared” can read what you save.');
+    screen.getByText('Belongs to org. Everyone with access to “Shared” reads it.');
     await user.click(button('Update password'));
     await screen.findByText('Saved.');
     expect(passwordOf(vault, 'Team').password).toBe('private-secret');

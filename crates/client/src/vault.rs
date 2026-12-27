@@ -8,8 +8,8 @@ use cyphrnex_crypto::{
     unwrap_personal_key, unwrap_previous_key,
 };
 use cyphrnex_protocol::{
-    self as protocol, AddRecord, ExportRule, MAX_ATTACHMENTS, MAX_BATCH, MoveOne, MoveRecord,
-    SaveRecord, TrashRecord,
+    self as protocol, AddRecord, ExportRule, Handled, MAX_ATTACHMENTS, MAX_BATCH, MoveOne,
+    MoveRecord, SaveRecord, TrashRecord,
 };
 use cyphrnex_vault::{ExposeSecret, Field, FieldKind, Item, ItemKind, SecretString, TotpConfig};
 use serde::{Deserialize, Serialize};
@@ -112,7 +112,7 @@ pub struct Draft {
     /// pick values from a state that the person never saw.
     #[serde(default)]
     pub revision: Option<u64>,
-    /// Where a new record is created. The personal vault without it.
+    /// Where a new record is created. See [`Vault::place`] without it.
     #[serde(default)]
     pub collection: Option<Uuid>,
     /// Record type.
@@ -211,9 +211,24 @@ pub(crate) struct Shared {
     pub(crate) organization: Uuid,
     pub(crate) parent: Option<Uuid>,
     pub(crate) name_revision: u64,
+    /// Whether this account hands out keys. More than deciding who gets them, see
+    /// [`Shared::manages`].
     pub(crate) shares: bool,
     pub(crate) readers: Vec<protocol::Reader>,
     pub(crate) outdated: bool,
+    /// Whose workspace it is.
+    pub(crate) workspace_of: Option<Uuid>,
+    /// When the access of a corporate recovery ends.
+    pub(crate) recovered_until: Option<i64>,
+    pub(crate) sealed_for_recovery: bool,
+}
+
+impl Shared {
+    /// Whether this account decides who else has access. Neither the person of a workspace
+    /// nor a trustee does.
+    fn manages(&self) -> bool {
+        self.shares && self.workspace_of.is_none() && self.recovered_until.is_none()
+    }
 }
 
 impl OpenCollection {
@@ -265,8 +280,19 @@ pub struct CollectionSummary {
     pub name: String,
     /// Someone who lost access still knows the key, because it was not replaced yet.
     pub outdated: bool,
-    /// Whether records can be changed.
+    /// Whose workspace it is, or none for a shared collection and the personal vault.
+    pub workspace_of: Option<Uuid>,
+    /// When the access of a corporate recovery ends, as Unix time.
+    pub recovered_until: Option<i64>,
+    /// Whether the trustees of the organization can open it, as claimed by the server. Only
+    /// known to those who hand out its key.
+    pub recoverable: bool,
+    /// New records go here without another choice.
+    pub default: bool,
+    /// Whether records can be moved and deleted.
     pub writes: bool,
+    /// Whether records can be added and changed. The personal vault may be switched off.
+    pub accepts: bool,
     /// Whether access can be managed.
     pub shares: bool,
     /// Whether the organization allows to export the records.
@@ -275,8 +301,8 @@ pub struct CollectionSummary {
 
 pub(crate) struct Entry {
     pub(crate) collection: Uuid,
-    /// Someone who lost access since then may know this content.
-    exposed: bool,
+    /// Version of the collection key with which it is encrypted.
+    key_version: u32,
     revision: u64,
     pub(crate) item: Item,
     updated_at: i64,
@@ -294,6 +320,8 @@ pub struct Vault {
     signing_public: SigningPublicKey,
     pub(crate) organizations: BTreeMap<Uuid, OpenOrganization>,
     pub(crate) joining: Vec<String>,
+    /// Whether the server accepts new and changed records in the personal vault.
+    personal_vault_allowed: bool,
     pub(crate) collections: BTreeMap<Uuid, OpenCollection>,
     /// Collections with a key that was sealed for this account, but does not open.
     pub(crate) unusable: Vec<(Uuid, u32)>,
@@ -329,6 +357,7 @@ impl Vault {
             sealing,
             organizations: BTreeMap::new(),
             joining: Vec::new(),
+            personal_vault_allowed: true,
             collections: BTreeMap::new(),
             unusable: Vec::new(),
             seen_keys: HashMap::new(),
@@ -338,11 +367,6 @@ impl Vault {
             history: None,
             new_files: BTreeMap::new(),
         }
-    }
-
-    /// The own public key for signatures.
-    pub(crate) fn signing_public(&self) -> &SigningPublicKey {
-        &self.signing_public
     }
 
     pub(crate) fn account_key(&self) -> (&AccountKey, &AccountContext) {
@@ -381,6 +405,7 @@ impl Vault {
         }
         self.organizations.clear();
         self.joining.clone_from(&vault.joining);
+        self.personal_vault_allowed = vault.personal_vault_allowed;
         for organization in &vault.organizations {
             match self.open_organization(organization) {
                 Ok((open, rejected)) => {
@@ -486,7 +511,7 @@ impl Vault {
             .ok_or(ClientError::UntrustedServer)?;
         Ok(Entry {
             collection: record.collection,
-            exposed: record.key_version < collection.context.key_version,
+            key_version: record.key_version,
             revision: record.revision,
             item: Item::from_document(content.expose_secret())?,
             updated_at: record.updated_at,
@@ -509,6 +534,7 @@ impl Vault {
 
     /// All collections, the personal vault first.
     pub fn collections(&self) -> Vec<CollectionSummary> {
+        let default = self.default_place().ok();
         let mut collections: Vec<_> = self
             .collections
             .iter()
@@ -522,8 +548,19 @@ impl Vault {
                     .filter(|parent| self.collections.contains_key(parent)),
                 name: open.name.clone(),
                 outdated: open.shared.as_ref().is_some_and(|shared| shared.outdated),
+                workspace_of: open.shared.as_ref().and_then(|shared| shared.workspace_of),
+                recovered_until: open
+                    .shared
+                    .as_ref()
+                    .and_then(|shared| shared.recovered_until),
+                recoverable: open
+                    .shared
+                    .as_ref()
+                    .is_some_and(|shared| shared.sealed_for_recovery),
+                default: default == Some(id),
                 writes: open.writes,
-                shares: open.shared.as_ref().is_some_and(|shared| shared.shares),
+                accepts: self.accepts(open).is_ok(),
+                shares: open.shared.as_ref().is_some_and(Shared::manages),
                 exports: self.may_export(open),
             })
             .collect();
@@ -536,10 +573,14 @@ impl Vault {
         let Some(shared) = &collection.shared else {
             return true;
         };
+        // Trustees continue the work of somebody. They do not take it with them.
+        if shared.recovered_until.is_some() {
+            return false;
+        }
         let organization = self.organizations.get(&shared.organization);
         match organization.map(|organization| organization.export_rule) {
             Some(ExportRule::Everyone) => true,
-            Some(ExportRule::Managers) => shared.shares,
+            Some(ExportRule::Managers) => shared.manages(),
             Some(ExportRule::Nobody) | None => false,
         }
     }
@@ -559,9 +600,44 @@ impl Vault {
     ) -> Result<Uuid, ClientError> {
         match record {
             Some(record) => self.location(record).map(|(collection, _)| collection),
-            None => collection
-                .or_else(|| self.personal_collection())
-                .ok_or(ClientError::UntrustedServer),
+            None => collection.map_or_else(|| self.default_place(), Ok),
+        }
+    }
+
+    /// The personal vault, or the own workspace where that is switched off. Decided here, so
+    /// that the applications cannot differ, and never a collection that others read.
+    fn default_place(&self) -> Result<Uuid, ClientError> {
+        if self.personal_vault_allowed {
+            return self
+                .personal_collection()
+                .ok_or(ClientError::UntrustedServer);
+        }
+        let mut workspaces: Vec<_> = self
+            .collections
+            .iter()
+            .filter_map(|(id, open)| Some((*id, open.shared.as_ref()?, open.writes)))
+            .filter(|(_, shared, writes)| *writes && shared.workspace_of == Some(self.account))
+            .filter(|(_, shared, _)| shared.recovered_until.is_none())
+            .collect();
+        // First the organization because of which there is no personal vault.
+        workspaces.sort_by_key(|(_, shared, _)| {
+            let organization = self.organizations.get(&shared.organization);
+            organization.is_none_or(|organization| organization.personal_vaults)
+        });
+        workspaces
+            .first()
+            .map(|(id, _, _)| *id)
+            .ok_or(ClientError::NoPlace)
+    }
+
+    /// Whether new and changed records can be stored in a collection.
+    fn accepts(&self, collection: &OpenCollection) -> Result<(), ClientError> {
+        if collection.shared.is_none() && !self.personal_vault_allowed {
+            Err(ClientError::PersonalVaultDisabled)
+        } else if collection.writes {
+            Ok(())
+        } else {
+            Err(ClientError::NotAllowed)
         }
     }
 
@@ -673,8 +749,19 @@ impl Vault {
                 let entry = &self.entries[&record];
                 let revision = entry.revision + 1;
                 let mut item = entry.item.clone();
-                if change.apply(&mut item) {
-                    let body = self.seal(record, collection, revision, item)?.body;
+                let handled = change.handled.filter(|_| self.is_exposed(entry));
+                if change.apply(&mut item) || handled.is_some() {
+                    if handled.is_some() {
+                        item.renew_secrets();
+                    } else {
+                        item.follow(
+                            &entry.item,
+                            entry.key_version,
+                            self.key_version(collection)?,
+                        );
+                    }
+                    let mut body = self.seal(record, collection, revision, item)?.body;
+                    body.handled = handled;
                     messages.push(message(&AddRecord { record, body })?);
                 }
             }
@@ -727,12 +814,16 @@ impl Vault {
         let revision = stored.map_or(1, |entry| entry.revision + 1);
         let collection_id = match stored {
             Some(entry) => entry.collection,
-            None => draft
-                .collection
-                .or_else(|| self.personal_collection())
-                .ok_or(ClientError::UntrustedServer)?,
+            None => self.place(None, draft.collection)?,
         };
-        let item = apply(draft, stored.map(|entry| &entry.item), &self.new_files)?;
+        let mut item = apply(draft, stored.map(|entry| &entry.item), &self.new_files)?;
+        if let Some(entry) = stored {
+            item.follow(
+                &entry.item,
+                entry.key_version,
+                self.key_version(collection_id)?,
+            );
+        }
         if self.has_duplicate_otp(record, &item) {
             return Err(ClientError::DuplicateOtp);
         }
@@ -744,7 +835,8 @@ impl Vault {
         self.pending.remove(&record);
     }
 
-    /// Encrypts an item as the next revision of a record.
+    /// Encrypts an item as the next revision of a record. The caller has decided which of its
+    /// secrets are new, see [`Item::follow`].
     pub(crate) fn seal(
         &mut self,
         record: Uuid,
@@ -752,12 +844,13 @@ impl Vault {
         revision: u64,
         item: Item,
     ) -> Result<PreparedSave, ClientError> {
+        let key_version = self.key_version(collection_id)?;
         let body = self.encrypt(record, collection_id, revision, &item)?;
         self.pending.insert(
             record,
             Entry {
                 collection: collection_id,
-                exposed: false,
+                key_version,
                 revision,
                 item,
                 updated_at: 0,
@@ -771,6 +864,20 @@ impl Vault {
         })
     }
 
+    fn key_version(&self, collection: Uuid) -> Result<u32, ClientError> {
+        self.collections
+            .get(&collection)
+            .map(|open| open.context.key_version)
+            .ok_or(ClientError::UnknownRecord)
+    }
+
+    /// Whether somebody who lost access may know a secret of a record.
+    fn is_exposed(&self, entry: &Entry) -> bool {
+        let present = self.key_version(entry.collection);
+        let oldest = entry.item.oldest_secret(entry.key_version);
+        present.is_ok_and(|present| oldest.is_some_and(|oldest| oldest < present))
+    }
+
     fn encrypt(
         &self,
         record: Uuid,
@@ -782,9 +889,7 @@ impl Vault {
             .collections
             .get(&collection)
             .ok_or(ClientError::UnknownRecord)?;
-        if !collection.writes {
-            return Err(ClientError::NotAllowed);
-        }
+        self.accepts(collection)?;
         let data = EncryptedRecord::seal(
             &item.to_document()?,
             &RecordContext {
@@ -802,6 +907,8 @@ impl Vault {
             revision,
             data: data.into(),
             attachments: item.attachments.iter().map(|file| file.id).collect(),
+            secrets_key_version: item.oldest_secret(collection.context.key_version),
+            handled: None,
         })
     }
 
@@ -813,6 +920,21 @@ impl Vault {
             .get(&record)
             .filter(|entry| entry.deleted_at.is_none() && entry.collection != target)
             .ok_or(ClientError::UnknownRecord)?;
+        let source = &self.collections[&entry.collection];
+        // The records would get another owner. The server refuses it as well.
+        if let Some(shared) = &source.shared {
+            let target = self
+                .collections
+                .get(&target)
+                .and_then(|open| open.shared.as_ref());
+            let stays = target.is_some_and(|other| other.organization == shared.organization);
+            // Nor do trustees make their own access permanent.
+            let keeps = shared.recovered_until.is_some()
+                && target.is_some_and(|other| other.workspace_of.is_some());
+            if keeps || (!stays && !shared.manages()) {
+                return Err(ClientError::NotAllowed);
+            }
+        }
         let copy = Uuid::new_v4();
         let mut item = entry.item.clone();
         for file in &mut item.attachments {
@@ -825,6 +947,10 @@ impl Vault {
                 .file
                 .clone();
         }
+        // Somebody without access knows the present key as well, as long as it is not replaced.
+        let known = source.shared.as_ref().is_some_and(|shared| shared.outdated);
+        let present = (!known).then_some(source.context.key_version);
+        item.transfer(entry.key_version, present, self.key_version(target)?);
         Ok(MoveRecord {
             collection: target,
             record: copy,
@@ -924,7 +1050,13 @@ impl Vault {
     /// present content becomes part of the history.
     pub fn prepare_old(&mut self, revision: u64) -> Result<PreparedSave, ClientError> {
         let (record, entry) = self.old_entry(revision)?;
-        let item = entry.item.clone();
+        let mut item = entry.item.clone();
+        // Old secrets come back with their age.
+        item.follow(
+            &entry.item,
+            entry.key_version,
+            self.key_version(entry.collection)?,
+        );
         let current = self
             .entries
             .get(&record)
@@ -944,7 +1076,7 @@ impl Vault {
                 id: *id,
                 item: &entry.item,
                 updated_at: entry.updated_at,
-                exposed: entry.exposed,
+                exposed: self.is_exposed(entry),
             });
         health::check(records, now)
     }
@@ -1037,6 +1169,9 @@ pub struct Change {
     /// Tags to remove.
     #[serde(default)]
     pub remove_tags: Vec<String>,
+    /// How a person dealt with exposed secrets. Other records are left out.
+    #[serde(default)]
+    pub handled: Option<Handled>,
 }
 
 impl Change {
@@ -1185,6 +1320,7 @@ fn apply(
         favorite: draft.favorite,
         notes,
         attachments,
+        secret_versions: None,
     })
 }
 
