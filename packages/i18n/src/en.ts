@@ -20,7 +20,8 @@ export const en = {
     recover: 'Recover access',
     recoverSubmit: 'Set new master password',
     recoverLink: 'Forgot the master password?',
-    recoverHint: 'Your recovery code opens the vault once. You then get a new code.',
+    recoverHint:
+      'Your recovery code opens the vault once. You then get a new code. A code from the officers of your organization works here as well.',
     password: 'Master password',
     newPassword: 'New master password',
     repeatPassword: 'Repeat the master password',
@@ -109,13 +110,19 @@ export const en = {
     changePasswordHint: 'All other sessions end. Your records and your recovery code stay valid.',
     currentPassword: 'Current master password',
     passwordChanged: 'The master password was changed.',
+    replaceKeys: 'Someone may know the old password: replace the keys of my account too',
+    replaceKeysHint:
+      'Takes longer and gives you a new recovery code. You sign in again everywhere afterwards, and agree again to recovery by an organization if you use it. Older copies of your records stay readable for someone who already had both the old keys and the copies.',
+    replaceKeysLast:
+      'Nothing has changed yet. The new master password, the new keys and this code take effect together. Then sign in again.',
     renewRecovery: 'Create a new recovery code',
     renewRecoveryHint:
       'If someone may have seen your recovery code, create a new one. The old code stops working and all other sessions end.',
     recoveryRenewed: 'The new recovery code is active.',
   },
   generator: {
-    open: 'Generate',
+    open: 'Rules for new passwords',
+    fill: 'Generate: {{field}}',
     title: 'Generator',
     again: 'Generate again',
     use: 'Use',
@@ -451,6 +458,7 @@ export const en = {
     collections: 'Collections',
     events: 'Event log',
     general: 'General',
+    recovery: 'Recovery',
     invite: 'Invite someone',
     role: 'Role',
     inviteSubmit: 'Create link',
@@ -517,6 +525,50 @@ export const en = {
     remove: 'Delete organization',
     removeOrganizationQuestion:
       'Delete {{name}} with all collections and records? This cannot be undone.',
+  },
+  recovery: {
+    hint: 'If a member forgets the master password and has no recovery code, two officers can restore access together. Only for members who agreed.',
+    off: 'Switched off. Members can only restore access with their own recovery code.',
+    officers: 'Officers',
+    chooseOfficers:
+      'Choose at least two people you trust with the personal vaults of all who agree.',
+    noCandidates: 'This needs at least two members.',
+    officerInactive: 'no longer allowed to act',
+    setUp: 'Switch on',
+    change: 'Change officers',
+    changeQuestion:
+      'Change the officers? A new key is created, and everyone has to agree again. Until then, nobody can be helped.',
+    turnOff: 'Switch off',
+    turnOffQuestion:
+      'Switch off recovery by the organization? All agreements end. Members without their own recovery code can then lose their vault for good.',
+    tooFewOfficers:
+      'Fewer than two officers can act, so nobody can be helped. An owner has to choose officers again.',
+    ownTitle: 'Your vault',
+    agreed: 'You agreed. Two officers together can restore your access.',
+    notAgreed: 'You did not agree. Without your own recovery code, nobody can restore your access.',
+    warning:
+      'If you agree, an officer can read your personal vault as soon as a second officer consents, and could take over your account if you have no second factor. The server enforces the second consent and records it, encryption does not. You are told by email if the server can send any. Your own recovery code keeps working.',
+    agree: 'I agree',
+    withdraw: 'Withdraw consent',
+    withdrawn:
+      'An officer who already obtained your keys still has them. If that worries you, change your master password together with the keys.',
+    requests: 'Open requests',
+    requestAsked: 'Asked by {{requester}}. Waiting for a second officer.',
+    requestApproved: 'Asked by {{requester}}, approved by {{approver}}.',
+    requestPrepared: 'Asked by {{requester}}, approved by {{approver}}. The code exists.',
+    until: 'Valid until {{time}}',
+    approve: 'Approve',
+    approveQuestion:
+      'Let {{requester}} read the personal vault of {{email}} and restore access? First ask {{email}} in person or by phone.',
+    createCode: 'Create code',
+    cancel: 'Stop',
+    ask: 'Restore access for someone',
+    member: 'Member',
+    askSubmit: 'Ask for approval',
+    nobody: 'Nobody else agreed yet.',
+    codeFor:
+      'Code for {{email}}. Hand it over in person or by phone, not by email. It is entered on the sign-in page under “Forgot the master password?”, works once, for one day, and is shown only now.',
+    code: 'Recovery code',
   },
   role: {
     readOnly: 'Read only',
@@ -603,6 +655,7 @@ export const en = {
     connectionCodeUsed: 'Connection code used',
     companySignInMissing: 'Master password without company account',
     passwordChanged: 'Master password changed',
+    accountKeyReplaced: 'Account keys replaced',
     recoveryCodeRenewed: 'Recovery code renewed',
     accountRecovered: 'Access recovered with the code',
     factorsChanged: 'Second factor changed',
@@ -640,6 +693,15 @@ export const en = {
     keyReplaced: 'Key replaced',
     keyUnusable: 'Unusable key reported',
     managementKeyShared: 'Key of the administrators handed over',
+    recoverySetUp: 'Recovery by officers set up',
+    recoveryTurnedOff: 'Recovery by officers switched off',
+    recoveryAgreed: 'Agreed to recovery',
+    recoveryAgreementWithdrawn: 'Withdrew consent to recovery',
+    recoveryRequested: 'Asked to restore access',
+    recoveryApproved: 'Restoring access approved',
+    recoveryKeysRead: 'Officer obtained the keys of an account',
+    recoveryCancelled: 'Restoring access stopped',
+    recoveryCompleted: 'Access restored by officers',
     recordCreated: 'Record created',
     recordChanged: 'Record changed',
     recordDeleted: 'Record moved to the trash',

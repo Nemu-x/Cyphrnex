@@ -439,6 +439,7 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
             show('vault');
             setView({ by: 'trash' });
           }}
+          onSignedOut={onLock}
         />
       )}
       {page === 'transfer' && (

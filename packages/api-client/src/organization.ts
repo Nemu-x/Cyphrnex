@@ -21,6 +21,7 @@ export function organization(
   id: string,
 ): Organization {
   const base = `/api/organizations/${id}`;
+  const recovery = `${base}/recovery`;
 
   async function change(method: string, path: string, body?: string) {
     const answer = await send(method, path, body);
@@ -92,6 +93,38 @@ export function organization(
         'DELETE',
         `${base}/collections/${collection}?withRecords=${String(withRecords)}`,
       );
+    },
+    async setUpRecovery(officers) {
+      await change('PUT', recovery, vault.setUpRecovery(id, JSON.stringify(officers)));
+    },
+    async turnOffRecovery() {
+      await change('DELETE', recovery);
+    },
+    async agreeToRecovery(version) {
+      await change('PUT', `${recovery}/enrolment`, vault.enrolRecovery(id, version));
+    },
+    async withdrawFromRecovery() {
+      await change('DELETE', `${recovery}/enrolment`);
+    },
+    async askForRecovery(account) {
+      await change('POST', `${recovery}/requests`, JSON.stringify({ account }));
+    },
+    async approveRecovery(request) {
+      await change('POST', `${recovery}/requests/${request}/approve`, 'null');
+    },
+    async createRecoveryCode({ id: request, account }) {
+      const path = `${recovery}/requests/${request}`;
+      const keys = await send('POST', `${path}/keys`, 'null');
+      const made = vault.recoveryCodeFor(id, account, keys);
+      const { code, message } = made;
+      made.free();
+      await send('PUT', path, message);
+      // The code exists only here, so nothing that happens now may lose it.
+      await reload().catch(() => undefined);
+      return code;
+    },
+    async cancelRecovery(request) {
+      await change('DELETE', `${recovery}/requests/${request}`);
     },
   };
 }

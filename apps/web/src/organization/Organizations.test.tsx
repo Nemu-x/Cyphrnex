@@ -4,6 +4,7 @@ import type {
   Organization,
   OrganizationDetails,
   OrganizationSummary,
+  RecoverySummary,
   Role,
 } from '@cyphrnex/api-client';
 import { createFakeAccounts, createFakeVault, fakeRecoveryCode } from '@cyphrnex/api-client/fake';
@@ -88,6 +89,7 @@ function teamVault(
   organization: Partial<Organization> = {},
   role: Role = 'owner',
   lacking: OrganizationSummary['lacking'] = [],
+  recovery: RecoverySummary | null = null,
 ) {
   const summary: OrganizationSummary = {
     id: 'org',
@@ -97,6 +99,7 @@ function teamVault(
     waiting: 0,
     people: details.members.map(({ account, email }) => ({ account, email })),
     lacking,
+    recovery,
   };
   return createFakeVault(
     [
@@ -409,11 +412,120 @@ it('explains links that no longer work', async () => {
   expect((await screen.findByRole('alert')).textContent).toContain('invitation link is wrong');
 });
 
+const recovery: RecoverySummary = {
+  id: 'version',
+  officers: [
+    { account: 'bob', email: 'bob@example.com', active: true },
+    { account: 'dave', email: 'dave@example.com', active: true },
+  ],
+  officer: false,
+  enrolled: false,
+  members: [],
+  requests: [],
+};
+const request = {
+  id: 'request',
+  account: 'carol',
+  email: 'carol@example.com',
+  requester: 'bob@example.com',
+  approver: null,
+  own: false,
+  approvable: false,
+  prepared: false,
+  expiresAt: 1_700_000_000,
+};
+
+it('lets owners choose at least two officers', async () => {
+  const setUpRecovery = vi.fn<Organization['setUpRecovery']>().mockResolvedValue();
+  const user = await open('Recovery', teamVault({ setUpRecovery }));
+  const submit = await screen.findByRole('button', { name: 'Switch on' });
+  await user.click(screen.getByLabelText('alice@example.com'));
+  expect(submit).toHaveProperty('disabled', true);
+  await user.click(screen.getByLabelText('bob@example.com'));
+  await user.click(submit);
+  expect(setUpRecovery).toHaveBeenCalledWith(['alice', 'bob']);
+});
+
+it('ends all agreements only after a question', async () => {
+  const turnOffRecovery = vi.fn<Organization['turnOffRecovery']>().mockResolvedValue();
+  const officers = recovery.officers.map((officer) => ({ ...officer, active: false }));
+  const vault = teamVault({ turnOffRecovery }, 'owner', [], { ...recovery, officers });
+  const user = await open('Recovery', vault);
+  expect(await screen.findByText(/Fewer than two officers/)).toBeTruthy();
+  await user.click(button('Switch off'));
+  expect(turnOffRecovery).not.toHaveBeenCalled();
+  const question = screen.getByRole('group', { name: 'Switch off' });
+  await user.click(within(question).getByRole('button', { name: 'Switch off' }));
+  expect(turnOffRecovery).toHaveBeenCalled();
+});
+
+it('names the officers and the risk before a member agrees', async () => {
+  const agreeToRecovery = vi.fn<Organization['agreeToRecovery']>().mockResolvedValue();
+  const user = await open(
+    'Recovery',
+    teamVault({ agreeToRecovery }, 'member', [], { ...recovery, requests: [request] }),
+  );
+  expect(screen.getByText('dave@example.com')).toBeTruthy();
+  expect(screen.getByText(/can read your personal vault/)).toBeTruthy();
+  for (const name of [/^Approve/, /^Create code/, 'Ask for approval', 'Change officers']) {
+    expect(screen.queryByRole('button', { name })).toBeNull();
+  }
+  await user.click(button('I agree'));
+  expect(agreeToRecovery).toHaveBeenCalledWith('version');
+});
+
+it('takes officers through asking, approving and the code', async () => {
+  const askForRecovery = vi.fn<Organization['askForRecovery']>().mockResolvedValue();
+  const approveRecovery = vi.fn<Organization['approveRecovery']>().mockResolvedValue();
+  const createRecoveryCode = vi
+    .fn<Organization['createRecoveryCode']>()
+    .mockResolvedValue(fakeRecoveryCode);
+  const approved = { ...request, id: 'approved', email: 'erin@example.com', own: true };
+  const vault = teamVault({ askForRecovery, approveRecovery, createRecoveryCode }, 'member', [], {
+    ...recovery,
+    officer: true,
+    members: [
+      { account: 'alice', email: 'alice@example.com' },
+      { account: 'carol', email: 'carol@example.com' },
+      { account: 'frank', email: 'frank@example.com' },
+    ],
+    requests: [
+      { ...request, approvable: true },
+      { ...approved, approver: 'dave@example.com' },
+    ],
+  });
+  const user = await open('Recovery', vault);
+  // Neither the own account nor one with an open request.
+  const member = screen.getByLabelText('Member');
+  expect([...member.querySelectorAll('option')].map((option) => option.textContent)).toEqual([
+    '',
+    'frank@example.com',
+  ]);
+  await user.selectOptions(member, 'frank@example.com');
+  await user.click(button('Ask for approval'));
+  expect(askForRecovery).toHaveBeenCalledWith('frank');
+
+  await user.click(button('Approve: carol@example.com'));
+  expect(approveRecovery).not.toHaveBeenCalled();
+  await user.click(button('Approve'));
+  expect(approveRecovery).toHaveBeenCalledWith('request');
+
+  await user.click(button('Create code: erin@example.com'));
+  expect(await screen.findByText(fakeRecoveryCode)).toBeTruthy();
+  expect(screen.getByText(/Code for erin@example.com/)).toBeTruthy();
+});
+
 it('has no detectable accessibility violations', { timeout: 20_000 }, async () => {
   const options = { rules: { 'color-contrast': { enabled: false } } };
-  const user = await open('People');
+  const state = {
+    ...recovery,
+    officer: true,
+    members: [{ account: 'erin', email: 'erin@example.com' }],
+    requests: [{ ...request, approvable: true }],
+  };
+  const user = await open('People', teamVault({}, 'owner', [], state));
   await screen.findByLabelText('Email');
-  for (const section of ['People', 'Groups', 'Collections', 'Event log', 'General']) {
+  for (const section of ['People', 'Groups', 'Collections', 'Event log', 'Recovery', 'General']) {
     await user.click(button(section));
     if (section === 'Collections') {
       await user.click(await screen.findByRole('button', { name: 'Manage: Servers' }));

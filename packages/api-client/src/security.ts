@@ -1,4 +1,5 @@
 import { drawQrCode, SignIn, type Vault } from '@cyphrnex/client-core';
+import { CodedError } from './errors.ts';
 import { createPasskey } from './passkeys.ts';
 import { nextFrame, type Send } from './send.ts';
 import type { AccountSecurity, QrDrawing, SecurityOverview } from './types.ts';
@@ -39,6 +40,27 @@ export function accountSecurity(vault: Vault, send: Send): AccountSecurity {
         const challenge = await send('POST', '/api/account/password/start', change.message);
         await nextFrame();
         await send('POST', '/api/account/password/finish', change.finish(vault, challenge));
+      } finally {
+        change.free();
+      }
+    },
+    async changePasswordAndKeys(password) {
+      const change = vault.changePassword(password);
+      try {
+        const [challenge, material] = await Promise.all([
+          send('POST', '/api/account/password/start', change.message),
+          send('GET', '/api/account/keys'),
+        ]);
+        await nextFrame();
+        const message = change.finishWithNewKeys(vault, challenge, material);
+        const code = change.recoveryCode;
+        if (code === undefined) throw new CodedError('internal');
+        return {
+          code,
+          async confirm() {
+            await send('POST', '/api/account/password/finish', message);
+          },
+        };
       } finally {
         change.free();
       }

@@ -118,6 +118,8 @@ function createFakeSecurity(): AccountSecurity {
       password = entered;
     },
     changePassword: () => change(() => undefined),
+    changePasswordAndKeys: () =>
+      change(() => ({ code: fakeRecoveryCode, confirm: () => change(() => undefined) })),
     renewRecoveryCode: () => ({
       code: fakeRecoveryCode,
       confirm: () => change(() => undefined),
