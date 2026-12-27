@@ -37,14 +37,16 @@ pub(crate) async fn personal(
     .bind(account)
     .fetch_all(&mut *connection)
     .await?;
+    let ids = rows.iter().map(|row| row.try_get("id"));
+    let ids: Vec<Uuid> = ids.collect::<Result<_, _>>()?;
+    let mut previous = previous_keys(connection, &ids).await?;
     let mut collections = Vec::with_capacity(rows.len());
-    for row in &rows {
-        let id = row.try_get("id")?;
+    for (id, row) in ids.into_iter().zip(&rows) {
         collections.push(Collection {
             id,
             key_version: unsigned(row.try_get("key_version")?)?,
             wrapped_key: Bytes(row.try_get("wrapped_key")?),
-            previous: previous_keys(connection, id).await?,
+            previous: previous.remove(&id).unwrap_or_default(),
             name: Bytes(row.try_get("name")?),
             name_revision: unsigned(row.try_get("name_revision")?)?,
         });

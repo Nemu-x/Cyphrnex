@@ -31,6 +31,7 @@ A web vault comes from the server each time, so a compromised server can replace
 - A script injection into the interface could still read an open vault. It could not send anything to a stranger directly, but it could **choose another server with `connect`**. The strict content security policy with Trusted Types stands in between.
 - Three different browsers show the interface. What works in one may fail in another, see [testing](../TESTING.md#clients).
 - Another program of the same person can read the memory of this one, start it under remote control or replace its files. That is true for every password manager without help of the system.
-- The program does not notice when the system is locked. It locks after its own time, by the clock, so also after the computer slept.
+- The program locks after its own time, by the clock, so also after the computer slept. On Windows it also locks together with the system. That needs calls that Rust cannot check, all of them in `session.rs`. Everywhere else in the program such code is refused. Linux tells it over D-Bus, and macOS in a way that needs a Mac to try, so both are missing.
+- The plugins for links and for a second start were replaced by a few lines of code, because they used a version of `zbus` with a known vulnerability on Linux and nothing newer accepted a fixed one.
 - An injected script could still ask names of the system or use ways out that nobody thought of. On macOS, only the removal of WebRTC protects.
 - Without a paid certificate, Windows and macOS warn before the first start. Do not tell people to ignore such warnings: before a public release, the packages need signatures.

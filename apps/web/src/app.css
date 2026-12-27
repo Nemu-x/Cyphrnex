@@ -432,6 +432,19 @@
 .import-issues {
   margin-bottom: 14px;
 }
+.source-access {
+  margin-bottom: 18px;
+}
+.source-access fieldset {
+  margin: 14px 0;
+}
+.folder-access {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.folder-access p {
+  margin: 4px 0;
+}
 .import-issues summary {
   cursor: pointer;
 }

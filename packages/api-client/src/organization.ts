@@ -106,6 +106,7 @@ export function organization(
     async createCollection({ name, parent, inherits }) {
       const message = vault.createCollection(id, parent ?? undefined, inherits, name);
       await change('POST', `${base}/collections`, message);
+      return (JSON.parse(message) as { id: string }).id;
     },
     async renameCollection(collection, name) {
       const message = vault.renameCollection(collection, name);

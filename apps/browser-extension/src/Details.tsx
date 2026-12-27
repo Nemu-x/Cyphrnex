@@ -29,7 +29,9 @@ export function Details({ vault, record, page, onChanged }: Props) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<ErrorCode | null>(null);
   const [busy, setBusy] = useState(false);
-  const canWrite = vault.collections().find(({ id }) => id === record.collection)?.accepts ?? false;
+  const collection = vault.collections().find(({ id }) => id === record.collection);
+  const canWrite = collection?.accepts ?? false;
+  const isShared = collection?.organization !== null && collection?.workspaceOf !== vault.account;
   const hasPassword = record.fields.some(({ name }) => name === 'password');
   const own = page && belongsTo(record, page.origin) ? page : null;
   const other = page && hasPassword && !own ? page : null;
@@ -114,6 +116,8 @@ export function Details({ vault, record, page, onChanged }: Props) {
           {record.urls.length > 0 && (
             <p>{t('extension.knownSites', { sites: record.urls.join(', ') })}</p>
           )}
+          <OwnershipHint vault={vault} collection={record.collection} />
+          {isShared && <p>{t('extension.addSiteShared')}</p>}
           <button
             type="button"
             className="primary"

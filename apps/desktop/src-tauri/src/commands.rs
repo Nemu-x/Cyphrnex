@@ -33,6 +33,8 @@ pub(crate) struct Shown {
     #[serde(flatten)]
     settings: Settings,
     version: &'static str,
+    /// Whether the application notices that the computer is locked.
+    can_lock_with_system: bool,
 }
 
 #[tauri::command]
@@ -40,6 +42,7 @@ pub(crate) fn state(app: State<'_, App>) -> Shown {
     Shown {
         settings: app.settings(),
         version: env!("CARGO_PKG_VERSION"),
+        can_lock_with_system: app.sees_lock.get().copied().unwrap_or(false),
     }
 }
 
@@ -151,7 +154,7 @@ fn file_name(name: &str) -> String {
 #[tauri::command]
 pub(crate) fn open_web_vault(app: State<'_, App>) -> Result<(), Problem> {
     let server = app.settings().server.ok_or(Problem::Unavailable)?;
-    tauri_plugin_opener::open_url(server, None::<&str>).map_err(|_| Problem::Unavailable)
+    open::that_detached(server).map_err(|_| Problem::Unavailable)
 }
 
 #[tauri::command]

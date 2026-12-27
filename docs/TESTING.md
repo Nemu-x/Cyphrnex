@@ -43,9 +43,9 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | --- | --- |
 | Web vault in Chromium | Tested automatically on Windows. CI is meant for Linux |
 | Extension in Chrome | Tested automatically: filling in, saving, updating, generator, unlocking, connection code. Not the permission dialog and the toolbar click |
-| Extension in Firefox | Loaded and unlocked by hand in 0.1. Passes the linter of Mozilla without errors. Filling in and saving: **not tested** |
-| Extension in Edge | Built, **not tested** |
-| Web vault in Firefox | Opened by hand in 0.1, no automatic tests |
+| Extension in Firefox | Automatic, on 2026-12-27 with Firefox 162 on Windows: the build without changes, the question whether it may contact the server, the icon, filling in, saving, locking. Passes the linter of Mozilla without errors |
+| Extension in Edge | The same automatic test as in Chrome, on 2026-12-27 |
+| Web vault in Firefox | Automatic: registration, second factor, saving, reloading, opening a record. Everything else: **not tested** |
 | Desktop on Windows 11 | Tested automatically. The installer was built, **not installed**. Copying, the menu of the tray, saving files and the camera: **not tested** |
 | Desktop on Linux | The `.deb` tested automatically in a container with Ubuntu 22.04 and X11, with copying and clearing. The `.rpm`, Wayland, tray, saving files and camera: **not tested** |
 | Desktop on macOS | Its code passes compiler and lints for macOS. **Never built or started** |
@@ -58,6 +58,7 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 
 ## Done once by hand
 
+- 2026-12-27: `node tests/browser/upgrade.mjs <old image> <new image>` rehearsed an update and the way back with images built from 0.8 and from 0.9. Records of before are there after the update, and new ones can be saved. The old version refuses to start on the new database and leaves it unharmed. With the backup from before the update, the old version works again, without what was saved later.
 - 2026-12-27: the public description of a real Entra ID tenant was accepted, and the browser arrived at the sign-in page of Microsoft with the expected parameters. **Signing in there was not part of this**: it needs a registered application.
 - 2026-12-27: the instructions [from a trial to a server](operations/production.md) were followed on an empty Linux with its own Docker, in a container: bundle, own certificate, backups, setting up in a browser, update over existing data, and restoring a backup into empty volumes. The person who followed them also wrote them. It found two mistakes, both fixed with tests: the first backup of a new installation failed, and a backup key saved with all notes was refused. The update was between two builds with the same database version. Not part of it: a real server, name, Let's Encrypt or Microsoft 365.
 - 2026-12-27: files of records were exchanged with the program `age` 1.3.2 in both directions. One direction is an automatic test, the other is `OUTPUT=folder cargo test -p cyphrnex-client --lib attachment -- --ignored`, then `age --decrypt --identity key file.age`.
@@ -65,6 +66,53 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 - 2026-12-26, before 0.4: packaging steps of the release workflow on the development computer, without publishing. Archives for Chrome, Edge, Firefox and Docker were created, images built for AMD64 and ARM64. The workflow itself never ran.
 - 2026-12-26: a copy of a 0.1 installation with 9 accounts and 9 records was migrated to 0.3. All records stayed identical and the server started. Such an installation has no administrator afterwards: use `grant-admin`. Signing in was not part of this.
 
+## Load
+
+Measured once on 2026-12-27 on the development computer: Intel Core i7-14700K, 64 GB of memory, Windows 11, PostgreSQL 18 in Docker Desktop. **This says how the software scales, not what a server has to offer.** Real servers are slower, and networks add their own delay.
+
+An organization grows step by step. Its accounts, keys, groups, rights and records are real and encrypted; only Nginx and the network are missing. Each member is in up to three groups, collections have three levels. Medians in milliseconds:
+
+| | 10 people, 500 records | 100 people, 2,000 | 500 people, 5,000 | 1,000 people, 10,000 |
+| --- | --- | --- | --- | --- |
+| Collections | 15 | 60 | 150 | 300 |
+| Server: vault of the owner, who reads everything | 80 | 60 | 110 | 205 |
+| Server: vault of a member | 39 | 30 | 38 | 55 |
+| Server: page of the organization | 20 | 24 | 39 | 72 |
+| Server: checking and saving a group | 48 | 81 | 145 | 251 |
+| Saving a record | 9 | 10 | 8 | 9 |
+| Signing in and opening the vault | 129 | 122 | 136 | 187 |
+| 50 people loading at once, each | – | 154 | 174 | 237 |
+| 50 people saving at once, each | – | 31 | 30 | 30 |
+
+In a real browser (Chromium) with a personal vault, through Nginx:
+
+| | 1,000 records | 5,000 | 10,000 |
+| --- | --- | --- | --- |
+| Importing a file | 0.8 s | 3.4 s | 6.9 s |
+| Signing in and opening the vault | 0.4 s | 0.8 s | 1.6 s |
+| Search, until the list has changed | 21 ms | 90 ms | 132 ms |
+
+Afterwards the application container used 29 MB of memory and PostgreSQL 194 MB.
+
+What the measurements changed:
+
+- The server asked the database twice for each collection. Now it asks once for all. The vault of the owner of 1,000 people took 547 ms before.
+- Nginx allows 20 requests per second from one address, and 60 at once. Handing over the keys of more collections than that ended with an error and continued only at the next refresh. The web vault, the extension and the desktop application now wait and repeat.
+
+Known limits:
+
+- A client always loads the whole vault, also after each change. For the owner above these are 12 MB, for a member 4 MB. On slow connections this will be felt first.
+- Whoever joins gets keys only when somebody who may share opens the vault.
+- The security check of 10,000 records takes about a second in native code, and longer in a browser.
+- Not measured: phones, slow connections, attachments under load, several organizations for one person, and days of continuous use.
+
+To repeat it, with a test database as described in [development](DEVELOPMENT.md):
+
+```sh
+cargo test --release -p cyphrnex-e2e --test e2e -- --ignored --nocapture --test-threads=1 load::
+node tests/browser/load.mjs 5000
+```
+
 ## Not tested yet
 
-ARM64 image beyond starting it once, a certificate from the real Let's Encrypt or through the real Cloudflare, publishing a release, load, long-running fuzzing, Argon2id on phones.
+ARM64 image beyond starting it once, a certificate from the real Let's Encrypt or through the real Cloudflare, publishing a release, long-running fuzzing, Argon2id on phones.

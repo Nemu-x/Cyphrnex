@@ -575,11 +575,12 @@ export interface Organization {
     seen: AccessEntry[],
   ): Promise<AccessChange>;
   removeGroup(group: string): Promise<void>;
+  /** Returns the identifier of the new collection. */
   createCollection(input: {
     name: string;
     parent: string | null;
     inherits: boolean;
-  }): Promise<void>;
+  }): Promise<string>;
   renameCollection(collection: string, name: string): Promise<void>;
   changeAccess(
     collection: string,
@@ -741,10 +742,12 @@ export const importIssueKinds = [
   'unmappedField',
   'attachments',
   'history',
+  'looksLikeRows',
   'missingCodes',
   'severalFolders',
   'weakOtp',
   'duplicateOtp',
+  'tooLarge',
 ] as const;
 
 export interface ImportIssue {
@@ -781,11 +784,41 @@ export interface ImportResult {
   error: ErrorCode | null;
 }
 
+/** What a person could do in Psono. */
+export interface SourcePerson {
+  /** The user name there. */
+  name: string;
+  reads: boolean;
+  writes: boolean;
+  shares: boolean;
+  /** Groups contradict each other. These rights are what all of them give. */
+  unclear: boolean;
+  /** Has more than these rights, but only until some date. */
+  temporary: boolean;
+}
+
+/** Who had access in Psono. */
+export interface SourceAccess {
+  /** When the file was made, in seconds since 1970. */
+  created: number;
+  /** One for each folder of the file. The rights apply to all of its records. */
+  folders: {
+    people: SourcePerson[];
+    /** Somebody has more rights for some of the records. */
+    differs: boolean;
+    /** Records whose access is not known. */
+    unknown: number;
+  }[];
+  groups: { name: string; members: string[] }[];
+}
+
 /** An opened file. Nothing is stored before `run`. */
 export interface ImportFile {
   readonly view: ImportView;
   /** One state for each entry. */
   compare(targets: ImportChoice['targets']): ImportState[];
+  /** Reads who had access, from the file that an administrator of Psono creates. */
+  access(file: Blob): Promise<SourceAccess>;
   run(
     choice: ImportChoice,
     onProgress: (done: number, total: number) => void,

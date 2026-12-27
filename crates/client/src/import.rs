@@ -12,7 +12,9 @@ use std::{
 use cyphrnex_crypto::MAX_RECORD_LEN;
 use cyphrnex_migration::{
     IssueKind, MAX_EXPORT_BYTES, MAX_RECORDS, ParseError, Plan, Severity, Source, plan_codes,
-    plan_import, write_export,
+    plan_import,
+    psono::{Access, PersonAccess},
+    write_export,
 };
 use cyphrnex_vault::{
     EnrolmentKey, ExposeSecret, FieldKind, Item, ItemKind, SecretString, password_strength,
@@ -37,9 +39,65 @@ pub struct Import {
     source: Source,
     folders: Vec<Vec<String>>,
     /// Records with the position of their folder.
-    entries: Vec<(usize, Item)>,
+    entries: Vec<Entry>,
     blocked: usize,
     issues: Vec<IssueView>,
+}
+
+struct Entry {
+    /// Position of its folder.
+    folder: usize,
+    item: Item,
+    /// How Psono identifies it.
+    source_id: Option<String>,
+}
+
+/// Who had access in Psono, for the folders of a file.
+#[derive(Clone, Debug, Serialize)]
+pub struct AccessView {
+    /// When the file was made, in seconds since 1970.
+    pub created: i64,
+    /// One for each folder of the file.
+    pub folders: Vec<FolderAccessView>,
+    /// All groups, for creating them again.
+    pub groups: Vec<GroupView>,
+}
+
+/// Who could use every record of a folder.
+#[derive(Clone, Debug, Serialize)]
+pub struct FolderAccessView {
+    /// Each person with rights.
+    pub people: Vec<PersonAccessView>,
+    /// Somebody has more rights for some of the records than for others.
+    pub differs: bool,
+    /// Number of records whose access is not known.
+    pub unknown: usize,
+}
+
+/// What a person could do. Only rights without an end count, because the ones here have none.
+#[derive(Clone, Debug, Serialize)]
+pub struct PersonAccessView {
+    /// The user name in Psono.
+    pub name: String,
+    /// Whether they could read.
+    pub reads: bool,
+    /// Whether they could change records.
+    pub writes: bool,
+    /// Whether they could share.
+    pub shares: bool,
+    /// Groups contradict each other. The rights are those that all of them give.
+    pub unclear: bool,
+    /// Has more than these rights, but only until some date.
+    pub temporary: bool,
+}
+
+/// A group in Psono.
+#[derive(Clone, Debug, Serialize)]
+pub struct GroupView {
+    /// Its name.
+    pub name: String,
+    /// The user names of its members.
+    pub members: Vec<String>,
 }
 
 /// What a file contains, without concealed values.
@@ -247,7 +305,11 @@ impl Import {
                 folders.push(path.clone());
                 folders.len() - 1
             });
-            entries.push((folder, item));
+            entries.push(Entry {
+                folder,
+                item,
+                source_id: planned.source_id,
+            });
         }
         let issues = plan.issues.into_iter().map(|issue| {
             let (kind, detail) = describe(&issue.kind);
@@ -271,8 +333,8 @@ impl Import {
     #[must_use]
     pub fn view(&self) -> ImportView {
         let mut counts = vec![0; self.folders.len()];
-        for (folder, _) in &self.entries {
-            if let Some(count) = counts.get_mut(*folder) {
+        for entry in &self.entries {
+            if let Some(count) = counts.get_mut(entry.folder) {
                 *count += 1;
             }
         }
@@ -288,7 +350,7 @@ impl Import {
             entries: self
                 .entries
                 .iter()
-                .map(|(folder, item)| EntryView {
+                .map(|Entry { folder, item, .. }| EntryView {
                     folder: *folder,
                     kind: item.kind,
                     title: item.title.clone(),
@@ -299,6 +361,45 @@ impl Import {
             blocked: self.blocked,
             issues: self.issues.clone(),
         }
+    }
+
+    /// Reads who had access in Psono, from the file of `scripts/psono-access.sql`. `now` is
+    /// in seconds since 1970, because rights can expire.
+    pub fn access(&self, file: &[u8], now: i64) -> Result<AccessView, ClientError> {
+        let access = Access::read(file)?;
+        let records = self.entries.iter();
+        let records = records.map(|entry| (entry.folder, entry.source_id.as_deref()));
+        let folders = access.of_folders(self.folders.len(), records, now);
+        let people = |people: Vec<PersonAccess>| {
+            let people = people.into_iter().map(|person| PersonAccessView {
+                name: person.name,
+                reads: person.lasting.read,
+                writes: person.lasting.write,
+                shares: person.lasting.grant,
+                unclear: person.access.ambiguous,
+                temporary: person.lasting != person.access.rights,
+            });
+            people.collect()
+        };
+        Ok(AccessView {
+            created: access.created(),
+            folders: folders
+                .into_iter()
+                .map(|folder| FolderAccessView {
+                    people: people(folder.people),
+                    differs: folder.differs,
+                    unknown: folder.unknown,
+                })
+                .collect(),
+            groups: access
+                .groups()
+                .into_iter()
+                .map(|group| GroupView {
+                    name: group.name,
+                    members: group.members,
+                })
+                .collect(),
+        })
     }
 }
 
@@ -325,7 +426,7 @@ impl Vault {
             .flat_map(|entry| &entry.item.otps)
             .map(|otp| otp.enrolment_key())
             .collect();
-        let states = import.entries.iter().map(|(folder, item)| {
+        let states = import.entries.iter().map(|Entry { folder, item, .. }| {
             let Some(target) = targets.get(*folder).copied().flatten() else {
                 return Ok(ImportState::Skipped);
             };
@@ -359,11 +460,11 @@ impl Vault {
         entry: usize,
         target: Uuid,
     ) -> Result<PreparedSave, ClientError> {
-        let (_, item) = import
+        let entry = import
             .entries
             .get(entry)
             .ok_or(ClientError::UnknownRecord)?;
-        let item = item.clone();
+        let item = entry.item.clone();
         self.seal(Uuid::new_v4(), target, 1, item)
     }
 

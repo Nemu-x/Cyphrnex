@@ -913,6 +913,7 @@ export const en = {
     title: 'Desktop application',
     closeToTray: 'Keep running in the notification area when the window is closed',
     lockWhenHidden: 'Lock when the window is closed or minimized',
+    lockWithSystem: 'Lock together with Windows, also when another person signs in',
     trayHint:
       'Without a notification area on your system, start the application again to see its window.',
     failed: 'The setting could not be saved.',
@@ -944,6 +945,7 @@ export const en = {
     addSiteTitle: 'Add a website',
     addSiteQuestion:
       'Offer “{{name}}” on {{site}} from now on? Check the address carefully: imitated pages collect passwords this way.',
+    addSiteShared: 'The login is then offered on this page to all of them.',
     knownSites: 'Used so far for: {{sites}}',
     addSiteConfirm: 'Yes, it is the right page',
     connect: 'Connect to your server',
@@ -1022,6 +1024,37 @@ export const en = {
     warnings_one: '{{count}} note',
     warnings_other: '{{count}} notes',
     shared: 'Everyone with access to {{names}} will be able to read these records.',
+    access: {
+      choose: 'Compare with the rights in Psono',
+      hint: 'An export does not say who had access. An administrator of Psono can create a file with the rights, without passwords. The instructions are in the documentation, under “Psono migration”.',
+      people: 'People in Psono',
+      peopleHint:
+        'Check who is who. People without an account here get nothing. They can be invited first.',
+      nobody: 'No account here',
+      groups_one: '{{count}} group in Psono',
+      groups_other: '{{count}} groups in Psono',
+      groupsHint: 'Groups are not created automatically. You can add them in the organization.',
+      before: 'Access in Psono:',
+      unclear:
+        'With “?”, groups in Psono contradict each other. Only what all of them allow is shown.',
+      temporary: 'More than that, but only for a limited time, which is not taken over:',
+      created: 'The file with the rights was made on {{time}}.',
+      old: 'The file with the rights was made on {{time}}. Access may have been withdrawn since then. Better create a new one.',
+      changed:
+        'Somebody changed the access in the meantime. Nothing was imported. Check the differences again.',
+      differs:
+        'Not all records have the same access there. Only what applies to all of them is shown.',
+      unknown_one:
+        'The access to {{count}} record is not known. The file may be older than the export.',
+      unknown_other:
+        'The access to {{count}} records is not known. The file may be older than the export.',
+      targetUnknown: 'You cannot see who has access to the chosen collection.',
+      gained: 'Would have more access than before:',
+      lost: 'Would have less access than before:',
+      area: 'Organization for new collections',
+      create: 'Create a collection with this access in {{name}}',
+      accept: 'I checked the differences. These people may have more access than in Psono.',
+    },
     comparison: 'Comparison with your vault',
     state: {
       new: 'New',

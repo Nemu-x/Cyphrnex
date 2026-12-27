@@ -167,6 +167,12 @@ test('the window on Linux', { timeout: 240_000 }, async (t) => {
     assert.equal(await evaluate('return location.href'), address);
   });
 
+  await t.test('starts only once', async () => {
+    // Fails if the second one does not end by itself.
+    execFileSync('/usr/bin/cyphrnex-desktop', { env: process.env, timeout: 10_000 });
+    await shows('Example portal');
+  });
+
   await t.test('stores nothing but the settings', async () => {
     await press(',');
     await shows('Desktop application');
@@ -174,6 +180,7 @@ test('the window on Linux', { timeout: 240_000 }, async (t) => {
       server: SERVER,
       closeToTray: false,
       lockWhenHidden: false,
+      lockWithSystem: true,
     });
     const stored = await evaluate('return Object.keys({ ...localStorage }).sort()');
     assert.deepEqual(stored, [

@@ -10,7 +10,7 @@
 - [ ] Remove "not for real secrets" from the description only after the external review
 - [ ] A server with synthetic data and an account for the reviewers. They cannot test the extension without one
 - [ ] Screenshots with synthetic data, 1280 × 800. `SCREENSHOTS=<directory> node --test tests/browser/extension.test.mjs` creates one of the panel
-- [ ] Check the [untested platforms](../TESTING.md#clients) by hand: permission dialogs, Firefox, Edge
+- [ ] Check the [untested platforms](../TESTING.md#clients) by hand: the permission dialog in Chrome and Edge, and Firefox on Linux and macOS
 - [ ] Raise `version` in `apps/browser-extension/package.json`. Stores refuse a number that was used
 
 ## Texts

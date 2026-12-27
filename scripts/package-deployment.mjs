@@ -45,4 +45,6 @@ for (const file of [
 ]) {
   copyFileSync(join('docs/operations', file), join(output, file));
 }
+copyFileSync('docs/migration/psono.md', join(output, 'psono.md'));
+copyFileSync('scripts/psono-access.sql', join(output, 'psono-access.sql'));
 copyFileSync('LICENSE', join(output, 'LICENSE'));

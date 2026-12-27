@@ -27,3 +27,22 @@ The reviewer found no way around the rights and no key in any answer, log or err
 ## First administrator
 
 Reviewed at the same time, without findings: `setup.sh` creates a code with 96 random bits. It works only while no administrator exists, disabled ones included. Two people at the same moment: only the first one wins (`only_the_first_account_can_use_the_setup_code`). Wrong codes are limited for all addresses together (`the_setup_code_cannot_be_guessed_with_many_addresses`). The code has no expiry of its own: it ends with the first administrator, and [the instructions](../operations/production.md#5-set-it-up) say to remove it. Over the network it needs HTTPS, because plain HTTP is accepted for localhost only.
+
+## Rights of Psono, locking with Windows, browser extension
+
+A further automated review on the same day read the comparison with the rights in Psono, the new parts of the desktop application and the whole browser extension. It ran nothing. It found no way for a website to reach the vault, and no request that contains the file with the rights.
+
+| Severity | Finding | Fix |
+| --- | --- | --- |
+| **High** | "Create a collection with this access" took the first collection that was new in the list. If another one appeared at the same moment, the people from Psono got access to *that* one | The new collection is known by its identifier. Tested with a second one that appears meanwhile |
+| **Medium** | Rights that end at some date became rights without an end, and nobody was told | Only rights that stay count. The page names the people who have more for a limited time. Tested |
+| Low | The access was compared when the file was opened, not when the import started | Compared again at the start. Any change needs a new answer. Tested |
+| Low | For the own workspace, an unknown access was not reported, although a trustee may be recovering it | Reported like every other. Tested |
+| Low | A file with old rights looked like a current one | It has its date, which the page shows. After a week it warns. Tested |
+| Low | The instructions made an unreadable file in older versions of PowerShell | Commands that work the same in every shell |
+| Low | If Windows does not report that it is locked, the setting for it was offered nevertheless | Offered only if it works |
+| Low | Another program of the same person could close the invisible window that notices the locked computer | The window stays. If it ends anyway, the vault locks. Closing is tested |
+| Low | A password typed on a page could replace the one in a template | Templates are left out. Tested |
+| Low | "Also use for this site" did not say that it applies to everyone with access to the record | Says so. Tested |
+
+Accepted and now [documented](../privacy/browser-extension.md): the extension cannot empty the clipboard after its panel was closed.

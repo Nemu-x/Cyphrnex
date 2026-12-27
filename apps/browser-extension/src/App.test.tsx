@@ -194,6 +194,14 @@ describe('saving a login', () => {
     expect(vault.revealNotes(record.id)).toBe('synthetic-note');
   });
 
+  it('does not put a password into a template', async () => {
+    typed = { username: 'alice', password: 'new-secret' };
+    const user = await open(createFakeVault([login({ tags: ['template'] })]));
+    await user.click(button('Save login of this page'));
+    await screen.findByRole('form', { name: 'Save login' });
+    expect(screen.queryByLabelText('Save as')).toBeNull();
+  });
+
   it('does not offer to change records of others or of similar sites', async () => {
     typed = { username: 'alice', password: 'new-secret' };
     const records = [
@@ -307,6 +315,15 @@ describe('using a record for another site', () => {
     await waitFor(() => {
       expect(vault.records()[0]?.urls).toEqual(['https://other.example.test', SITE]);
     });
+  });
+
+  it('says that it applies to everyone with access', async () => {
+    const vault = createFakeVault([{ ...other, collection: 'shared' }], { collections: [shared] });
+    const user = await open(vault);
+    await user.click(button(/^Other/));
+    await user.click(button('Also use for portal.example.test'));
+    screen.getByText('Belongs to org. Everyone with access to “Shared” reads it.');
+    screen.getByText('The login is then offered on this page to all of them.');
   });
 
   it('is not offered without the right to write', async () => {

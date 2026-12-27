@@ -6,7 +6,14 @@ import { copy, saveFile, transport } from './bridge.ts';
 import { DesktopApp } from './DesktopApp.tsx';
 
 const SERVER = 'https://vault.example.test';
-const initial = { server: null, version: '0.0.0', closeToTray: false, lockWhenHidden: false };
+const initial = {
+  server: null,
+  version: '0.0.0',
+  closeToTray: false,
+  lockWhenHidden: false,
+  lockWithSystem: true,
+  canLockWithSystem: true,
+};
 
 let calls: [string, unknown][];
 let answers: Record<string, (input: unknown) => unknown>;

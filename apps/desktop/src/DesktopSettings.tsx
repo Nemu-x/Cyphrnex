@@ -2,7 +2,7 @@ import { useTranslation } from '@cyphrnex/i18n';
 import { useEffect, useState } from 'react';
 import { changeWindow, loadState, type State, type WindowSettings } from './bridge.ts';
 
-const choices = ['closeToTray', 'lockWhenHidden'] as const;
+const everywhere = ['closeToTray', 'lockWhenHidden'] as const;
 
 /** What only a program can do: stay in the tray, and notice that its window is hidden. */
 export function DesktopSettings({ initial, server }: { initial: State; server: string }) {
@@ -13,6 +13,9 @@ export function DesktopSettings({ initial, server }: { initial: State; server: s
     // They may have changed since the application started.
     loadState().then(setWindow, () => undefined);
   }, []);
+  const choices = initial.canLockWithSystem
+    ? ([...everywhere, 'lockWithSystem'] as const)
+    : everywhere;
   const modifier = navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl+';
 
   async function change(next: WindowSettings) {
@@ -38,6 +41,7 @@ export function DesktopSettings({ initial, server }: { initial: State; server: s
               void change({
                 closeToTray: window.closeToTray,
                 lockWhenHidden: window.lockWhenHidden,
+                lockWithSystem: window.lockWithSystem,
                 [choice]: event.target.checked,
               });
             }}

@@ -220,7 +220,12 @@ fn visit(folder: &Map<String, Value>, path: &[String], plan: &mut Plan) -> Resul
     for record in children(folder, "items")? {
         let mut issues = Vec::new();
         let item = convert(record, &mut issues);
+        let planned = plan.items.len();
         plan.add(path, &title_of(record), item, issues)?;
+        // Missing if the record was left out.
+        if let Some(planned) = plan.items.get_mut(planned) {
+            planned.source_id = text(record, "secret_id");
+        }
     }
     for child in children(folder, "folders")? {
         let name = text(child, "name").unwrap_or_else(|| "Unnamed folder".to_owned());

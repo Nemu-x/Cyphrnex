@@ -1,4 +1,11 @@
-import type { CollectionSummary } from '@cyphrnex/api-client';
+import type {
+  AccessEntry,
+  CollectionSummary,
+  Grant,
+  OrganizationDetails,
+  SourceAccess,
+} from '@cyphrnex/api-client';
+import { CodedError } from '@cyphrnex/api-client';
 import { createFakeVault, fakePersonal, type FakeImport } from '@cyphrnex/api-client/fake';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
@@ -36,7 +43,7 @@ async function open(importFile: FakeImport = content) {
     importFile,
     collections: [servers, readable],
     organizations: [
-      { id: 'example', name: 'Example', role: 'member', lacking: [], managed: false },
+      { id: 'example', name: 'Example', role: 'member', lacking: [], people: [] },
     ] as never,
   });
   const user = await unlock(vault);
@@ -251,5 +258,250 @@ describe('QR code of a record', () => {
     expect(await screen.findByRole('img', { name: 'QR code of GitHub' })).toBeTruthy();
     await user.click(button('Hide QR code'));
     expect(screen.queryByRole('img', { name: /QR code of/ })).toBeNull();
+  });
+});
+
+describe('rights of Psono', () => {
+  const person = (name: string, writes = false, shares = false) => ({
+    name,
+    reads: true,
+    writes,
+    shares,
+    unclear: false,
+    temporary: false,
+  });
+  const rights: SourceAccess = {
+    created: Date.now() / 1000,
+    folders: [
+      { people: [person('alice@example.com', true, true)], differs: false, unknown: 0 },
+      {
+        people: [
+          person('alice@example.com', true, true),
+          person('BOB@example.com'),
+          { ...person('carol.old', true, true), unclear: true },
+          person('dave'),
+        ],
+        differs: true,
+        unknown: 0,
+      },
+    ],
+    groups: [{ name: 'Operations', members: ['carol.old'] }],
+  };
+  const people = ['bob', 'carol', 'eve'].map((account) => ({
+    account,
+    email: `${account}@example.com`,
+  }));
+
+  function setUp({ access = rights, asksPassword = false } = {}) {
+    const collections = [servers];
+    const reason = (collection: string, account: string, writes = true, shares = false) => ({
+      collection,
+      source: collection,
+      account,
+      group: null,
+      writes,
+      shares,
+      kind: 'list' as const,
+    });
+    const details = {
+      members: [...people, { account: 'dave', email: 'dave@example.com' }].map((member) => ({
+        ...member,
+        role: 'member',
+        suspended: false,
+        disabled: false,
+      })),
+      groups: [],
+      collections: [],
+      grants: [],
+      reasons: [reason('servers', 'bob'), reason('servers', 'eve', false)],
+    } as unknown as OrganizationDetails;
+    let mayChange = !asksPassword;
+    const change = vi.fn((id: string, { grants }: { grants: Grant[] }, seen: AccessEntry[]) => {
+      if (!mayChange) {
+        mayChange = true;
+        return Promise.reject(new CodedError('confirmationRequired'));
+      }
+      const others = grants.filter(({ account }) => account !== 'alice');
+      const gained = others.map(({ account, writes, shares }) => ({
+        collection: id,
+        account: account ?? '',
+        reads: true,
+        writes,
+        shares,
+      }));
+      const applied = JSON.stringify(seen) === JSON.stringify(gained);
+      if (applied) {
+        details.reasons.push(
+          ...grants.map(({ account, writes, shares }) => reason(id, account ?? '', writes, shares)),
+        );
+      }
+      return Promise.resolve({ gained, lost: [], applied });
+    });
+    const createCollection = vi.fn(({ name }: { name: string }) => {
+      // The reload also brings one that somebody else created meanwhile.
+      collections.unshift({ ...servers, id: 'theirs', name: 'Admin keys' });
+      collections.push({ ...servers, id: 'created', name });
+      const grant = { account: 'alice', group: null, writes: true, shares: true };
+      details.grants.push({ collection: 'created', grant });
+      return Promise.resolve('created');
+    });
+    const vault = createFakeVault([], {
+      importFile: { ...content, issues: [], source: 'psono', access },
+      collections,
+      organizations: [
+        { id: 'example', name: 'Example', role: 'manager', lacking: [], people },
+      ] as never,
+      organization: {
+        details: () => Promise.resolve(structuredClone(details)),
+        createCollection,
+        changeAccess: change,
+      },
+    });
+    return { vault, change, createCollection, details, reason };
+  }
+
+  async function openRights(vault: ReturnType<typeof createFakeVault>) {
+    const user = await unlock(vault);
+    await user.click(button('Import and export'));
+    await choose(user);
+    const rightsFile = new File(['synthetic'], 'psono-access.json');
+    await user.upload(
+      await screen.findByLabelText('Compare with the rights in Psono', { selector: 'input' }),
+      rightsFile,
+    );
+    await screen.findByText('People in Psono');
+    return user;
+  }
+
+  it('names everyone who would gain access and waits for an answer', async () => {
+    const { vault } = setUp();
+    const user = await openRights(vault);
+    // The same address is suggested, everyone else stays out until somebody decides.
+    expect(screen.getByLabelText('BOB@example.com')).toHaveProperty('value', 'bob');
+    expect(screen.getByLabelText('carol.old')).toHaveProperty('value', '');
+    expect(screen.getByText(/contradict each other/)).toBeTruthy();
+    expect(screen.getByText(/Not all records have the same access/)).toBeTruthy();
+    expect(screen.getByText('1 group in Psono')).toBeTruthy();
+    // Nobody gains anything in the personal vault.
+    expect(button('Import 3 records')).toHaveProperty('disabled', false);
+
+    await user.selectOptions(screen.getByLabelText(/Work \/ Servers/), 'servers');
+    const gained = screen.getByText('Would have more access than before:').parentElement;
+    expect(gained?.textContent).toContain(
+      'bob@example.com (Changes records); eve@example.com (Reads)',
+    );
+    expect(button('Import 3 records')).toHaveProperty('disabled', true);
+    await user.click(screen.getByLabelText(/I checked the differences/));
+    expect(button('Import 3 records')).toHaveProperty('disabled', false);
+    // Another difference is another question.
+    await user.selectOptions(screen.getByLabelText('BOB@example.com'), '');
+    expect(button('Import 3 records')).toHaveProperty('disabled', true);
+    expect(screen.getByLabelText(/I checked the differences/)).toHaveProperty('checked', false);
+  });
+
+  it.each([false, true])('creates a collection with the same access', async (asksPassword) => {
+    const { vault, change, createCollection } = setUp({ asksPassword });
+    const user = await openRights(vault);
+    await user.selectOptions(screen.getByLabelText('carol.old'), 'carol');
+    // None for the folder that only this account used.
+    await user.click(screen.getByRole('button', { name: /Create a collection with this access/ }));
+    if (asksPassword) {
+      const prompt = within(await screen.findByRole('form', { name: 'Confirm it is you' }));
+      await user.type(prompt.getByLabelText('Master password'), PASSWORD);
+      await user.click(prompt.getByRole('button', { name: 'Confirm it is you' }));
+    }
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Work \/ Servers/)).toHaveProperty('value', 'created');
+    });
+    // Not twice, although the server asked in between.
+    expect(createCollection).toHaveBeenCalledOnce();
+    expect(change.mock.calls.map(([collection]) => collection)).not.toContain('theirs');
+    expect(change.mock.lastCall?.[1].grants).toEqual([
+      { account: 'alice', group: null, writes: true, shares: true },
+      { account: 'bob', group: null, writes: false, shares: false },
+      { account: 'carol', group: null, writes: true, shares: true },
+    ]);
+    // Dave has no account that was confirmed, so he is only named.
+    const lost = await screen.findByText('Would have less access than before:');
+    await waitFor(() => {
+      expect(lost.parentElement?.textContent).toMatch(/before: dave$/);
+    });
+    expect(screen.queryByText('Would have more access than before:')).toBeNull();
+    expect(button('Import 3 records')).toHaveProperty('disabled', false);
+  });
+
+  it('gives nobody more than what was shown', async () => {
+    const { vault, change } = setUp();
+    change.mockImplementation((collection) =>
+      Promise.resolve({
+        gained: [{ collection, account: 'eve', reads: true, writes: false, shares: false }],
+        lost: [],
+        applied: false,
+      }),
+    );
+    const user = await openRights(vault);
+    // None for the folder that only this account used.
+    await user.click(screen.getByRole('button', { name: /Create a collection with this access/ }));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Work \/ Servers/)).toHaveProperty('value', 'created');
+    });
+    expect(change).toHaveBeenCalledOnce();
+  });
+
+  it('does not turn temporary rights into lasting ones', async () => {
+    const access = structuredClone(rights);
+    const bob = access.folders[1]?.people[1];
+    if (!bob) throw new Error('no person');
+    Object.assign(bob, { reads: false, temporary: true });
+    const { vault, change } = setUp({ access });
+    const user = await openRights(vault);
+    const shown = screen.getByText(/only for a limited time/).parentElement;
+    expect(shown?.textContent).toMatch(/BOB@example.com$/);
+    await user.selectOptions(screen.getByLabelText(/Work \/ Servers/), 'servers');
+    expect(screen.getByText(/more access than before/).parentElement?.textContent).toContain(
+      'bob@example.com (Reads, Changes records)',
+    );
+    await user.click(screen.getByRole('button', { name: /Create a collection with this access/ }));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Work \/ Servers/)).toHaveProperty('value', 'created');
+    });
+    // Carol has no account that was confirmed either.
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it('asks again if the access changed before the import', async () => {
+    const { vault, details, reason } = setUp();
+    const user = await openRights(vault);
+    await user.selectOptions(screen.getByLabelText(/Work \/ Servers/), 'servers');
+    await user.click(screen.getByLabelText(/I checked the differences/));
+    details.reasons.push(reason('servers', 'dave'));
+    await user.click(button('Import 3 records'));
+    expect((await screen.findByText(/Somebody changed the access/)).textContent).toContain(
+      'Nothing was imported',
+    );
+    expect(button('Import 3 records')).toHaveProperty('disabled', true);
+    expect(vault.records()).toHaveLength(0);
+    await user.click(screen.getByLabelText(/I checked the differences/));
+    await user.click(button('Import 3 records'));
+    expect(await screen.findByText('3 records were imported.')).toBeTruthy();
+  });
+
+  it('does not trust the own workspace, and warns about an old file', async () => {
+    const created = Date.now() / 1000 - 30 * 24 * 60 * 60;
+    const { vault, details } = setUp({ access: { ...rights, created } });
+    details.reasons = [];
+    Object.assign(vault.collections()[0] ?? {}, { workspaceOf: vault.account });
+    const user = await openRights(vault);
+    expect(screen.getByText(/Better create a new one/)).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText(/Work \/ Servers/), 'servers');
+    expect(screen.getByText(/You cannot see who has access/)).toBeTruthy();
+    expect(button('Import 3 records')).toHaveProperty('disabled', true);
+  });
+
+  it('is only offered for files of Psono', async () => {
+    const { user } = await open();
+    await choose(user);
+    await screen.findByRole('form', { name: 'Preview' });
+    expect(screen.queryByText(/rights in Psono/)).toBeNull();
   });
 });

@@ -37,7 +37,8 @@ In the settings you choose when the vault locks, when the clipboard is cleared, 
 - Stored are the address of the server and the settings, nothing about accounts. The file is in `%APPDATA%\io.github.nemu-x.cyphrnex`, `~/.config/io.github.nemu-x.cyphrnex` or `~/Library/Application Support/io.github.nemu-x.cyphrnex`. The browser of the system keeps its own files, with preferences such as the theme, in `%LOCALAPPDATA%\io.github.nemu-x.cyphrnex` or `~/.local/share/io.github.nemu-x.cyphrnex`. The environment variable `CYPHRNEX_DESKTOP_DATA` moves both to a folder of your choice.
 - If you allowed Windows to send optional diagnostic data, it may send reports to Microsoft when the browser component crashes. They could contain parts of an open vault.
 - Copied values are kept out of the clipboard history of the system where it allows that, and cleared after the chosen time if nothing else was copied. Other programs can still read them. This is true for the copy buttons only: text that you select and copy yourself stays, and Linux also copies each selection to a second clipboard.
-- The vault does not lock together with the system. Choose a short time.
+- On Windows, the vault locks together with the computer, when another person signs in, and when a remote connection ends. You can switch that off. On Linux and macOS it does not: choose a short time there.
+- A second start shows the window of the first one.
 - There are no automatic updates. Install a new version over the old one.
 
 Decisions behind it: [ADR 0017](../adr/0017-desktop.md).

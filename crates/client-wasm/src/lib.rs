@@ -590,6 +590,11 @@ impl Import {
     pub fn view(&self) -> Result<String> {
         write(&self.0.view())
     }
+
+    /// Who had access in Psono, from the file of an administrator, as JSON.
+    pub fn access(&self, file: &[u8], now_ms: f64) -> Result<String> {
+        write(&self.0.access(file, unix_time(now_ms)).map_err(to_js)?)
+    }
 }
 
 /// Working with organizations. Each function returns a JSON message for the server.
