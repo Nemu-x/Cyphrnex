@@ -247,6 +247,15 @@ export interface MailSettings {
   username: string;
   sender: string;
   language: 'en' | 'ru';
+  /** Signs in as an application instead of with a password, which Microsoft 365 asks for. */
+  application?: MailApplication | null;
+}
+
+/** OAuth 2.0 client credentials. The secret takes the place of the password. */
+export interface MailApplication {
+  tokenAddress: string;
+  clientId: string;
+  scope: string;
 }
 
 export interface BackupState {

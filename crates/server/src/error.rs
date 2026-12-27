@@ -34,6 +34,8 @@ pub(crate) enum ApiError {
     ProviderUnavailable,
     /// The mail server did not accept a test message.
     MailUnavailable,
+    /// The provider of the application for sending email did not give a token.
+    MailApplicationRefused,
     /// The thing is visible, but the rights do not suffice.
     Forbidden,
     /// Nobody could manage the organization any more.
@@ -70,6 +72,11 @@ pub(crate) enum ApiError {
 }
 
 impl ApiError {
+    /// The same that clients get. For the log, because it never contains anything else.
+    pub(crate) const fn code(&self) -> &'static str {
+        self.parts().1
+    }
+
     const fn parts(&self) -> (StatusCode, &'static str) {
         match self {
             Self::BadRequest => (StatusCode::BAD_REQUEST, "badRequest"),
@@ -88,6 +95,7 @@ impl ApiError {
             Self::CompanySignInRequired => (StatusCode::FORBIDDEN, "companySignInRequired"),
             Self::ProviderUnavailable => (StatusCode::BAD_GATEWAY, "providerUnavailable"),
             Self::MailUnavailable => (StatusCode::BAD_GATEWAY, "mailUnavailable"),
+            Self::MailApplicationRefused => (StatusCode::BAD_GATEWAY, "mailApplicationRefused"),
             Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             Self::LastOwner => (StatusCode::CONFLICT, "lastOwner"),
             Self::LastManager => (StatusCode::CONFLICT, "lastManager"),

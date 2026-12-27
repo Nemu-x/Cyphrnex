@@ -642,6 +642,18 @@ messages! {
         sender: String,
         /// Language of the messages.
         language: MailLanguage,
+        /// Signs in as an application instead of with a password, which Microsoft 365 asks for.
+        application: Option<MailApplication>,
+    }
+
+    /// An application that may send email. Its secret takes the place of the password.
+    MailApplication {
+        /// Where the application gets its token (OAuth 2.0 client credentials).
+        token_address: String,
+        /// Its ID.
+        client_id: String,
+        /// What it asks for.
+        scope: String,
     }
 
     /// The email of the server. The password is never returned.

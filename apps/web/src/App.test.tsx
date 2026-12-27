@@ -415,6 +415,37 @@ it('lets administrators set up email and invite people', async () => {
   expect(await screen.findByText(/were sent to carol@example.com/)).toBeTruthy();
 });
 
+it('lets administrators send email through Microsoft 365', async () => {
+  const administration = fakeAdministration();
+  const user = await unlock(createFakeVault([], { administration }));
+  await user.click(button('Admin'));
+  const mail = within(await screen.findByRole('form', { name: 'Email' }));
+  await user.selectOptions(mail.getByLabelText('Sign-in at the mail server'), 'microsoft');
+  await user.type(mail.getByLabelText(/tenant/), 'synthetic-tenant');
+  await user.type(mail.getByLabelText(/client\) ID/), 'synthetic-client');
+  await user.type(mail.getByLabelText('Client secret'), 'synthetic');
+  await user.type(mail.getByLabelText('Mailbox that sends'), 'vault@example.com');
+  await user.type(mail.getByLabelText(/Sender/), 'vault@example.com');
+  await user.click(mail.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText(/A test message/)).toBeTruthy();
+  expect(administration.saveMail).toHaveBeenCalledWith(
+    {
+      host: 'smtp.office365.com',
+      port: 587,
+      startsPlain: true,
+      username: 'vault@example.com',
+      sender: 'vault@example.com',
+      language: 'en',
+      application: {
+        tokenAddress: 'https://login.microsoftonline.com/synthetic-tenant/oauth2/v2.0/token',
+        clientId: 'synthetic-client',
+        scope: 'https://outlook.office365.com/.default',
+      },
+    },
+    'synthetic',
+  );
+});
+
 it('lets administrators replace the certificate', async () => {
   const administration = fakeAdministration();
   const facts = {

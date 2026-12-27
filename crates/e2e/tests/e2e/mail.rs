@@ -2,6 +2,7 @@
 //! Its certificate comes from the directory that `scripts/test-directory.mjs` starts.
 
 use std::{
+    collections::HashMap,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -10,8 +11,11 @@ use std::{
 };
 
 use axum::{
-    Router,
+    Json, Router,
+    extract::Query,
     http::{Method, StatusCode},
+    response::Redirect,
+    routing::{get, post},
 };
 use cyphrnex_client::protocol::{Invitation, MailState};
 use cyphrnex_server::{
@@ -37,6 +41,46 @@ use tokio_rustls::{
 use crate::{ADMIN, Browser, PASSWORD, Reply, administrator, config, secret_file};
 
 const MAIL_PASSWORD: &str = "synthetic mail password";
+const TOKEN: &str = "synthetic.token";
+
+/// Gives tokens to the application, like Entra ID does. Returns its address.
+async fn token_provider() -> String {
+    async fn answer(body: String) -> (StatusCode, Json<Value>) {
+        let uri = format!("/?{body}").parse().unwrap();
+        let Query(form) = Query::<HashMap<String, String>>::try_from_uri(&uri).unwrap();
+        let expected = [
+            ("grant_type", "client_credentials"),
+            ("client_id", "application"),
+            ("client_secret", MAIL_PASSWORD),
+            ("scope", "https://outlook.office365.com/.default"),
+        ];
+        let known = expected
+            .iter()
+            .all(|(name, value)| form.get(*name).is_some_and(|given| given == value));
+        if known && form.len() == expected.len() {
+            let token = json!({"token_type": "Bearer", "expires_in": 3599, "access_token": TOKEN});
+            (StatusCode::OK, Json(token))
+        } else {
+            let refusal = json!({"error": "invalid_client", "error_codes": [7_000_215],
+                "error_description": "AADSTS7000215: secret details"});
+            (StatusCode::UNAUTHORIZED, Json(refusal))
+        }
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = Router::new()
+        .route("/token", post(answer))
+        .route(
+            "/elsewhere",
+            get(Redirect::temporary("/token")).post(Redirect::temporary("/token")),
+        )
+        .route(
+            "/strange",
+            post(async || Json(json!({"access_token": "a\r\nMAIL"}))),
+        );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    format!("http://{address}")
+}
 
 /// What the mail server does and has seen.
 #[derive(Default)]
@@ -116,7 +160,7 @@ impl Post {
             let answer = if command.starts_with("EHLO") {
                 match (plain, self.hides_encryption.load(Ordering::Relaxed)) {
                     (true, false) => "250-synthetic\r\n250 STARTTLS",
-                    _ => "250-synthetic\r\n250 AUTH PLAIN",
+                    _ => "250-synthetic\r\n250 AUTH PLAIN XOAUTH2",
                 }
             } else if command == "STARTTLS" && plain {
                 stream.write_all(b"220 go on\r\n").await.ok()?;
@@ -132,6 +176,13 @@ impl Post {
                     "235 welcome"
                 } else {
                     "535 wrong password"
+                }
+            } else if let Some(proof) = command.strip_prefix("AUTH XOAUTH2 ") {
+                let expected = format!("user=vault\x01auth=Bearer {TOKEN}\x01\x01");
+                if BASE64.decode(proof.as_bytes()).ok()? == expected.as_bytes() {
+                    "235 welcome"
+                } else {
+                    "535 5.7.3 Authentication unsuccessful"
                 }
             } else if command.starts_with("MAIL") && self.is_busy.load(Ordering::Relaxed) {
                 "451 later"
@@ -307,6 +358,84 @@ async fn settings_are_tested_and_protected(pool: PgPool) {
             .await,
     );
     assert!(setting.mail().await.settings.is_none());
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_application_signs_in_with_a_token(pool: PgPool) {
+    let setting = Setting::new(pool, true).await;
+    let provider = token_provider().await;
+    let application = |path: &str, client: &str| {
+        json!({"application": {
+            "tokenAddress": format!("{provider}{path}"), "clientId": client,
+            "scope": "https://outlook.office365.com/.default",
+        }})
+    };
+    let refused = |reply: Reply| reply.fails(StatusCode::BAD_GATEWAY, "mailApplicationRefused");
+    let wrong = |reply: Reply| reply.fails(StatusCode::BAD_REQUEST, "badRequest");
+    let right = Some(MAIL_PASSWORD);
+
+    let good = application("/token", "application");
+    refused(setting.configure(good.clone(), Some("wrong")).await);
+    refused(
+        setting
+            .configure(application("/token", "other"), right)
+            .await,
+    );
+    // The secret does not follow to another address, and a token cannot smuggle in commands.
+    refused(
+        setting
+            .configure(application("/elsewhere", "application"), right)
+            .await,
+    );
+    refused(
+        setting
+            .configure(application("/strange", "application"), right)
+            .await,
+    );
+    let mut open = good.clone();
+    open["application"]["tokenAddress"] = "http://login.example.com/token".into();
+    wrong(setting.configure(open, right).await);
+    let mut nobody = good.clone();
+    nobody["username"] = "".into();
+    wrong(setting.configure(nobody, right).await);
+    assert!(setting.mail().await.settings.is_none());
+    assert!(setting.post.take().is_empty());
+
+    done(&setting.configure(good.clone(), right).await);
+    assert_eq!(setting.post.take().len(), 1);
+    let stored = setting.mail().await.settings.unwrap().application.unwrap();
+    assert_eq!(stored.client_id, "application");
+    // The stored secret is only for the same provider and application.
+    done(&setting.configure(good.clone(), None).await);
+    wrong(
+        setting
+            .configure(application("/strange", "application"), None)
+            .await,
+    );
+    wrong(
+        setting
+            .configure(application("/token", "other"), None)
+            .await,
+    );
+    wrong(setting.configure(json!({}), None).await);
+    setting.post.take();
+
+    setting.happens("passwordChanged", ADMIN).await;
+    // The provider does not know the application any more: notices wait, and people see it.
+    sqlx::query("UPDATE mail_settings SET client_id = 'gone'")
+        .execute(&setting.pool)
+        .await
+        .unwrap();
+    setting.send_notices().await;
+    assert!(setting.post.take().is_empty());
+    assert!(setting.mail().await.failed);
+    sqlx::query("UPDATE mail_settings SET client_id = 'application'")
+        .execute(&setting.pool)
+        .await
+        .unwrap();
+    setting.send_notices().await;
+    assert_eq!(setting.post.take().len(), 1);
+    assert!(!setting.mail().await.failed);
 }
 
 #[sqlx::test(migrations = false)]

@@ -735,6 +735,14 @@ export const en = {
     encryption: 'Encryption',
     immediate: 'From the start (usually port 465)',
     startsPlain: 'STARTTLS (usually port 587)',
+    signIn: 'Sign-in at the mail server',
+    signInPassword: 'User name and password, or none',
+    signInMicrosoft: 'Microsoft 365, as an application',
+    signInOther: 'As an application, other provider',
+    tenant: 'Directory (tenant) ID',
+    clientId: 'Application (client) ID',
+    clientSecret: 'Client secret',
+    mailbox: 'Mailbox that sends',
     username: 'User name, empty if none is needed',
     password: 'Password for the mail server',
     sender: 'Sender, for example vault@example.com',
@@ -1164,6 +1172,8 @@ export const en = {
       'The server requires a second factor. If you have none yet, lock the vault and sign in again to set one up.',
     wrongCode: 'The code is wrong or was used already. Wait for the next one.',
     passwordsDiffer: 'The two passwords differ.',
+    mailApplicationRefused:
+      'The provider gave the application no access. Check the IDs and the client secret. The log of the container shows the number of the error.',
     mailUnavailable:
       'The mail server did not accept a test message. Check the address, port, encryption and password.',
     providerUnavailable:
