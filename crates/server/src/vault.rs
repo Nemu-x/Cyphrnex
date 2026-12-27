@@ -6,8 +6,8 @@ use axum::{
     http::StatusCode,
 };
 use cyphrnex_protocol::{
-    AddRecords, Bytes, Collection, History, MAX_BATCH, MoveOne, MoveRecord, MoveRecords, Record,
-    SaveRecord, TrashRecords, TrashedRecords, Vault,
+    AddRecords, Bytes, History, MAX_BATCH, MoveOne, MoveRecord, MoveRecords, Record, SaveRecord,
+    TrashRecords, TrashedRecords, Vault,
 };
 use serde::Deserialize;
 use sqlx::{
@@ -22,7 +22,7 @@ use crate::{
     attachments,
     error::ApiError,
     events::{Event, Kind},
-    teams,
+    rotation, teams,
 };
 
 const MAX_DATA_LEN: usize = 300 * 1024;
@@ -60,13 +60,7 @@ pub(crate) async fn read(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *transaction)
         .await?;
-    let personal = sqlx::query(
-        "SELECT id, key_version, wrapped_key, name, name_revision
-         FROM collections WHERE owner_account_id = $1 ORDER BY id",
-    )
-    .bind(account.id)
-    .fetch_all(&mut *transaction)
-    .await?;
+    let collections = rotation::personal(&mut transaction, account.id).await?;
     let shared = teams::shared_collections(&mut transaction, account.id).await?;
     let organizations = teams::organizations(&mut transaction, account.id).await?;
     let joining = sqlx::query_scalar(
@@ -76,15 +70,6 @@ pub(crate) async fn read(
     .bind(account.id)
     .fetch_all(&mut *transaction)
     .await?;
-    let collections = collect(&personal, |row| {
-        Ok(Collection {
-            id: row.try_get("id")?,
-            key_version: unsigned(row.try_get("key_version")?)?,
-            wrapped_key: Bytes(row.try_get("wrapped_key")?),
-            name: Bytes(row.try_get("name")?),
-            name_revision: unsigned(row.try_get("name_revision")?)?,
-        })
-    })?;
     // Exactly the records of the collections above, so there is one place that decides.
     let readable: Vec<Uuid> = collections
         .iter()

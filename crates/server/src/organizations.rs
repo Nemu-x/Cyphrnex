@@ -10,9 +10,9 @@ use axum::{
 };
 use cyphrnex_protocol::{
     AcceptInvitation, AccessChange, AccessReason, ChangeMember, CollectionEntry, CollectionGrant,
-    ConfirmMember, CreateOrganization, Grant, Group, InvitationDetails, InviteMember, KeyFor,
-    MemberEntry, MemberInvitation, OpenInvitation, OrganizationDetails, Rename, Role,
-    SetExportRule, normalize_email,
+    ConfirmMember, CreateOrganization, Grant, Group, IDENTITY_VERSION, InvitationDetails,
+    InviteMember, KeyFor, MemberEntry, MemberInvitation, OpenInvitation, OrganizationDetails,
+    Rename, Role, SetExportRule, normalize_email,
 };
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row, postgres::PgRow};
@@ -112,7 +112,7 @@ async fn insert_certificate(
     sqlx::query(
         "INSERT INTO certificates (organization_id, account_id, key_version, email,
             sealing_public_key, signing_public_key, signature)
-         SELECT $1, id, key_version, email, sealing_public_key, signing_public_key, $3
+         SELECT $1, id, $4, email, sealing_public_key, signing_public_key, $3
          FROM accounts WHERE id = $2
          ON CONFLICT (organization_id, account_id, key_version)
             DO UPDATE SET signature = excluded.signature",
@@ -120,6 +120,7 @@ async fn insert_certificate(
     .bind(organization)
     .bind(account)
     .bind(signature)
+    .bind(i64::from(IDENTITY_VERSION))
     .execute(connection)
     .await?;
     Ok(())
@@ -346,7 +347,12 @@ pub(crate) async fn accept_invitation(
     check_lengths(&[(&body.vouch.0, 32), (&body.pin.0, WRAPPED_KEY_LEN)])?;
     let mut transaction = state.pool.begin().await?;
     let row = find_invitation(&mut transaction, invitation, &body.access.0).await?;
-    // The invitation is personal, and the vouch must be for the present keys.
+    // Makes a new account key wait, or notices it: the pin is encrypted with the present one.
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR SHARE")
+        .bind(member.id)
+        .execute(&mut *transaction)
+        .await?;
+    // The invitation is personal.
     let accepted = sqlx::query(
         "UPDATE organization_invitations i SET account_id = a.id, vouch = $3, pin = $4
          FROM accounts a
@@ -380,19 +386,21 @@ pub(crate) async fn confirm(
     Json(body): Json<ConfirmMember>,
 ) -> Result<StatusCode, ApiError> {
     check_lengths(&[(&body.certificate.0, 64)])?;
+    if body.key_version != IDENTITY_VERSION {
+        return Err(ApiError::BadRequest);
+    }
     let mut transaction = state.pool.begin().await?;
     lock_organization(&mut transaction, organization).await?;
     let membership = Membership::load(&mut transaction, &member, organization).await?;
     membership.administers()?;
     let row = sqlx::query(
         "DELETE FROM organization_invitations i USING accounts a
-         WHERE i.id = $1 AND i.organization_id = $2 AND a.id = i.account_id AND a.key_version = $3
+         WHERE i.id = $1 AND i.organization_id = $2 AND a.id = i.account_id
             AND i.id IN (SELECT id FROM valid_invitations)
          RETURNING i.account_id, i.role, i.pin",
     )
     .bind(invitation)
     .bind(organization)
-    .bind(i64::from(body.key_version))
     .fetch_optional(&mut *transaction)
     .await?
     .ok_or(ApiError::NotFound)?;

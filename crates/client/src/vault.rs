@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use cyphrnex_crypto::{
     AccountContext, AccountKey, CollectionContext, CollectionKey, EncryptedRecord, RecordContext,
     Scope, SealingKeyPair, SigningKeyPair, SigningPublicKey, decrypt_collection_name,
-    unwrap_personal_key,
+    unwrap_personal_key, unwrap_previous_key,
 };
 use cyphrnex_protocol::{
     self as protocol, AddRecord, ExportRule, MAX_ATTACHMENTS, MAX_BATCH, MoveOne, MoveRecord,
@@ -224,6 +224,33 @@ impl OpenCollection {
     }
 }
 
+/// Adds the earlier versions of a key. Returns how many parts were rejected: records with
+/// older keys are rejected later, the others stay readable.
+pub(crate) fn with_previous(
+    present: CollectionKey,
+    context: &CollectionContext,
+    previous: &[protocol::PreviousKey],
+) -> (BTreeMap<u32, CollectionKey>, usize) {
+    let mut keys = BTreeMap::from([(context.key_version, present)]);
+    let mut successor = context.key_version;
+    for previous in previous {
+        let place = CollectionContext {
+            key_version: successor,
+            ..*context
+        };
+        let wrapped = previous.wrapped_key.as_ref();
+        let key = (previous.key_version.checked_add(1) == Some(successor))
+            .then(|| unwrap_previous_key(wrapped, &keys[&successor], &place).ok())
+            .flatten();
+        let Some(key) = key else {
+            return (keys, 1);
+        };
+        successor = previous.key_version;
+        keys.insert(successor, key);
+    }
+    (keys, 0)
+}
+
 /// A collection for display.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -313,6 +340,11 @@ impl Vault {
         }
     }
 
+    /// The own public key for signatures.
+    pub(crate) fn signing_public(&self) -> &SigningPublicKey {
+        &self.signing_public
+    }
+
     pub(crate) fn account_key(&self) -> (&AccountKey, &AccountContext) {
         (&self.account_key, &self.context)
     }
@@ -336,7 +368,8 @@ impl Vault {
         self.history = None;
         for collection in &vault.collections {
             match self.open_collection(collection) {
-                Ok(open) => {
+                Ok((open, rejected)) => {
+                    report.rejected += rejected;
                     self.collections.insert(collection.id, open);
                 }
                 Err(_) => report.rejected += 1,
@@ -393,7 +426,7 @@ impl Vault {
     fn open_collection(
         &self,
         collection: &protocol::Collection,
-    ) -> Result<OpenCollection, ClientError> {
+    ) -> Result<(OpenCollection, usize), ClientError> {
         let context = CollectionContext {
             scope: Scope::Personal(id(self.account)),
             collection: id(collection.id),
@@ -413,13 +446,15 @@ impl Vault {
         )?;
         let name = String::from_utf8(name.expose_secret().to_vec())
             .map_err(|_| ClientError::UntrustedServer)?;
-        Ok(OpenCollection {
-            keys: BTreeMap::from([(context.key_version, key)]),
+        let (keys, rejected) = with_previous(key, &context, &collection.previous);
+        let open = OpenCollection {
+            keys,
             context,
             name,
             writes: true,
             shared: None,
-        })
+        };
+        Ok((open, rejected))
     }
 
     fn open_record(&self, record: &protocol::Record) -> Result<Entry, ClientError> {

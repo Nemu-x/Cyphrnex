@@ -185,6 +185,7 @@ impl Recovery {
 pub struct PasswordChange {
     state: Option<CorePasswordChange>,
     message: String,
+    recovery_code: Option<SecretString>,
 }
 
 #[wasm_bindgen]
@@ -201,6 +202,30 @@ impl PasswordChange {
             .finish(&vault.0, &read(challenge)?)
             .map_err(to_js)?;
         write(&message)
+    }
+
+    /// Like `finish`, with new account keys. `material` are the present ones. Send the
+    /// message only after the person saved the recovery code.
+    #[wasm_bindgen(js_name = finishWithNewKeys)]
+    pub fn finish_with_new_keys(
+        &mut self,
+        vault: &Vault,
+        challenge: &str,
+        material: &str,
+    ) -> Result<String> {
+        let (challenge, material) = (read(challenge)?, read(material)?);
+        let (message, code) = take(&mut self.state)?
+            .finish_with_new_keys(&vault.0, &challenge, &material)
+            .map_err(to_js)?;
+        self.recovery_code = Some(code);
+        write(&message)
+    }
+
+    /// The new recovery code, after `finishWithNewKeys`.
+    #[wasm_bindgen(getter, js_name = recoveryCode)]
+    pub fn recovery_code(&self) -> Option<String> {
+        let code = self.recovery_code.as_ref()?;
+        Some(code.expose_secret().to_owned())
     }
 }
 
@@ -251,6 +276,7 @@ impl Vault {
         Ok(PasswordChange {
             state: Some(state),
             message: write(&message)?,
+            recovery_code: None,
         })
     }
 
@@ -615,6 +641,42 @@ impl Vault {
             .0
             .hand_over(record_id(organization)?, record_id(account)?);
         write(&request.map_err(to_js)?)
+    }
+
+    /// Creates the key with which these officers, a JSON list, restore access together.
+    #[wasm_bindgen(js_name = setUpRecovery)]
+    pub fn set_up_recovery(&self, organization: &str, officers: &str) -> Result<String> {
+        let officers: Vec<Uuid> = read(officers)?;
+        let message = self.0.set_up_recovery(record_id(organization)?, &officers);
+        write(&message.map_err(to_js)?)
+    }
+
+    /// Lets the officers of this version of the recovery restore access to this account.
+    #[wasm_bindgen(js_name = enrolRecovery)]
+    pub fn enrol_recovery(&self, organization: &str, recovery: &str) -> Result<String> {
+        let message = self
+            .0
+            .enrol_recovery(record_id(organization)?, record_id(recovery)?);
+        write(&message.map_err(to_js)?)
+    }
+
+    /// Creates a code that restores the access of a member once.
+    #[wasm_bindgen(js_name = recoveryCodeFor)]
+    pub fn recovery_code_for(
+        &self,
+        organization: &str,
+        member: &str,
+        keys: &str,
+    ) -> Result<NewRecoveryCode> {
+        let organization = record_id(organization)?;
+        let (message, code) = self
+            .0
+            .recovery_code_for(organization, record_id(member)?, &read(keys)?)
+            .map_err(to_js)?;
+        Ok(NewRecoveryCode {
+            message: write(&message)?,
+            code,
+        })
     }
 
     /// Creates a collection.

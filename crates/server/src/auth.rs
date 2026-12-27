@@ -28,7 +28,7 @@ use crate::{
     events::{Event, Kind},
     factors::{self, PendingFactor},
     limits::{Attempts, Limiter},
-    policies,
+    policies, recovery, rotation,
     session::{self, CurrentAccount},
     vault::unsigned,
 };
@@ -48,7 +48,7 @@ const WRAPPED_KEY_LEN: usize = 73;
 pub(crate) struct AuthState {
     /// Long enough to write down a recovery code.
     registrations: Attempts<PendingRegistration>,
-    recoveries: Attempts<Credentials>,
+    recoveries: Attempts<PendingRecovery>,
     pub(crate) logins: Attempts<PendingLogin>,
     second_factors: Attempts<PendingFactor>,
     limiter: Limiter,
@@ -67,6 +67,12 @@ struct PendingRegistration {
 pub(crate) struct Credentials {
     pub(crate) account: Uuid,
     pub(crate) version: i64,
+}
+
+struct PendingRecovery {
+    credentials: Credentials,
+    /// Set if officers of an organization made the code.
+    request: Option<Uuid>,
 }
 
 pub(crate) struct PendingLogin {
@@ -140,7 +146,7 @@ pub(crate) fn client_address(headers: &HeaderMap) -> &str {
         .unwrap_or_default()
 }
 
-fn check_wrapped(keys: &[&Bytes]) -> Result<(), ApiError> {
+pub(crate) fn check_wrapped(keys: &[&Bytes]) -> Result<(), ApiError> {
     let valid = keys.iter().all(|key| key.0.len() == WRAPPED_KEY_LEN);
     valid.then_some(()).ok_or(ApiError::BadRequest)
 }
@@ -544,13 +550,7 @@ async fn open_session(
         account,
         email: row.try_get("email")?,
         wrapped_account_key: Bytes(row.try_get("password_wrapped_key")?),
-        keys: AccountKeys {
-            key_version: unsigned(row.try_get("key_version")?)?,
-            sealing_public_key: Bytes(row.try_get("sealing_public_key")?),
-            wrapped_sealing_key: Bytes(row.try_get("wrapped_sealing_key")?),
-            signing_public_key: Bytes(row.try_get("signing_public_key")?),
-            wrapped_signing_key: Bytes(row.try_get("wrapped_signing_key")?),
-        },
+        keys: rotation::account_keys(&row)?,
         policies,
         enrolment_required: row.try_get("enrolment_required")?,
         token: wants_token.then(|| token.clone()),
@@ -607,14 +607,33 @@ pub(crate) async fn recover_start(
     .fetch_optional(&state.pool)
     .await?
     .ok_or(ApiError::InvalidCredentials)?;
-    let verifier: Vec<u8> = row.try_get("recovery_verifier")?;
-    if !bool::from(
-        Sha256::digest(&body.proof.0)
-            .as_slice()
-            .ct_eq(verifier.as_slice()),
-    ) {
-        return Err(ApiError::InvalidCredentials);
-    }
+    let proof = Sha256::digest(&body.proof.0);
+    let matches = |verifier: Vec<u8>| bool::from(proof.as_slice().ct_eq(&verifier));
+    let (request, wrapped_key) = if matches(row.try_get("recovery_verifier")?) {
+        (None, row.try_get("recovery_wrapped_key")?)
+    } else {
+        // Or the code that officers of an organization made.
+        let rows = sqlx::query(
+            "SELECT id, verifier, wrapped_key FROM recovery_requests
+             WHERE account_id = $1 AND verifier IS NOT NULL AND expires_at > now()",
+        )
+        .bind(account)
+        .fetch_all(&state.pool)
+        .await?;
+        let mut found = None;
+        for row in &rows {
+            if matches(row.try_get("verifier")?) {
+                found = Some((Some(row.try_get("id")?), row.try_get("wrapped_key")?));
+            }
+        }
+        found.ok_or(ApiError::InvalidCredentials)?
+    };
+    let material = if request.is_some() {
+        let mut connection = state.pool.acquire().await?;
+        Some(rotation::material(&mut connection, account).await?)
+    } else {
+        None
+    };
     state.auth.succeeded(&keys);
     let response = state
         .secret
@@ -622,15 +641,19 @@ pub(crate) async fn recover_start(
         .register(body.request.as_ref(), account.as_bytes())?;
     Ok(Json(RecoverChallenge {
         registration: RegistrationChallenge {
-            attempt: state.auth.recoveries.insert(Credentials {
-                account,
-                version: row.try_get("credentials_version")?,
+            attempt: state.auth.recoveries.insert(PendingRecovery {
+                credentials: Credentials {
+                    account,
+                    version: row.try_get("credentials_version")?,
+                },
+                request,
             }),
             account,
             response: response.into(),
         },
-        wrapped_account_key: Bytes(row.try_get("recovery_wrapped_key")?),
+        wrapped_account_key: Bytes(wrapped_key),
         key_version: unsigned(row.try_get("key_version")?)?,
+        material,
     }))
 }
 
@@ -638,11 +661,18 @@ pub(crate) async fn recover_finish(
     State(state): State<AppState>,
     Json(body): Json<RecoverFinish>,
 ) -> Result<StatusCode, ApiError> {
-    let Credentials { account, version } = state
+    let PendingRecovery {
+        credentials: Credentials { account, version },
+        request,
+    } = state
         .auth
         .recoveries
         .take(body.attempt)
         .ok_or(ApiError::AttemptExpired)?;
+    // Officers could read the account key, so keeping it is not an option.
+    if request.is_some() != body.keys.is_some() {
+        return Err(ApiError::BadRequest);
+    }
     let password = check_password(body.password)?;
     check_recovery(&body.recovery)?;
     let mut transaction = state.pool.begin().await?;
@@ -666,6 +696,25 @@ pub(crate) async fn recover_finish(
     .await?;
     if changed.rows_affected() == 0 {
         return Err(ApiError::AttemptExpired);
+    }
+    if let Some(request) = request {
+        // It may have expired or been cancelled in the meantime.
+        let organization: Uuid = sqlx::query_scalar(
+            "DELETE FROM recovery_requests WHERE id = $1 AND expires_at > now()
+             RETURNING organization_id",
+        )
+        .bind(request)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(ApiError::AttemptExpired)?;
+        Event::by(account, Kind::RecoveryCompleted)
+            .organization(organization)
+            .record(&mut transaction)
+            .await?;
+    }
+    recovery::cancel_all(&mut transaction, account).await?;
+    if let Some(keys) = body.keys {
+        rotation::replace(&mut transaction, account, keys).await?;
     }
     sqlx::query("DELETE FROM sessions WHERE account_id = $1")
         .bind(account)

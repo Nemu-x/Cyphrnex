@@ -23,7 +23,7 @@ use crate::{
     error::ApiError,
     events,
     factors::{self, FactorState},
-    groups, mail, metrics, organizations, policies,
+    groups, mail, metrics, organizations, policies, recovery, rotation,
     secret::InstallationSecret,
     session, vault,
 };
@@ -204,6 +204,7 @@ pub fn router(state: AppState) -> Router {
             post(account::password_finish),
         )
         .route("/api/account/connection-code", post(connection::create))
+        .route("/api/account/keys", get(rotation::read))
         .route("/api/account/recovery", put(account::renew_recovery))
         .route("/api/account/sessions", delete(account::end_other_sessions))
         .route("/api/account/sessions/{id}", delete(account::end_session))
@@ -234,6 +235,30 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/organizations/{organization}/export-rule",
             put(organizations::set_export_rule),
+        )
+        .route(
+            "/api/organizations/{organization}/recovery",
+            put(recovery::set_up).delete(recovery::turn_off),
+        )
+        .route(
+            "/api/organizations/{organization}/recovery/enrolment",
+            put(recovery::enrol).delete(recovery::withdraw),
+        )
+        .route(
+            "/api/organizations/{organization}/recovery/requests",
+            post(recovery::start),
+        )
+        .route(
+            "/api/organizations/{organization}/recovery/requests/{request}",
+            put(recovery::prepare).delete(recovery::cancel),
+        )
+        .route(
+            "/api/organizations/{organization}/recovery/requests/{request}/approve",
+            post(recovery::approve),
+        )
+        .route(
+            "/api/organizations/{organization}/recovery/requests/{request}/keys",
+            post(recovery::keys),
         )
         .route(
             "/api/organizations/{organization}/events",

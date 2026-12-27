@@ -26,6 +26,8 @@ pub mod maintenance;
 mod metrics;
 mod organizations;
 mod policies;
+mod recovery;
+mod rotation;
 mod secret;
 mod session;
 mod teams;

@@ -1,18 +1,18 @@
 //! Organizations: whom to trust, and what administrators' clients do for others.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use cyphrnex_crypto::{
     AccountContext, CollectionContext, CollectionKey, Identity, InvitationSecret, Scope,
     SealedCollectionKey, SealingPublicKey, SigningKeyPair, SigningPublicKey,
     decrypt_collection_name, encrypt_collection_name, management_context, pin_organization,
-    pinned_organization, unwrap_organization_key, unwrap_previous_key, wrap_organization_key,
-    wrap_previous_key,
+    pinned_organization, unwrap_organization_key, wrap_organization_key, wrap_previous_key,
 };
 use cyphrnex_protocol::{
     self as protocol, AcceptInvitation, Bytes, ConfirmMember, CreateCollection, CreateOrganization,
-    ExportRule, GiveKeys, InvitationDetails, InviteMember, Joining, KeyFor, OpenInvitation,
-    RenameCollection, ReplaceKey, ReportKey, Role, SealedKey, SharedCollection, normalize_email,
+    ExportRule, GiveKeys, IDENTITY_VERSION, InvitationDetails, InviteMember, Joining, KeyFor,
+    OpenInvitation, RenameCollection, ReplaceKey, ReportKey, Role, SealedKey, SharedCollection,
+    normalize_email,
 };
 use cyphrnex_vault::{ExposeSecret, SecretString};
 use data_encoding::BASE64URL_NOPAD;
@@ -23,27 +23,29 @@ use uuid::Uuid;
 use crate::{
     ClientError, Vault,
     account::id,
-    vault::{OpenCollection, Shared},
+    recovery::{OpenRecovery, RecoverySummary},
+    vault::{OpenCollection, Shared, with_previous},
 };
 
 /// An organization whose key matches the one remembered when joining.
 pub(crate) struct OpenOrganization {
     name: String,
-    role: Role,
+    pub(crate) role: Role,
     pub(crate) export_rule: ExportRule,
-    key: SigningPublicKey,
+    pub(crate) key: SigningPublicKey,
     /// Certified keys of each account, the newest last.
     identities: HashMap<Uuid, Vec<Identity>>,
     waiting: u32,
-    administration: Option<Administration>,
+    pub(crate) administration: Option<Administration>,
+    pub(crate) recovery: Option<OpenRecovery>,
     /// The key of the administrators was sealed for this account, but does not open.
     unusable: bool,
 }
 
 /// What only administrators can open.
-struct Administration {
+pub(crate) struct Administration {
     management_key: CollectionKey,
-    signing_key: SigningKeyPair,
+    pub(crate) signing_key: SigningKeyPair,
     joining: Vec<Joining>,
     lacking: Vec<Uuid>,
 }
@@ -58,7 +60,7 @@ impl OpenOrganization {
             .collect()
     }
 
-    fn recipient(&self, account: Uuid) -> Option<&Identity> {
+    pub(crate) fn recipient(&self, account: Uuid) -> Option<&Identity> {
         self.identities.get(&account)?.last()
     }
 }
@@ -82,6 +84,8 @@ pub struct OrganizationSummary {
     /// Administrators without the key that they share. Whether they really are
     /// administrators is only claimed by the server, so a person has to decide.
     pub lacking: Vec<Person>,
+    /// How access can be restored, if the organization offers it.
+    pub recovery: Option<RecoverySummary>,
 }
 
 /// Someone whose keys were certified.
@@ -135,7 +139,7 @@ pub struct Invitation {
 /// Starts the part of an invitation link that browsers do not send.
 const LINK_PREFIX: &str = "join=";
 
-fn array<const N: usize>(bytes: &[u8]) -> Result<[u8; N], ClientError> {
+pub(crate) fn array<const N: usize>(bytes: &[u8]) -> Result<[u8; N], ClientError> {
     bytes.try_into().map_err(|_| ClientError::UntrustedServer)
 }
 
@@ -232,7 +236,10 @@ impl Vault {
     fn identity(&self, organization: Uuid) -> Identity {
         Identity {
             organization: id(organization),
-            account: self.context,
+            account: AccountContext {
+                key_version: IDENTITY_VERSION,
+                ..self.context
+            },
             email: self.email.clone(),
             sealing: self.sealing.public(),
             signing: self.signing.public(),
@@ -272,8 +279,15 @@ impl Vault {
             identities,
             waiting: organization.waiting,
             administration: None,
+            recovery: None,
             unusable: false,
         };
+        if let Some(recovery) = &organization.recovery {
+            match OpenRecovery::verify(organization.id, &open, recovery) {
+                Ok(recovery) => open.recovery = Some(recovery),
+                Err(_) => rejected += 1,
+            }
+        }
         if let Some(keys) = &organization.administration
             && let Some(sealed) = &keys.management_key
         {
@@ -349,8 +363,11 @@ impl Vault {
             .get(&collection.organization)
             .filter(|_| collection.id != collection.organization)
             .ok_or(ClientError::UntrustedServer)?;
-        let at = |version| shared_context(collection.organization, collection.id, version);
-        let context = at(collection.key_version);
+        let context = shared_context(
+            collection.organization,
+            collection.id,
+            collection.key_version,
+        );
         let present = self.open_sealed(organization, &context, &collection.key)?;
         let mut rejected = 0;
         let name = decrypt_collection_name(
@@ -366,23 +383,8 @@ impl Vault {
             String::new()
         });
 
-        let mut keys = BTreeMap::from([(collection.key_version, present)]);
-        let mut successor = collection.key_version;
-        for previous in &collection.previous {
-            let key = (previous.key_version.checked_add(1) == Some(successor))
-                .then(|| {
-                    let wrapped = previous.wrapped_key.as_ref();
-                    unwrap_previous_key(wrapped, &keys[&successor], &at(successor)).ok()
-                })
-                .flatten();
-            // Records with older keys are rejected later, the others stay readable.
-            let Some(key) = key else {
-                rejected += 1;
-                break;
-            };
-            successor = previous.key_version;
-            keys.insert(successor, key);
-        }
+        let (keys, broken) = with_previous(present, &context, &collection.previous);
+        rejected += broken;
         let open = OpenCollection {
             keys,
             context,
@@ -426,6 +428,10 @@ impl Vault {
                     waiting: open.waiting,
                     people,
                     lacking,
+                    recovery: open
+                        .recovery
+                        .as_ref()
+                        .map(|recovery| recovery.summary(self.account, open)),
                 }
             })
             .collect()
@@ -527,7 +533,10 @@ impl Vault {
         })
     }
 
-    fn organization(&self, organization: Uuid) -> Result<&OpenOrganization, ClientError> {
+    pub(crate) fn organization(
+        &self,
+        organization: Uuid,
+    ) -> Result<&OpenOrganization, ClientError> {
         self.organizations
             .get(&organization)
             .ok_or(ClientError::NotAllowed)

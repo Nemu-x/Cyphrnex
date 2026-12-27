@@ -16,6 +16,10 @@ pub const fn encrypted_length(size: u64) -> u64 {
     size.saturating_add(size / 4096).saturating_add(1024)
 }
 
+/// Version of the key pairs of every account. The account key can be replaced, but the pairs
+/// stay the same: certificates and signatures on older records depend on them.
+pub const IDENTITY_VERSION: u32 = 1;
+
 /// How many records one request may add, change, move or delete.
 pub const MAX_BATCH: usize = 100;
 
@@ -170,10 +174,64 @@ messages! {
         key_version: u32,
         /// Its key, encrypted for this account.
         wrapped_key: Bytes,
+        /// Earlier keys, newest first, each encrypted with its successor.
+        previous: Vec<PreviousKey>,
         /// Its encrypted name.
         name: Bytes,
         /// Revision of the name.
         name_revision: u64,
+    }
+
+    /// Everything that the account key protects, to protect it with a new one.
+    KeyMaterial {
+        /// The present keys.
+        keys: AccountKeys,
+        /// The personal vault.
+        personal: Vec<Collection>,
+        /// The remembered key of each organization that the account belongs to or joins.
+        pins: Vec<OrganizationPin>,
+    }
+
+    /// The public key of an organization, encrypted by the account.
+    OrganizationPin {
+        /// The organization.
+        organization: Uuid,
+        /// See [`Organization`].
+        pin: Bytes,
+    }
+
+    /// Replaces the account key and the keys of the personal vault, all or nothing.
+    KeyRotation {
+        /// The same key pairs, encrypted with the new account key.
+        keys: AccountKeys,
+        /// New keys of the personal vault.
+        personal: Vec<NewPersonalKey>,
+        /// The same public keys, encrypted with the new account key.
+        pins: Vec<OrganizationPin>,
+    }
+
+    /// The next key of a personal collection.
+    NewPersonalKey {
+        /// The collection.
+        id: Uuid,
+        /// Version of the new key.
+        key_version: u32,
+        /// The new key, encrypted with the new account key.
+        wrapped_key: Bytes,
+        /// The present key, encrypted with the new one.
+        previous: Bytes,
+        /// The name, encrypted with the new key.
+        name: Bytes,
+        /// Increases by one.
+        name_revision: u64,
+    }
+
+    /// A new account key, together with the recovery code that opens it.
+    Renewal {
+        /// The keys.
+        keys: KeyRotation,
+        /// The present code stops working.
+        recovery: RecoveryCredential,
     }
 
     /// Completes a registration.
@@ -596,6 +654,8 @@ messages! {
         attempt: Uuid,
         /// New master password credential.
         password: PasswordCredential,
+        /// After somebody else may have known the old password. Ends every session.
+        renewal: Option<Renewal>,
     }
 
     /// Everything a client needs to unlock after signing in.
@@ -648,6 +708,9 @@ messages! {
         wrapped_account_key: Bytes,
         /// Version of the account key.
         key_version: u32,
+        /// Only if officers of an organization made the code: they could read the account key,
+        /// so it must be replaced.
+        material: Option<KeyMaterial>,
     }
 
     /// Completes a recovery with a new master password and a new code.
@@ -658,6 +721,8 @@ messages! {
         password: PasswordCredential,
         /// New recovery code credential.
         recovery: RecoveryCredential,
+        /// Exactly if [`RecoverChallenge`] had key material.
+        keys: Option<KeyRotation>,
     }
 
     /// One encrypted record.
@@ -718,6 +783,82 @@ messages! {
         waiting: u32,
         /// Only for administrators.
         administration: Option<OrganizationKeys>,
+        /// Whether and how the organization can restore access.
+        recovery: Option<OrganizationRecovery>,
+    }
+
+    /// How an organization restores access for members who agreed.
+    OrganizationRecovery {
+        /// Changes whenever the key or the officers change.
+        id: Uuid,
+        /// X25519 public key to which members seal their account key.
+        public_key: Bytes,
+        /// Everyone who received its private half.
+        officers: Vec<Uuid>,
+        /// Signature of the organization over the values above.
+        signature: Bytes,
+        /// Officers who can no longer act, for example because they left.
+        inactive: Vec<Uuid>,
+        /// Whether this account agreed.
+        enrolled: bool,
+        /// Who agreed. Only for owners and officers.
+        members: Vec<Uuid>,
+        /// Open requests: all of them for officers, for others only those about themselves.
+        requests: Vec<RecoveryRequest>,
+    }
+
+    /// An attempt to restore access for a member.
+    RecoveryRequest {
+        /// The request.
+        id: Uuid,
+        /// Whose access it is.
+        account: Uuid,
+        /// The officer who carries it out.
+        requester: Uuid,
+        /// The other officer who agreed.
+        approver: Option<Uuid>,
+        /// Whether there is a code for the member already.
+        prepared: bool,
+        /// Unix time.
+        expires_at: i64,
+    }
+
+    /// Turns recovery on, or replaces its key and officers. Members have to agree again.
+    SetUpRecovery {
+        /// New identifier.
+        id: Uuid,
+        /// See [`OrganizationRecovery`].
+        public_key: Bytes,
+        /// See [`OrganizationRecovery`].
+        signature: Bytes,
+        /// The private key for each officer.
+        keys: Vec<KeyFor>,
+    }
+
+    /// Agrees that officers may restore access.
+    EnrolRecovery {
+        /// The version that the member saw.
+        recovery: Uuid,
+        /// Version of the account key.
+        key_version: u32,
+        /// The account key, sealed to the recovery key and signed.
+        sealed_key: Bytes,
+    }
+
+    /// Asks for access for a member.
+    StartRecovery {
+        /// The member.
+        account: Uuid,
+    }
+
+    /// What an officer needs to carry out an approved request.
+    RecoveryKeys {
+        /// Version of the account key.
+        key_version: u32,
+        /// The sealed account key.
+        account_key: Bytes,
+        /// The private recovery key.
+        recovery_key: SealedKey,
     }
 
     /// What the clients of administrators need to confirm members.

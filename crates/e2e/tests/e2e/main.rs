@@ -21,6 +21,7 @@ mod import;
 mod mail;
 mod metrics;
 mod password;
+mod recovery;
 mod review;
 mod routes;
 mod teams;
