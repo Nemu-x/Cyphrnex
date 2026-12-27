@@ -34,7 +34,7 @@ export function BulkActions({ vault, records, isTrash, onChanged, onDone }: Prop
   const tags = [...new Set(records.flatMap((record) => record.tags))].sort();
   const targets = vault
     .collections()
-    .filter((known) => known.writes && records.some((record) => record.collection !== known.id));
+    .filter((known) => known.accepts && records.some((record) => record.collection !== known.id));
   const isDisabled = busy || count === 0;
 
   async function run(action: () => Promise<void>) {

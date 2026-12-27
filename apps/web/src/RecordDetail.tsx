@@ -7,7 +7,7 @@ import {
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { IconButton } from '@cyphrnex/ui';
-import { RecordFields, useCollectionNames } from '@cyphrnex/vault-ui';
+import { OwnershipHint, RecordFields, useCollectionNames } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
 import { Files } from './Files.tsx';
 import { History } from './History.tsx';
@@ -36,7 +36,7 @@ export function RecordDetail({ vault, record, onBack, onEdit, onChanged, onRemov
   const collectionNames = useCollectionNames(vault);
   const collection = collections.find(({ id }) => id === record.collection);
   const canWrite = collection?.writes ?? false;
-  const targets = collections.filter(({ id, writes }) => writes && id !== record.collection);
+  const targets = collections.filter(({ id, accepts }) => accepts && id !== record.collection);
 
   async function run(action: () => Promise<void>) {
     try {
@@ -64,7 +64,9 @@ export function RecordDetail({ vault, record, onBack, onEdit, onChanged, onRemov
         </div>
         {deletedAt === null && canWrite && (
           <>
-            <IconButton icon="edit" label={t('vault.edit')} onClick={onEdit} />
+            {collection?.accepts && (
+              <IconButton icon="edit" label={t('vault.edit')} onClick={onEdit} />
+            )}
             <IconButton
               icon="trash"
               label={t('vault.delete')}
@@ -131,6 +133,9 @@ export function RecordDetail({ vault, record, onBack, onEdit, onChanged, onRemov
       {!canWrite && <p className="hint">{t('vault.readOnly')}</p>}
       <RecordFields vault={vault} record={record} />
       <Files record={record} open={(file) => vault.openFile(record.id, file)} />
+      {vault.organizations().length > 0 && (
+        <OwnershipHint vault={vault} collection={record.collection} />
+      )}
       <p className="hint">{t('vault.changed', { time: date(record.updatedAt) })}</p>
       {deletedAt === null &&
         (showingHistory ? (

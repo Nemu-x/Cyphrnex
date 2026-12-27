@@ -6,6 +6,7 @@ export * from './filter.ts';
 export { generateSecret, Generator } from './Generator.tsx';
 export { isMultiline, templates } from './kinds.ts';
 export { OtpRow } from './OtpRow.tsx';
+export { OwnershipHint } from './OwnershipHint.tsx';
 export { RecordFields } from './RecordFields.tsx';
 export { SecondFactorForm } from './SecondFactorForm.tsx';
 export { splitQuery, toggleTerm } from './search.ts';

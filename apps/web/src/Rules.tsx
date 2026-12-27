@@ -3,7 +3,9 @@ import {
   type AccountSecurity,
   type Administration,
   type ErrorCode,
+  type PersonalVaultUse,
   type Policies,
+  profiles,
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { useEffect, useId, useState } from 'react';
@@ -26,6 +28,7 @@ export function Rules({ server, security }: { server: Administration; security: 
   const id = useId();
   const [policies, setPolicies] = useState<Policies | null>(null);
   const [saved, setSaved] = useState(false);
+  const [use, setUse] = useState<PersonalVaultUse | null>(null);
   const [error, setError] = useState<ErrorCode | null>(null);
   const confirmed = useConfirmed(security);
 
@@ -62,6 +65,45 @@ export function Rules({ server, security }: { server: Administration; security: 
             void save(policies);
           }}
         >
+          <div className="form-field">
+            <label htmlFor={`${id}-profile`}>{t('profile.label')}</label>
+            <select
+              id={`${id}-profile`}
+              value={policies.profile}
+              onChange={(event) => {
+                const profile = profiles.find((known) => known === event.target.value);
+                if (profile) change({ ...policies, profile });
+              }}
+            >
+              {profiles.map((known) => (
+                <option key={known} value={known}>
+                  {t(`profile.${known}`)}
+                </option>
+              ))}
+            </select>
+            <p className="hint">
+              {`${t(`profile.${policies.profile}Hint`)} ${t('profile.unchanged')}`}
+            </p>
+          </div>
+          <label className="choice">
+            <input
+              type="checkbox"
+              checked={policies.personalVaults}
+              onChange={(event) => {
+                const personalVaults = event.target.checked;
+                change({ ...policies, personalVaults });
+                // Only a hint. The rule can be saved without it.
+                if (!personalVaults) server.personalVaults().then(setUse, () => undefined);
+              }}
+            />
+            {t('admin.personalVaults')}
+          </label>
+          <p className="hint">{t('admin.personalVaultsHint')}</p>
+          {!policies.personalVaults && use && (
+            <p role="status">
+              {t('admin.personalVaultsUsed', { accounts: use.accounts, records: use.records })}
+            </p>
+          )}
           <label className="choice">
             <input
               type="checkbox"

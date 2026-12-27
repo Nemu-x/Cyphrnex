@@ -16,7 +16,13 @@ const shared: CollectionSummary = {
   organization: 'org',
   name: 'Servers',
 };
-const readable: CollectionSummary = { ...shared, id: 'readable', name: 'Backup', writes: false };
+const readable: CollectionSummary = {
+  ...shared,
+  id: 'readable',
+  name: 'Backup',
+  writes: false,
+  accepts: false,
+};
 
 function vaultWithThree() {
   return createFakeVault(

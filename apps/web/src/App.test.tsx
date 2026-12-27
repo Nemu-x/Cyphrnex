@@ -359,6 +359,9 @@ function fakeAdministration() {
     removeProvider: vi.fn<Administration['removeProvider']>().mockResolvedValue(),
     events: vi.fn<Administration['events']>().mockResolvedValue({ events: [], more: false }),
     policies: vi.fn<Administration['policies']>().mockResolvedValue(fakePolicies),
+    personalVaults: vi
+      .fn<Administration['personalVaults']>()
+      .mockResolvedValue({ accounts: 3, records: 41 }),
     system: vi.fn<Administration['system']>().mockResolvedValue({
       version: '1.2.3',
       certificate: {
@@ -457,6 +460,10 @@ it('lets administrators set rules and reset second factors', async () => {
   expect(screen.getByText('Version 1.2.3')).toBeTruthy();
   expect(screen.getByText(/from Example CA/)).toBeTruthy();
   expect(screen.getByText(/renewal of the certificate failed.*valid only until/)).toBeTruthy();
+  await user.selectOptions(await screen.findByLabelText('This installation is for'), 'enterprise');
+  await user.click(screen.getByLabelText('People may use a personal vault'));
+  // Nobody should prohibit what people use without knowing it.
+  expect(await screen.findByText(/with records: 3, records in them: 41/)).toBeTruthy();
   await user.click(await screen.findByLabelText(/Require a second factor/));
   await user.clear(screen.getByLabelText(/Days until records/));
   await user.type(screen.getByLabelText(/Days until records/), '7');
@@ -467,6 +474,8 @@ it('lets administrators set rules and reset second factors', async () => {
   expect(await screen.findByText(/apply at the next sign-in/)).toBeTruthy();
   expect(administration.setPolicies).toHaveBeenCalledWith({
     ...fakePolicies,
+    profile: 'enterprise',
+    personalVaults: false,
     secondFactorRequired: true,
     trashDays: 7,
   });

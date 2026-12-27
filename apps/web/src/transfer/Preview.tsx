@@ -23,10 +23,10 @@ export function Preview({ vault, file, onChanged, onClose }: Props) {
   const id = useId();
   const { full } = useCollectionNames(vault);
   const { view } = file;
-  const writable = vault.collections().filter(({ writes }) => writes);
-  const personal = writable.find(({ organization }) => organization === null)?.id ?? null;
+  const writable = vault.collections().filter(({ accepts }) => accepts);
+  const usual = writable.find((known) => known.default)?.id ?? null;
   // Never a shared one that nobody asked for.
-  const [targets, setTargets] = useState<(string | null)[]>(() => view.folders.map(() => personal));
+  const [targets, setTargets] = useState<(string | null)[]>(() => view.folders.map(() => usual));
   const [similar, setSimilar] = useState(true);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -39,7 +39,8 @@ export function Preview({ vault, file, onChanged, onClose }: Props) {
     states.filter((known) => known === state).length;
   const total = count('new') + (similar ? count('similar') : 0);
   const shared = writable.filter(
-    ({ id, organization }) => organization !== null && targets.includes(id),
+    ({ id, organization, workspaceOf }) =>
+      organization !== null && workspaceOf !== vault.account && targets.includes(id),
   );
   const nameOf = (path: string[]) => path.join(' / ') || t('import.noFolder');
 

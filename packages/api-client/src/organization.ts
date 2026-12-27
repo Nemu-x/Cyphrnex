@@ -1,6 +1,16 @@
 import type { Vault } from '@cyphrnex/client-core';
+import { errorCode } from './errors.ts';
 import type { Request, Send } from './send.ts';
-import type { AccessChange, LoadEvents, Organization, OrganizationDetails } from './types.ts';
+import type {
+  AccessChange,
+  ExposureReport,
+  LoadEvents,
+  Offboarding,
+  Organization,
+  OrganizationDetails,
+  PersonalVaultUse,
+  RecoveryOverview,
+} from './types.ts';
 
 export function eventLog(send: Send, path: string): LoadEvents {
   return async (filter) => {
@@ -43,8 +53,22 @@ export function organization(
     async rename(name) {
       await change('PUT', base, JSON.stringify({ name }));
     },
-    async setExportRule(rule) {
-      await change('PUT', `${base}/export-rule`, JSON.stringify({ rule }));
+    async setRules({ exportRule, workspaces, personalVaults }) {
+      const rules = { exportRule, workspaces, personalVaults };
+      await change('PUT', `${base}/rules`, JSON.stringify(rules));
+    },
+    async personalVaults() {
+      return JSON.parse(await send('GET', `${base}/personal-vaults`)) as PersonalVaultUse;
+    },
+    async setDuties(account, duties) {
+      await change('PUT', `${base}/members/${account}/duties`, JSON.stringify(duties));
+    },
+    async offboarding(account) {
+      const path = `${base}/members/${account}/offboarding`;
+      return JSON.parse(await send('GET', path)) as Offboarding;
+    },
+    async exposure() {
+      return JSON.parse(await send('GET', `${base}/exposure`)) as ExposureReport;
     },
     async remove() {
       await change('DELETE', base);
@@ -66,8 +90,9 @@ export function organization(
       const { method, path, body } = JSON.parse(vault.handOver(id, account)) as Request;
       await change(method, path, JSON.stringify(body));
     },
-    async removeMember(account) {
-      await change('DELETE', `${base}/members/${account}`);
+    async removeMember(account, losingWorkspace = false) {
+      const options = losingWorkspace ? '?losingWorkspace=true' : '';
+      await change('DELETE', `${base}/members/${account}${options}`);
     },
     saveGroup: ({ id: group, name, members }, seen) =>
       changeAccess('PUT', `${base}/groups/${group ?? crypto.randomUUID()}`, {
@@ -94,37 +119,53 @@ export function organization(
         `${base}/collections/${collection}?withRecords=${String(withRecords)}`,
       );
     },
-    async setUpRecovery(officers) {
-      await change('PUT', recovery, vault.setUpRecovery(id, JSON.stringify(officers)));
+    async setUpRecovery(trustees, approvals) {
+      const message = vault.setUpRecovery(id, JSON.stringify(trustees), approvals);
+      await change('PUT', recovery, message);
     },
     async turnOffRecovery() {
       await change('DELETE', recovery);
     },
-    async agreeToRecovery(version) {
-      await change('PUT', `${recovery}/enrolment`, vault.enrolRecovery(id, version));
+    async passOnRecovery() {
+      const messages = JSON.parse(vault.passOnRecovery(id)) as unknown[];
+      for (const message of messages) {
+        await send('POST', `${recovery}/pass-on`, JSON.stringify(message));
+      }
+      await reload();
     },
-    async withdrawFromRecovery() {
-      await change('DELETE', `${recovery}/enrolment`);
+    async recoveryOverview() {
+      return JSON.parse(await send('GET', `${recovery}/overview`)) as RecoveryOverview;
     },
-    async askForRecovery(account) {
-      await change('POST', `${recovery}/requests`, JSON.stringify({ account }));
+    async requestAccess(request) {
+      await change('POST', `${recovery}/requests`, JSON.stringify(request));
     },
-    async approveRecovery(request) {
+    async approveAccess(request) {
       await change('POST', `${recovery}/requests/${request}/approve`, 'null');
     },
-    async createRecoveryCode({ id: request, account }) {
+    async openAccess(request) {
       const path = `${recovery}/requests/${request}`;
-      const keys = await send('POST', `${path}/keys`, 'null');
-      const made = vault.recoveryCodeFor(id, account, keys);
-      const { code, message } = made;
-      made.free();
-      await send('PUT', path, message);
-      // The code exists only here, so nothing that happens now may lose it.
-      await reload().catch(() => undefined);
-      return code;
+      const keys = await send('POST', `${path}/open`, 'null');
+      let own: Request;
+      try {
+        own = JSON.parse(vault.openRecovered(keys)) as Request;
+      } catch (error) {
+        // Whoever has the key can then seal it again.
+        if (errorCode(error) === 'untrustedServer') {
+          await send('POST', `${path}/unusable`, 'null').catch(() => undefined);
+        }
+        throw error;
+      }
+      await change(own.method, own.path, JSON.stringify(own.body));
     },
-    async cancelRecovery(request) {
+    async handOverWorkspace(request, account) {
+      const body = JSON.stringify({ account });
+      await change('POST', `${recovery}/requests/${request}/hand-over`, body);
+    },
+    async finishAccess(request) {
       await change('DELETE', `${recovery}/requests/${request}`);
+    },
+    async eraseOldAgreement() {
+      await change('DELETE', `${recovery}/enrolment`);
     },
   };
 }

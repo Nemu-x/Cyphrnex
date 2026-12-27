@@ -11,7 +11,7 @@ const servers: CollectionSummary = {
   organization: 'example',
   name: 'Servers',
 };
-const readable = { ...servers, id: 'readable', name: 'Readable', writes: false };
+const readable = { ...servers, id: 'readable', name: 'Readable', writes: false, accepts: false };
 const content: FakeImport = {
   folders: [
     { path: [], records: [login('GitHub', 'dev-team'), login('Mail', 'alice')] },

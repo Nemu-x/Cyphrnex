@@ -14,6 +14,7 @@ import {
   isMultiline,
   isTemplate,
   isTemplateTag,
+  OwnershipHint,
   SecretInput,
   templates,
   useCollectionNames,
@@ -87,15 +88,13 @@ export function Editor({ vault, source, collection: suggested, onSaved, onCancel
     record ? [] : vault.records().filter((known) => known.deletedAt === null && isTemplate(known)),
   );
   const [template, setTemplate] = useState('');
-  const writable = vault.collections().filter(({ writes }) => writes);
+  const writable = vault.collections().filter(({ accepts }) => accepts);
   const collectionNames = useCollectionNames(vault);
   // Never a shared one that nobody asked for: others would read what is saved there.
   const [collection, setCollection] = useState(
     () =>
-      (
-        writable.find(({ id }) => id === suggested) ??
-        writable.find(({ organization }) => organization === null)
-      )?.id ?? '',
+      (writable.find(({ id }) => id === suggested) ?? writable.find((known) => known.default))
+        ?.id ?? '',
   );
   const needsChoice = writable.some(({ organization }) => organization !== null);
   const [title, setTitle] = useState(record?.title ?? '');
@@ -252,6 +251,7 @@ export function Editor({ vault, source, collection: suggested, onSaved, onCancel
               </option>
             ))}
           </select>
+          <OwnershipHint vault={vault} collection={collection} />
         </div>
       )}
       <div className="form-field">

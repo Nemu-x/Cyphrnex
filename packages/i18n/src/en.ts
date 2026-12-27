@@ -21,7 +21,7 @@ export const en = {
     recoverSubmit: 'Set new master password',
     recoverLink: 'Forgot the master password?',
     recoverHint:
-      'Your recovery code opens the vault once. You then get a new code. A code from the officers of your organization works here as well. If you agreed to recovery by an organization, agree again afterwards.',
+      'Your recovery code opens the vault once. You then get a new code. Nobody else can restore your account, no administrator and no organization.',
     password: 'Master password',
     newPassword: 'New master password',
     repeatPassword: 'Repeat the master password',
@@ -112,7 +112,7 @@ export const en = {
     passwordChanged: 'The master password was changed.',
     replaceKeys: 'Someone may know the old password: replace the keys of my account too',
     replaceKeysHint:
-      'Takes longer and gives you a new recovery code. You sign in again everywhere afterwards, and agree again to recovery by an organization if you use it. Older copies of your records stay readable for someone who already had both the old keys and the copies.',
+      'Takes longer and gives you a new recovery code. You sign in again everywhere afterwards. Older copies of your records stay readable for someone who already had both the old keys and the copies.',
     replaceKeysLast:
       'Nothing has changed yet. The new master password, the new keys and this code take effect together. Then sign in again.',
     renewRecovery: 'Create a new recovery code',
@@ -174,7 +174,12 @@ export const en = {
     withoutOtpHint: 'Not every service offers them. Check the security settings of important ones.',
     exposed: 'Known to former readers',
     exposedHint:
-      'Someone lost access to the collection after this was saved. Change the password at the service, then here.',
+      'Someone who could read these passwords, keys or codes has no access any more. Change them at the service, then here. Changing a title or tag does not help.',
+    rotated: 'Changed at the service',
+    rotatedHint: 'If you changed the secret at the service and here, or if it is no longer valid.',
+    accept: 'Accept the risk',
+    acceptQuestion:
+      'Leave “{{title}}” as it is? The warning disappears although someone may still know the secrets. The organization sees that you decided this.',
     duplicate: 'Possible duplicates',
     duplicateHint: 'The same website and user name as another record.',
     old: 'Not changed for a year',
@@ -187,6 +192,9 @@ export const en = {
     favorites: 'Favorites',
     authenticator: 'Authenticator',
     types: 'Types',
+    own: 'Your vaults',
+    shared: 'Shared',
+    recovered: 'Opened as a trustee',
     settings: 'Settings',
     administration: 'Admin',
     tags: 'Tags',
@@ -205,6 +213,15 @@ export const en = {
     back: 'Back to list',
     favorite: 'Favorite',
     personal: 'Personal',
+    workspace: 'My workspace',
+    workspaceOf: 'Workspace of {{name}}',
+    ownerPersonal: 'Private: only you can open it. No organization can read or recover it.',
+    ownerWorkspace:
+      'Belongs to {{organization}}. Others see it only if trustees open it, for example when you leave.',
+    ownerWorkspaceUncovered:
+      'Belongs to {{organization}}. Nobody else can open it at present, so it is lost if you lose access.',
+    ownerShared: 'Belongs to {{organization}}. Everyone with access to “{{collection}}” reads it.',
+    ownerRecovered: 'Open to you as a trustee until {{time}}.',
     new: 'Your vault is empty. Add the first record.',
     add: 'Add record',
     refresh: 'Refresh',
@@ -426,6 +443,11 @@ export const en = {
     companySignInRequired:
       'Require the company account in addition to the master password. Administrators can always sign in without it, so that they can repair the connection.',
     rulesSaved: 'Saved. The rules apply at the next sign-in.',
+    personalVaults: 'People may use a personal vault',
+    personalVaultsHint:
+      'Without it, nobody on this server can add to a personal vault. What is there stays readable and can be exported.',
+    personalVaultsUsed:
+      'Personal vaults with records: {{accounts}}, records in them: {{records}}. Nothing is moved or deleted.',
   },
   organization: {
     title: 'Organizations',
@@ -438,7 +460,8 @@ export const en = {
     joinTitle: 'Join an organization',
     joinLink: 'Invitation link',
     joinSubmit: 'Join',
-    joinHint: 'Members will see your email address. Your personal vault stays private.',
+    joinHint:
+      'Members will see your email address. The organization can never open your personal vault, but may have the rule that records are saved only in a workspace that belongs to it.',
     joinQuestion: '{{name}} invites you as: {{role}}.',
     invitedSignIn: '{{name}} invites you. Sign in to join.',
     invitedRegister: '{{name}} invites you. Create your account first, then sign in to join.',
@@ -459,7 +482,9 @@ export const en = {
     people: 'People',
     groups: 'Groups',
     collections: 'Collections',
+    workspaceList: 'Workspaces',
     events: 'Event log',
+    exposure: 'Exposure',
     general: 'General',
     recovery: 'Recovery',
     invite: 'Invite someone',
@@ -479,7 +504,16 @@ export const en = {
     removeQuestion:
       'Remove {{email}}? The keys of their collections are replaced as soon as someone who manages them is online. Passwords they may have seen should be changed at the services themselves.',
     leave: 'Leave organization',
-    leaveQuestion: 'Leave this organization? You lose access to all of its records.',
+    leaveQuestion:
+      'Leave this organization? You lose access to all of its records, also those in your workspace.',
+    duties: 'Tasks of {{email}}',
+    securityOfficer: 'Security officer',
+    auditor: 'Auditor',
+    dutiesHint:
+      'Security officers set rules and follow exposed secrets, auditors read the event log and the rights. Neither task opens any records.',
+    workspacesHint:
+      'Each belongs to the organization, but only the person can open it. Trustees can open it under “Recovery”.',
+    closed: 'The person left',
     newGroup: 'New group',
     editGroup: 'Edit',
     removeGroup: 'Delete',
@@ -496,9 +530,16 @@ export const en = {
     noShareRight:
       'You see who has access, but only people who manage this collection can change it.',
     exportRule: 'Who may export records',
-    exportSubmit: 'Save rule',
+    exportSubmit: 'Save rules',
+    rules: 'Rules',
+    workspaces: 'Every member gets a workspace whose records belong to the organization',
+    personalVaults: 'Members may use a personal vault that the organization can never open',
+    personalVaultsHint:
+      'Without it, members save only in the organization. Their personal records stay readable and can be exported, but not extended. This applies to all vaults of the person on this server.',
+    personalVaultsUsed:
+      'Personal vaults with records: {{accounts}}, records in them: {{records}}. Nothing is moved or deleted. The people have to decide about each record.',
     exportHint:
-      'Applies to encrypted exports in Cyphrnex. It does not stop anyone from copying what they can read.',
+      'The rule for exports applies to encrypted exports in Cyphrnex. It does not stop anyone from copying what they can read.',
     renameSubmit: 'Rename',
     access: 'Access',
     grantee: 'Person or group',
@@ -519,6 +560,8 @@ export const en = {
     person: 'Person',
     nobody: 'Nobody',
     direct: 'directly',
+    viaWorkspace: 'own workspace',
+    viaRecovery: 'as a trustee, for a limited time',
     viaGroup: 'through {{name}}',
     from: 'from {{name}}',
     removeCollection: 'Delete collection',
@@ -530,51 +573,127 @@ export const en = {
       'Delete {{name}} with all collections and records? This cannot be undone.',
   },
   recovery: {
-    hint: 'If a member forgets the master password and has no recovery code, two officers can restore access together. Only for members who agreed.',
-    off: 'Switched off. Members can only restore access with their own recovery code.',
-    officers: 'Officers',
-    chooseOfficers:
-      'Choose at least two people you trust with the personal vaults of all who agree.',
+    hint: 'Trustees can open a shared collection or a workspace of this organization, one at a time and for a limited time, for example when somebody leaves. They never get into a personal vault or an account.',
+    enforced:
+      'The server enforces approvals and time limits and records every step. Encryption does not: a trustee who also controls the server could open everything here without asking.',
+    off: 'Switched off. If somebody loses access to their account, their workspace and collections that only they can open are lost.',
+    trustees: 'Trustees',
+    chooseTrustees:
+      'Choose at least two people. Each of them needs a second factor. Neither owners nor administrators can open anything without being trustees.',
     noCandidates: 'This needs at least two members.',
-    officerInactive: 'no longer allowed to act',
+    inactive: 'cannot act at present',
+    approvals: 'Approvals by other trustees',
+    approvalsCount_one: '{{count}} other trustee has to approve each request.',
+    approvalsCount_other: '{{count}} other trustees have to approve each request.',
+    approvalsNone: 'A trustee can open a collection without the approval of another one.',
+    notEnough: 'Too few trustees can act, so nothing can be opened. An owner has to choose again.',
+    ownWorkspace:
+      'Workspaces of the trustees themselves cannot be opened: too few others would remain. Name at least {{count}} trustees to cover them.',
     setUp: 'Switch on',
-    change: 'Change officers',
+    change: 'Change trustees',
     changeQuestion:
-      'Change the officers? A new key is created, and everyone has to agree again. Until then, nobody can be helped.',
+      'Change the trustees? A new key is created, and open requests end. Earlier trustees keep the keys of collections they opened until those are replaced. What only the old key opens has to be passed on by one of the earlier trustees.',
     turnOff: 'Switch off',
     turnOffQuestion:
-      'Switch off recovery by the organization? All agreements end. Members without their own recovery code can then lose their vault for good.',
-    tooFewOfficers:
-      'Fewer than two officers can act, so nobody can be helped. An owner has to choose officers again.',
-    whoAgreed: 'Who can be helped',
-    nobodyAgreed: 'Nobody agreed yet.',
-    missing: 'Not agreed yet: {{people}}',
-    ownTitle: 'Your vault',
-    agreed: 'You agreed. Two officers together can restore your access.',
-    notAgreed: 'You did not agree. Without your own recovery code, nobody can restore your access.',
-    warning:
-      'If you agree, an officer can read your personal vault as soon as a second officer consents, and could take over your account if you have no second factor. The server enforces the second consent and records it, encryption does not. You are told by email if the server can send any. Your own recovery code keeps working.',
-    agree: 'I agree',
-    withdraw: 'Withdraw consent',
-    withdrawn:
-      'An officer who already obtained your keys still has them. If that worries you, change your master password together with the keys.',
-    requests: 'Open requests',
-    requestAsked: 'Asked by {{requester}}. Waiting for a second officer.',
-    requestApproved: 'Asked by {{requester}}, approved by {{approver}}.',
-    requestPrepared: 'Asked by {{requester}}, approved by {{approver}}. The code exists.',
-    until: 'Valid until {{time}}',
+      'Switch off corporate recovery? The keys of the trustees are erased. If somebody loses access, their workspace can be lost for good.',
+    handover:
+      'Some collections are still sealed with a key that you have as an earlier trustee. Pass it on, so that the present trustees can open them.',
+    handoverSubmit: 'Pass on the key',
+    waiting_one: '{{count}} request waits for you.',
+    waiting_other: '{{count}} requests wait for you.',
+    oldAgreement:
+      'You once agreed that officers may restore your account. That would have opened your personal vault as well, so it is no longer offered. The key you gave for it is still stored.',
+    oldAgreementErase: 'Erase the stored key',
+    uncovered: 'Cannot be opened by the trustees at present',
+    uncoveredHint:
+      'Their keys are sealed for the trustees as soon as somebody who can open them is online.',
+    requests: 'Requests',
+    noRequests: 'There are no requests.',
+    ask: 'Open a collection',
+    collection: 'Collection',
+    reason: 'Reason',
+    note: 'Explanation for the others. Never enter secrets',
+    hours: 'Duration of access, in hours',
+    askSubmit: 'Ask for access',
+    nothingToOpen: 'There is nothing you could open.',
+    askedBy: 'Asked by {{requester}}: {{reason}}',
+    approvedBy: 'Approved by {{people}}',
+    approvalsLeft_one: 'Waits for {{count}} approval.',
+    approvalsLeft_other: 'Waits for {{count}} approvals.',
+    approvedState: 'Approved, not opened yet.',
+    openState: 'Open until {{time}}',
+    until: 'Expires {{time}}',
+    overState: 'Ended {{time}}',
     approve: 'Approve',
     approveQuestion:
-      'Let {{requester}} read the personal vault of {{email}} and restore access? First ask {{email}} in person or by phone.',
-    createCode: 'Create code',
-    cancel: 'Stop',
-    ask: 'Restore access for someone',
-    member: 'Member',
-    askSubmit: 'Ask for approval',
-    nobody: 'Nobody else agreed yet.',
-    codeFor:
-      'Code for {{email}}. Hand it over in person or by phone, not by email. It is entered on the sign-in page under “Forgot the master password?”, works once, for one day, and is shown only now.',
-    code: 'Recovery code',
+      'Let {{requester}} read and change everything in “{{collection}}” for {{hours}} hours? Check with {{requester}} in person or by phone first.',
+    open: 'Open now',
+    opened: 'Opened. You find the collection in the sidebar.',
+    finish: 'End',
+    handOver: 'Hand over to',
+    handOverSubmit: 'Make this person responsible',
+    handOverHint:
+      'The workspace becomes a shared collection that this person manages. Your own access ends.',
+  },
+  recoveryReason: {
+    departure: 'The person left',
+    absence: 'Long absence',
+    lostAccess: 'They cannot sign in any more',
+    compromise: 'The account may be compromised',
+    continuity: 'Work has to go on',
+    other: 'Other, see the explanation',
+  },
+  offboarding: {
+    title: 'Before {{email}} leaves',
+    pauseHint: 'Pausing takes effect at once and can be undone. It is the safe first step.',
+    disabledHint:
+      'The account itself stays. Only an administrator of the server can disable or delete it.',
+    disabled: 'The account is disabled on the whole server.',
+    paused: 'Access is paused.',
+    active: 'Access is still active.',
+    sessions_one: 'Signed in on {{count}} device.',
+    sessions_other: 'Signed in on {{count}} devices.',
+    groups: 'Groups: {{names}}',
+    collections: 'Shared collections: {{names}}',
+    records_one: '{{count}} record of the organization is within reach.',
+    records_other: '{{count}} records of the organization are within reach.',
+    onlyManager:
+      'Nobody else can manage these collections: {{names}}. Give somebody else that right first.',
+    lastOwner: 'This is the last active owner. Name another one first.',
+    trustee: 'This person is a trustee. Name other trustees afterwards.',
+    noWorkspace: 'There is no workspace.',
+    workspaceEmpty: 'The workspace is empty.',
+    workspaceSafe_one:
+      'The workspace has {{count}} record. It stays with the organization, and trustees can hand it over to somebody else.',
+    workspaceSafe_other:
+      'The workspace has {{count}} records. It stays with the organization, and trustees can hand it over to somebody else.',
+    workspaceLost_one:
+      'The workspace has {{count}} record that nobody else can open. Ask the person to move it to a shared collection, or set up corporate recovery while they can still sign in.',
+    workspaceLost_other:
+      'The workspace has {{count}} records that nobody else can open. Ask the person to move them to a shared collection, or set up corporate recovery while they can still sign in.',
+    lose: 'Lose records of workspaces that nobody can open afterwards. This cannot be undone.',
+    after:
+      'Afterwards, keys are replaced, and “Exposure” shows which passwords to change. The personal vault stays with the person and is not visible to you.',
+  },
+  exposure: {
+    hint: 'Secrets that somebody could read who has no access any more. Replacing keys protects new versions only: the passwords have to be changed at the services. The server sees how many there are, but not which. People with access find them in their security report.',
+    nothing: 'No exposed secrets are known.',
+    records_one: '{{count}} record',
+    records_other: '{{count}} records',
+    people: 'Lost access: {{people}}',
+    outdated: 'The key has not been replaced yet, so new records are exposed as well.',
+    handled:
+      'Reported so far: {{rotated}} changed at the service, {{accepted}} accepted as a risk. Nobody verified it.',
+  },
+  profile: {
+    label: 'This installation is for',
+    personal: 'People, families and friends',
+    enterprise: 'A company',
+    personalHint:
+      'Everyone has a personal vault that nobody else can open. Organizations only share collections.',
+    enterpriseHint:
+      'New organizations give every member a workspace whose records belong to the organization.',
+    unchanged: 'Existing organizations and records do not change.',
   },
   role: {
     readOnly: 'Read only',
@@ -681,6 +800,9 @@ export const en = {
     organizationDeleted: 'Organization deleted',
     organizationRenamed: 'Organization renamed',
     exportRuleChanged: 'Rule for exports changed',
+    rulesChanged: 'Rules of the organization changed',
+    dutiesChanged: 'Tasks changed',
+    workspaceCreated: 'Workspace created',
     memberInvited: 'Member invited',
     memberInvitationWithdrawn: 'Invitation withdrawn',
     invitationAccepted: 'Invitation accepted',
@@ -709,12 +831,22 @@ export const en = {
     recoveryKeysRead: 'Officer obtained the keys of an account',
     recoveryCancelled: 'Restoring access stopped',
     recoveryCompleted: 'Access restored by officers',
+    trusteeNamed: 'Trustee named',
+    recoveryKeyPassedOn: 'Earlier recovery key passed on',
+    corporateRecoveryTurnedOff: 'Corporate recovery switched off',
+    accessRecoveryRequested: 'Trustee asked to open a collection',
+    accessRecoveryApproved: 'Opening a collection approved',
+    accessRecoveryOpened: 'Collection opened by a trustee',
+    accessRecoveryEnded: 'Access of a trustee ended',
+    ownershipHandedOver: 'Workspace handed over',
     recordCreated: 'Record created',
     recordChanged: 'Record changed',
     recordDeleted: 'Record moved to the trash',
     recordRestored: 'Record restored',
     recordErased: 'Record deleted for good',
     recordMoved: 'Record moved',
+    secretsRotated: 'Secrets reported as changed',
+    exposureAccepted: 'Risk of exposed secrets accepted',
   },
   connection: {
     title: 'Connect the extension or desktop app',
@@ -768,7 +900,6 @@ export const en = {
     newRecord: 'New record',
     passwordOf: 'New password of {{name}}',
     passwordOfShared: 'New password of {{name}} in {{collection}}',
-    sharedTarget: 'Everyone with access to “{{collection}}” can read what you save.',
     update: 'Update password',
     saved: 'Saved.',
     refreshFailed: 'The server cannot be reached. You see the state of the last refresh.',
@@ -932,6 +1063,11 @@ export const en = {
   },
   error: {
     fileNotSaved: 'The file could not be saved.',
+    workspaceNotRecoverable:
+      'Records of the organization would be lost, because nobody else can open the workspace. Move them to a shared collection or set up corporate recovery first.',
+    personalVaultDisabled:
+      'Personal vaults are switched off here. Save in your workspace or in a shared collection.',
+    noPlace: 'You have no place to save records in yet. Ask an administrator, or refresh later.',
     cameraUnavailable:
       'The camera cannot be used. Allow it in the browser and make sure the address starts with https://. A picture of the code works too.',
     damagedFile: 'The file is damaged or incomplete.',

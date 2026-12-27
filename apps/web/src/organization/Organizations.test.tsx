@@ -1,6 +1,8 @@
 import type {
+  AccessRecovery,
   CollectionSummary,
   LoadEvents,
+  Offboarding,
   Organization,
   OrganizationDetails,
   OrganizationSummary,
@@ -30,7 +32,12 @@ function collection(id: string, name: string, extra: Partial<CollectionSummary> 
     organization: 'org',
     parent: null,
     name,
+    workspaceOf: null,
+    recoveredUntil: null,
+    recoverable: true,
+    default: false,
     writes: true,
+    accepts: true,
     shares: true,
     exports: true,
     outdated: false,
@@ -39,9 +46,15 @@ function collection(id: string, name: string, extra: Partial<CollectionSummary> 
 }
 const collections = [
   collection('servers', 'Servers'),
-  collection('backup', 'Backup', { parent: 'servers', writes: false, shares: false }),
+  collection('backup', 'Backup', {
+    parent: 'servers',
+    writes: false,
+    accepts: false,
+    shares: false,
+  }),
 ];
 
+const noDuties = { securityOfficer: false, auditor: false };
 const nobody = { group: null, writes: false, shares: false };
 const details: OrganizationDetails = {
   members: [
@@ -51,16 +64,25 @@ const details: OrganizationDetails = {
       role: 'owner',
       suspended: false,
       disabled: false,
+      duties: noDuties,
     },
-    { account: 'bob', email: 'bob@example.com', role: 'member', suspended: false, disabled: false },
+    {
+      account: 'bob',
+      email: 'bob@example.com',
+      role: 'member',
+      suspended: false,
+      disabled: false,
+      duties: noDuties,
+    },
   ],
   invitations: [
     { id: 'i1', email: 'carol@example.com', role: 'member', accepted: false, expired: true },
   ],
   groups: [{ id: 'admins', name: 'Admins', members: ['bob'] }],
   collections: [
-    { id: 'servers', parent: null, inherits: false },
-    { id: 'backup', parent: 'servers', inherits: true },
+    { id: 'servers', parent: null, inherits: false, workspaceOf: null, closed: false },
+    { id: 'backup', parent: 'servers', inherits: true, workspaceOf: null, closed: false },
+    { id: 'bobs', parent: null, inherits: false, workspaceOf: 'bob', closed: false },
   ],
   grants: [
     { collection: 'servers', grant: { ...nobody, account: 'alice', writes: true, shares: true } },
@@ -73,6 +95,7 @@ const details: OrganizationDetails = {
       group: null,
       writes: true,
       shares: true,
+      kind: 'list',
     },
     {
       collection: 'backup',
@@ -81,8 +104,34 @@ const details: OrganizationDetails = {
       group: 'admins',
       writes: false,
       shares: false,
+      kind: 'list',
+    },
+    {
+      collection: 'bobs',
+      source: 'bobs',
+      account: 'bob',
+      group: null,
+      writes: true,
+      shares: false,
+      kind: 'workspace',
     },
   ],
+};
+
+const leaving: Offboarding = {
+  account: 'bob',
+  email: 'bob@example.com',
+  role: 'member',
+  suspended: false,
+  disabled: false,
+  sessions: 2,
+  groups: ['admins'],
+  collections: ['backup'],
+  onlyManager: [],
+  records: 4,
+  workspace: { id: 'bobs', workspaceOf: 'bob', closed: false, records: 3, recoverable: true },
+  trustee: false,
+  lastOwner: false,
 };
 
 function teamVault(
@@ -90,16 +139,23 @@ function teamVault(
   role: Role = 'owner',
   lacking: OrganizationSummary['lacking'] = [],
   recovery: RecoverySummary | null = null,
+  extra: Partial<OrganizationSummary> = {},
+  more: CollectionSummary[] = [],
 ) {
   const summary: OrganizationSummary = {
     id: 'org',
     name: 'Example Ltd',
     role,
     exportRule: 'everyone',
+    workspaces: true,
+    personalVaults: true,
+    duties: noDuties,
+    oldAgreement: false,
     waiting: 0,
     people: details.members.map(({ account, email }) => ({ account, email })),
     lacking,
     recovery,
+    ...extra,
   };
   return createFakeVault(
     [
@@ -108,11 +164,14 @@ function teamVault(
       login('Mail', 'alice'),
     ],
     {
-      collections,
+      collections: [...collections, ...more],
       organizations: [summary],
       organization: {
         details: () => Promise.resolve(details),
         events: () => Promise.resolve({ events: [], more: false }),
+        exposure: () => Promise.resolve({ collections: [], people: [], rotated: 0, accepted: 0 }),
+        recoveryOverview: () => Promise.resolve({ collections: [], requests: [] }),
+        offboarding: () => Promise.resolve(leaving),
         ...organization,
       },
     },
@@ -197,9 +256,14 @@ it('invites people with a link and manages members', async () => {
   expect(changeMember).toHaveBeenCalledWith('bob', { role: 'readOnly', suspended: false }, []);
   await user.click(await screen.findByRole('button', { name: 'Remove: bob@example.com' }));
   expect(removeMember).not.toHaveBeenCalled();
-  const question = screen.getByRole('group', { name: 'Remove: bob@example.com' });
-  await user.click(within(question).getByRole('button', { name: 'Remove: bob@example.com' }));
-  expect(removeMember).toHaveBeenCalledWith('bob');
+  const question = within(screen.getByRole('group', { name: 'Remove: bob@example.com' }));
+  expect(await question.findByText(/workspace has 3 records\. It stays/)).toBeTruthy();
+  expect(question.getByText(/Signed in on 2 devices/)).toBeTruthy();
+  expect(question.getByText('Groups: Admins')).toBeTruthy();
+  await user.click(question.getByRole('button', { name: 'Pause access' }));
+  expect(changeMember).toHaveBeenLastCalledWith('bob', { role: 'member', suspended: true }, []);
+  await user.click(question.getByRole('button', { name: 'Remove: bob@example.com' }));
+  expect(removeMember).toHaveBeenCalledWith('bob', false);
   // Nobody can lock themselves out by a wrong click.
   expect(screen.queryByRole('button', { name: 'Remove: alice@example.com' })).toBeNull();
 });
@@ -412,47 +476,139 @@ it('explains links that no longer work', async () => {
   expect((await screen.findByRole('alert')).textContent).toContain('invitation link is wrong');
 });
 
+it('loses records of a workspace only if an owner decides it', async () => {
+  const removeMember = vi.fn<Organization['removeMember']>().mockResolvedValue();
+  const lost = { ...leaving, workspace: { ...leaving.workspace, recoverable: false } };
+  const offboarding = () => Promise.resolve(lost as Offboarding);
+  const user = await open('People', teamVault({ removeMember, offboarding }));
+  await user.click(await screen.findByRole('button', { name: 'Remove: bob@example.com' }));
+  const panel = within(screen.getByRole('group', { name: 'Remove: bob@example.com' }));
+  expect(await panel.findByText(/3 records that nobody else can open/)).toBeTruthy();
+  await user.click(panel.getByLabelText(/^Lose records of workspaces/));
+  await user.click(panel.getByRole('button', { name: 'Remove: bob@example.com' }));
+  expect(removeMember).toHaveBeenCalledWith('bob', true);
+});
+
+it('does not remove somebody whom others depend on', async () => {
+  const offboarding = () => Promise.resolve({ ...leaving, onlyManager: ['servers'] });
+  const vault = teamVault({ offboarding }, 'administrator');
+  const user = await open('People', vault);
+  await user.click(await screen.findByRole('button', { name: 'Remove: bob@example.com' }));
+  const panel = within(screen.getByRole('group', { name: 'Remove: bob@example.com' }));
+  expect(await panel.findByText(/Nobody else can manage these collections: Servers/)).toBeTruthy();
+  const remove = panel.getByRole('button', { name: 'Remove: bob@example.com' });
+  expect(remove).toHaveProperty('disabled', true);
+  // Administrators manage people. Losing records is up to owners.
+  expect(panel.queryByLabelText(/^Lose records/)).toBeNull();
+});
+
+it('gives tasks apart from roles, only by owners', async () => {
+  const setDuties = vi.fn<Organization['setDuties']>().mockResolvedValue();
+  const user = await open('People', teamVault({ setDuties }));
+  const duties = within(await screen.findByRole('group', { name: 'Tasks of bob@example.com' }));
+  await user.click(duties.getByLabelText('Auditor'));
+  expect(setDuties).toHaveBeenCalledWith('bob', { securityOfficer: false, auditor: true });
+  cleanup();
+  await open('People', teamVault({}, 'administrator'));
+  expect(await screen.findByText('Members')).toBeTruthy();
+  expect(screen.queryByLabelText('Auditor')).toBeNull();
+});
+
+const sectionNames = () =>
+  within(screen.getByRole('navigation', { name: /Sections/ }))
+    .getAllByRole('button')
+    .map((entry) => entry.textContent);
+
+it('shows the sections that fit the role and the tasks', async () => {
+  let user = await unlock(teamVault({}, 'administrator'));
+  await user.click(button('Organizations'));
+  expect(sectionNames()).toEqual(['People', 'Groups', 'Collections', 'Exposure', 'General']);
+  cleanup();
+  const duties = { securityOfficer: true, auditor: false };
+  user = await unlock(teamVault({}, 'member', [], null, { duties }));
+  await user.click(button('Organizations'));
+  expect(sectionNames()).toEqual(['Collections', 'Event log', 'Exposure', 'General']);
+});
+
+it('says whose secrets are exposed without knowing titles', async () => {
+  const exposure = () =>
+    Promise.resolve({
+      collections: [
+        { id: 'servers', workspaceOf: null, records: 2, outdated: false },
+        { id: 'unknown', workspaceOf: 'bob', records: 0, outdated: true },
+      ],
+      people: [{ collection: 'servers', email: 'eve@example.com', at: 1 }],
+      rotated: 5,
+      accepted: 1,
+    });
+  await open('Exposure', teamVault({ exposure }));
+  expect(await screen.findByText('Lost access: eve@example.com')).toBeTruthy();
+  expect(screen.getByText('2 records')).toBeTruthy();
+  expect(screen.getByText('Workspace of bob@example.com')).toBeTruthy();
+  expect(screen.getByText(/5 changed at the service, 1 accepted/)).toBeTruthy();
+});
+
+it('lists workspaces apart, and nobody can take one away', async () => {
+  await open('Collections');
+  expect(await screen.findByText('Workspace of bob@example.com')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Manage: Workspace of bob@example.com' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Delete collection' })).toBeNull();
+});
+
 const recovery: RecoverySummary = {
   id: 'version',
-  officers: [
+  trustees: [
     { account: 'bob', email: 'bob@example.com', active: true },
     { account: 'dave', email: 'dave@example.com', active: true },
   ],
-  officer: false,
-  enrolled: false,
-  members: [],
-  requests: [],
+  approvals: 1,
+  trustee: false,
+  handover: false,
+  waiting: 0,
 };
-const request = {
+const request: AccessRecovery = {
   id: 'request',
-  account: 'carol',
-  email: 'carol@example.com',
-  requester: 'bob@example.com',
-  approver: null,
-  own: false,
-  approvable: false,
-  prepared: false,
-  expiresAt: 1_700_000_000,
+  collection: 'bobs',
+  workspaceOf: 'bob',
+  requester: 'dave',
+  reason: 'departure',
+  note: 'synthetic note',
+  hours: 8,
+  approvals: [],
+  needed: 1,
+  state: 'pending',
+  createdAt: 1_700_000_000,
+  endsAt: 1_700_000_000,
 };
+const owned = [
+  { id: 'servers', workspaceOf: null, closed: false, records: 1, recoverable: true },
+  { id: 'bobs', workspaceOf: 'bob', closed: true, records: 3, recoverable: true },
+  { id: 'erins', workspaceOf: 'erin', closed: true, records: 1, recoverable: true },
+  { id: 'lost', workspaceOf: null, closed: false, records: 7, recoverable: false },
+];
 
-it('lets owners choose at least two officers', async () => {
+it('lets owners choose enough trustees', async () => {
   const setUpRecovery = vi.fn<Organization['setUpRecovery']>().mockResolvedValue();
   const user = await open('Recovery', teamVault({ setUpRecovery }));
   const submit = await screen.findByRole('button', { name: 'Switch on' });
   await user.click(screen.getByLabelText('alice@example.com'));
   expect(submit).toHaveProperty('disabled', true);
   await user.click(screen.getByLabelText('bob@example.com'));
+  // Otherwise the own workspaces of the trustees would be lost without a warning.
+  expect(screen.getByText(/Name at least 3 trustees/)).toBeTruthy();
+  await user.selectOptions(screen.getByLabelText('Approvals by other trustees'), '2');
+  expect(submit).toHaveProperty('disabled', true);
+  await user.selectOptions(screen.getByLabelText('Approvals by other trustees'), '1');
   await user.click(submit);
-  expect(setUpRecovery).toHaveBeenCalledWith(['alice', 'bob']);
+  expect(setUpRecovery).toHaveBeenCalledWith(['alice', 'bob'], 1);
 });
 
-it('ends all agreements only after a question', async () => {
+it('switches recovery off only after a question', async () => {
   const turnOffRecovery = vi.fn<Organization['turnOffRecovery']>().mockResolvedValue();
-  const officers = recovery.officers.map((officer) => ({ ...officer, active: false }));
-  const vault = teamVault({ turnOffRecovery }, 'owner', [], { ...recovery, officers });
+  const trustees = recovery.trustees.map((trustee) => ({ ...trustee, active: false }));
+  const vault = teamVault({ turnOffRecovery }, 'owner', [], { ...recovery, trustees });
   const user = await open('Recovery', vault);
-  expect(await screen.findByText(/Fewer than two officers/)).toBeTruthy();
-  expect(screen.getByText('Not agreed yet: alice@example.com, bob@example.com')).toBeTruthy();
+  expect(await screen.findByText(/Too few trustees can act/)).toBeTruthy();
   await user.click(button('Switch off'));
   expect(turnOffRecovery).not.toHaveBeenCalled();
   const question = screen.getByRole('group', { name: 'Switch off' });
@@ -460,88 +616,211 @@ it('ends all agreements only after a question', async () => {
   expect(turnOffRecovery).toHaveBeenCalled();
 });
 
-it('names the officers and the risk before a member agrees', async () => {
-  const agreeToRecovery = vi.fn<Organization['agreeToRecovery']>().mockResolvedValue();
-  const user = await open(
-    'Recovery',
-    teamVault({ agreeToRecovery }, 'member', [], { ...recovery, requests: [request] }),
-  );
-  expect(screen.getByText('dave@example.com')).toBeTruthy();
-  expect(screen.getByText(/can read your personal vault/)).toBeTruthy();
-  for (const name of [/^Approve/, /^Create code/, 'Ask for approval', 'Change officers']) {
+it('shows members the trustees, but no way to open anything', async () => {
+  const recoveryOverview = () => Promise.resolve({ collections: owned, requests: [request] });
+  await open('Recovery', teamVault({ recoveryOverview }, 'member', [], recovery));
+  expect(await screen.findByText('dave@example.com')).toBeTruthy();
+  expect(screen.getByText(/never get into a personal vault/)).toBeTruthy();
+  expect(await screen.findByText('Workspace of bob@example.com')).toBeTruthy();
+  for (const name of [/^Approve/, /^Open now/, /^End/, 'Ask for access', 'Change trustees']) {
     expect(screen.queryByRole('button', { name })).toBeNull();
   }
-  await user.click(button('I agree'));
-  expect(agreeToRecovery).toHaveBeenCalledWith('version');
 });
 
-it('takes officers through asking, approving and the code', async () => {
-  const askForRecovery = vi.fn<Organization['askForRecovery']>().mockResolvedValue();
-  const approveRecovery = vi.fn<Organization['approveRecovery']>().mockResolvedValue();
-  const createRecoveryCode = vi
-    .fn<Organization['createRecoveryCode']>()
-    .mockResolvedValue(fakeRecoveryCode);
-  const approved = { ...request, id: 'approved', email: 'erin@example.com', own: true };
-  const vault = teamVault({ askForRecovery, approveRecovery, createRecoveryCode }, 'member', [], {
-    ...recovery,
-    officer: true,
-    members: [
-      { account: 'alice', email: 'alice@example.com' },
-      { account: 'carol', email: 'carol@example.com' },
-      { account: 'frank', email: 'frank@example.com' },
-    ],
-    requests: [
-      { ...request, approvable: true },
-      { ...approved, approver: 'dave@example.com' },
-    ],
-  });
+it('takes trustees through asking, approving, opening and handing over', async () => {
+  const requestAccess = vi.fn<Organization['requestAccess']>().mockResolvedValue();
+  const approveAccess = vi.fn<Organization['approveAccess']>().mockResolvedValue();
+  const openAccess = vi.fn<Organization['openAccess']>().mockResolvedValue();
+  const handOverWorkspace = vi.fn<Organization['handOverWorkspace']>().mockResolvedValue();
+  const own = { ...request, requester: 'alice', approvals: ['dave'] };
+  let requests: AccessRecovery[] = [
+    { ...request, collection: 'daves', workspaceOf: 'dave', requester: 'bob' },
+    { ...own, id: 'approved', state: 'approved' },
+  ];
+  const vault = teamVault(
+    {
+      requestAccess,
+      approveAccess,
+      openAccess,
+      handOverWorkspace,
+      recoveryOverview: () => Promise.resolve({ collections: owned, requests }),
+    },
+    'member',
+    [],
+    { ...recovery, trustee: true, waiting: 1 },
+  );
   const user = await open('Recovery', vault);
-  // Neither the own account nor one with an open request.
-  const member = screen.getByLabelText('Member');
-  expect([...member.querySelectorAll('option')].map((option) => option.textContent)).toEqual([
+  expect(screen.getByText('1 request waits for you.')).toBeTruthy();
+  // Neither what is open already, nor what has a request, nor what cannot be opened.
+  const choice = await screen.findByLabelText('Collection');
+  expect([...choice.querySelectorAll('option')].map((option) => option.value)).toEqual([
     '',
-    'frank@example.com',
+    'erins',
   ]);
-  await user.selectOptions(member, 'frank@example.com');
-  await user.click(button('Ask for approval'));
-  expect(askForRecovery).toHaveBeenCalledWith('frank');
+  expect(screen.getByText('Collection without access (lost)')).toBeTruthy();
+  await user.selectOptions(choice, 'erins');
+  await user.type(screen.getByLabelText(/^Explanation/), 'handover of work');
+  await user.click(button('Ask for access'));
+  expect(requestAccess).toHaveBeenCalledWith({
+    collection: 'erins',
+    reason: 'departure',
+    note: 'handover of work',
+    hours: 8,
+  });
 
-  await user.click(button('Approve: carol@example.com'));
-  expect(approveRecovery).not.toHaveBeenCalled();
+  await user.click(await screen.findByRole('button', { name: /^Approve: Workspace of dave/ }));
+  expect(approveAccess).not.toHaveBeenCalled();
+  expect(screen.getByText(/for 8 hours\?/)).toBeTruthy();
   await user.click(button('Approve'));
-  expect(approveRecovery).toHaveBeenCalledWith('request');
+  expect(approveAccess).toHaveBeenCalledWith('request');
 
-  await user.click(button('Create code: erin@example.com'));
-  expect(await screen.findByText(fakeRecoveryCode)).toBeTruthy();
-  expect(screen.getByText(/Code for erin@example.com/)).toBeTruthy();
+  requests = [{ ...own, id: 'approved', state: 'open' }];
+  await user.click(button('Open now: Workspace of bob@example.com'));
+  expect(openAccess).toHaveBeenCalledWith('approved');
+  // Nobody makes their own access permanent.
+  const successor = await screen.findByLabelText('Hand over to');
+  expect(successor.textContent).toBe('bob@example.com');
+  await user.selectOptions(successor, 'bob');
+  await user.click(button('Make this person responsible'));
+  expect(handOverWorkspace).toHaveBeenCalledWith('approved', 'bob');
+});
+
+it('offers to erase what an earlier version stored, and to pass on a key', async () => {
+  const eraseOldAgreement = vi.fn<Organization['eraseOldAgreement']>().mockResolvedValue();
+  const passOnRecovery = vi.fn<Organization['passOnRecovery']>().mockResolvedValue();
+  const summary = { ...recovery, handover: true };
+  const functions = { eraseOldAgreement, passOnRecovery };
+  const user = await open(
+    'Recovery',
+    teamVault(functions, 'member', [], summary, { oldAgreement: true }),
+  );
+  await user.click(button('Erase the stored key'));
+  expect(eraseOldAgreement).toHaveBeenCalled();
+  await user.click(button('Pass on the key'));
+  expect(passOnRecovery).toHaveBeenCalled();
+});
+
+const workspace = collection('own', 'alice@example.com', {
+  workspaceOf: 'alice',
+  default: true,
+  shares: false,
+});
+
+it('saves in the own workspace and says whom it belongs to', async () => {
+  const vault = teamVault({}, 'member', [], null, { personalVaults: false }, [workspace]);
+  const known = vault
+    .collections()
+    .map((one) => (one.organization === null ? { ...one, default: false, accepts: false } : one));
+  const user = await unlock({ ...vault, collections: () => known });
+  await user.click(button('Add record'));
+  const choice = screen.getByLabelText('Collection', { selector: 'form select' });
+  expect(choice).toHaveProperty('value', 'own');
+  expect(choice.textContent).not.toContain('Personal');
+  expect(screen.getByText(/^Belongs to Example Ltd\. Others see it only/)).toBeTruthy();
+  await user.selectOptions(choice, 'servers');
+  expect(screen.getByText(/Everyone with access to “Servers” reads it/)).toBeTruthy();
+});
+
+it('keeps a personal vault readable after a rule prohibits it', async () => {
+  const vault = teamVault({}, 'member', [], null, { personalVaults: false }, [workspace]);
+  const known = vault
+    .collections()
+    .map((one) => (one.organization === null ? { ...one, default: false, accepts: false } : one));
+  const user = await unlock({ ...vault, collections: () => known });
+  const sidebar = within(screen.getByRole('navigation', { name: 'Main navigation' }));
+  expect(sidebar.getByRole('button', { name: 'My workspace' })).toBeTruthy();
+  await user.click(sidebar.getByRole('button', { name: 'Personal' }));
+  await user.click(button(/Mail/));
+  expect(screen.getByText(/^Private: only you can open it/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  // Moving it into the organization, or deleting it, is up to the person.
+  expect(button('Move to another collection')).toBeTruthy();
+  expect(button('Move to trash')).toBeTruthy();
 });
 
 it('has no detectable accessibility violations', { timeout: 20_000 }, async () => {
   const options = { rules: { 'color-contrast': { enabled: false } } };
-  const state = {
-    ...recovery,
-    officer: true,
-    members: [{ account: 'erin', email: 'erin@example.com' }],
-    requests: [{ ...request, approvable: true }],
-  };
-  const user = await open('People', teamVault({}, 'owner', [], state));
-  await screen.findByLabelText('Email');
-  for (const section of ['People', 'Groups', 'Collections', 'Event log', 'Recovery', 'General']) {
+  const recoveryOverview = () => Promise.resolve({ collections: owned, requests: [request] });
+  const vault = teamVault({ recoveryOverview }, 'owner', [], { ...recovery, trustee: true });
+  const user = await open('People', vault);
+  await user.click(await screen.findByRole('button', { name: 'Remove: bob@example.com' }));
+  await screen.findByText(/It stays with the organization/);
+  for (const section of [
+    'People',
+    'Groups',
+    'Collections',
+    'Event log',
+    'Exposure',
+    'Recovery',
+    'General',
+  ]) {
     await user.click(button(section));
     if (section === 'Collections') {
       await user.click(await screen.findByRole('button', { name: 'Manage: Servers' }));
     }
+    if (section === 'Recovery') await screen.findByText('synthetic note');
     expect((await axe.run(document.body, options)).violations).toEqual([]);
   }
 });
 
-it('lets administrators decide who may export', async () => {
-  const setExportRule = vi.fn(() => Promise.resolve());
-  const user = await open('General', teamVault({ setExportRule }));
-  expect(button('Save rule')).toHaveProperty('disabled', true);
+it('lets owners set rules, and says how many personal vaults are in use', async () => {
+  const setRules = vi.fn<Organization['setRules']>().mockResolvedValue();
+  const personalVaults = () => Promise.resolve({ accounts: 2, records: 9 });
+  const user = await open('General', teamVault({ setRules, personalVaults }));
+  expect(button('Save rules')).toHaveProperty('disabled', true);
   await user.selectOptions(screen.getByLabelText('Who may export records'), 'nobody');
-  await user.click(button('Save rule'));
+  await user.click(screen.getByLabelText(/^Members may use a personal vault/));
+  expect(await screen.findByText(/with records: 2, records in them: 9/)).toBeTruthy();
+  await user.click(button('Save rules'));
   await vi.waitFor(() => {
-    expect(setExportRule).toHaveBeenCalledWith('nobody');
+    expect(setRules).toHaveBeenCalledWith({
+      exportRule: 'nobody',
+      workspaces: true,
+      personalVaults: false,
+    });
   });
+  // Nobody may be left without any place of their own.
+  await user.click(screen.getByLabelText(/^Every member gets a workspace/));
+  expect(screen.getByLabelText(/^Members may use a personal vault/)).toHaveProperty(
+    'checked',
+    true,
+  );
+  cleanup();
+  await open('General', teamVault({}, 'administrator'));
+  expect(screen.queryByLabelText('Who may export records')).toBeNull();
+});
+
+it('clears an exposure warning only after a decision', async () => {
+  let exposed = true;
+  const vault = teamVault();
+  const changeSeveral = vi.fn(() => {
+    exposed = false;
+    return Promise.resolve();
+  });
+  const router = vault.records().find(({ title }) => title === 'Router')?.id ?? '';
+  const user = await unlock({
+    ...vault,
+    changeSeveral,
+    findings: () =>
+      exposed
+        ? [
+            {
+              record: router,
+              exposed,
+              weak: false,
+              reused: 0,
+              duplicate: false,
+              withoutOtp: false,
+              insecureUrl: false,
+              old: false,
+            },
+          ]
+        : [],
+  });
+  await user.click(button('Security report'));
+  await user.click(button('Accept the risk: Router'));
+  expect(changeSeveral).not.toHaveBeenCalled();
+  await user.click(button('Accept the risk'));
+  expect(changeSeveral).toHaveBeenCalledWith([router], { handled: 'accepted' });
+  expect(await screen.findByText('No problems found.')).toBeTruthy();
 });

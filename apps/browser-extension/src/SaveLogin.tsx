@@ -5,11 +5,10 @@ import {
   type RecordSummary,
 } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
-import { draftOf, useCollectionNames } from '@cyphrnex/vault-ui';
+import { draftOf, OwnershipHint, useCollectionNames } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
 import { NewPassword } from './NewPassword.tsx';
 import type { Page } from './page.ts';
-import { SharedHint } from './SharedHint.tsx';
 
 interface Props {
   vault: OpenVault;
@@ -34,8 +33,13 @@ export function SaveLogin({ vault, page, typed, known, onSaved, onCancel }: Prop
   const { full } = useCollectionNames(vault);
   /** The collection of a record, if others can read it. */
   const sharedBy = (record: RecordSummary) =>
-    vault.collections().find((c) => c.id === record.collection && c.organization !== null);
-  const writable = vault.collections().filter(({ writes }) => writes);
+    vault
+      .collections()
+      .find(
+        (c) =>
+          c.id === record.collection && c.organization !== null && c.workspaceOf !== vault.account,
+      );
+  const writable = vault.collections().filter(({ accepts }) => accepts);
   // Neither a shared record nor a shared collection that nobody asked for: others would
   // read what is saved there.
   const [target, setTarget] = useState(
@@ -49,7 +53,7 @@ export function SaveLogin({ vault, page, typed, known, onSaved, onCancel }: Prop
   const [username, setUsername] = useState(typed.username);
   const [password, setPassword] = useState(typed.password);
   const [collection, setCollection] = useState(
-    () => writable.find(({ organization }) => organization === null)?.id ?? '',
+    () => writable.find((candidate) => candidate.default)?.id ?? '',
   );
   const [error, setError] = useState<ErrorCode | null>(null);
   const [busy, setBusy] = useState(false);
@@ -171,7 +175,7 @@ export function SaveLogin({ vault, page, typed, known, onSaved, onCancel }: Prop
         </>
       )}
       <NewPassword vault={vault} page={page} value={password} onChange={setPassword} />
-      <SharedHint vault={vault} collection={record?.collection ?? collection} />
+      <OwnershipHint vault={vault} collection={record?.collection ?? collection} />
       <p className="error" role="alert">
         {error && t(`error.${error}`)}
       </p>

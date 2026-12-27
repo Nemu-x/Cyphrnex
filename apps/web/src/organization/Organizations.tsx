@@ -11,6 +11,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { EventLog } from '../EventLog.tsx';
 import { useConfirmed } from '../useConfirmed.tsx';
 import { Collections } from './Collections.tsx';
+import { Exposure } from './Exposure.tsx';
 import { General } from './General.tsx';
 import { Groups } from './Groups.tsx';
 import { Join } from './Join.tsx';
@@ -109,7 +110,7 @@ const nothing: OrganizationDetails = {
   reasons: [],
 };
 
-type Section = 'general' | 'people' | 'groups' | 'collections' | 'events' | 'recovery';
+type Section = 'general' | 'people' | 'groups' | 'collections' | 'events' | 'exposure' | 'recovery';
 
 function Selected({
   vault,
@@ -128,15 +129,19 @@ function Selected({
   const sharesSome = vault
     .collections()
     .some((collection) => collection.organization === organization.id && collection.shares);
-  const isManager = administers || sharesSome;
+  const { securityOfficer, auditor } = organization.duties;
+  const audits = organization.role === 'owner' || securityOfficer || auditor;
+  const isManager = administers || audits || sharesSome;
   // Others may not ask. A manager without collections starts with an empty list.
   const details = isManager ? loaded : nothing;
   const names = useNames(vault, organization, details);
   const sections: Section[] = [
     ...(administers ? (['people', 'groups'] as const) : []),
     ...(isManager || organization.role === 'manager' ? (['collections'] as const) : []),
-    ...(administers ? (['events'] as const) : []),
-    // Everyone should know who could read their vault, and whether.
+    // The server decides the same way, see ADR 0021: administrators manage people only.
+    ...(audits ? (['events'] as const) : []),
+    ...(audits || administers ? (['exposure'] as const) : []),
+    // Everyone should know who could open their workspace.
     ...(organization.recovery || organization.role === 'owner' ? (['recovery'] as const) : []),
     'general',
   ];
@@ -181,6 +186,9 @@ function Selected({
       {organization.waiting > 0 && (
         <p role="status">{t('organization.waiting', { count: organization.waiting })}</p>
       )}
+      {organization.recovery !== null && organization.recovery.waiting > 0 && (
+        <p role="status">{t('recovery.waiting', { count: organization.recovery.waiting })}</p>
+      )}
       <nav className="tabs" aria-label={t('organization.sections')}>
         {sections.map((name) => (
           <button
@@ -201,6 +209,7 @@ function Selected({
       {props && section === 'people' && <People {...props} />}
       {props && section === 'groups' && <Groups {...props} />}
       {props && section === 'collections' && <Collections {...props} />}
+      {props && section === 'exposure' && <Exposure {...props} />}
       {props && section === 'recovery' && <Recovery {...props} />}
       {props && section === 'general' && <General {...props} />}
       {section === 'events' && (
