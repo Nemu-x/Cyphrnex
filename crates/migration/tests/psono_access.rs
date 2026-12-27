@@ -80,6 +80,7 @@ fn installation() -> Value {
     json!({
         "format": "psono-access",
         "version": 1,
+        "created": NOW - 60,
         "people": (["ann", "ben", "cem", "left"].map(person)),
         "groups": [{"id": "g", "name": "Ops"}],
         "memberships": [
@@ -125,6 +126,38 @@ fn rights_of_a_folder_apply_to_all_of_its_records() {
     );
     assert!(folders[0].differs && !folders[1].differs);
     assert_eq!(folders[2].people.len(), 0);
+}
+
+#[test]
+fn rights_that_end_are_told_apart() {
+    let mut file = installation();
+    let lasting = |file: &Value| {
+        let folders = read(file)
+            .unwrap()
+            .of_folders(1, [(0, Some("switch"))], NOW);
+        let people = folders[0].people.iter();
+        let people =
+            people.map(|one| (one.name.clone(), one.access.rights.write, one.lasting.write));
+        people.collect::<Vec<_>>()
+    };
+    let expected = |cem| {
+        [
+            ("ann", true, true),
+            ("ben", false, false),
+            ("cem", true, cem),
+        ]
+        .map(|(name, now, later)| (name.to_owned(), now, later))
+    };
+    assert_eq!(lasting(&file), expected(true));
+    // The group loses it tomorrow.
+    file["rights"][4]["expires"] = json!(NOW + 86_400);
+    assert_eq!(lasting(&file), expected(false));
+    // A right that hides a smaller one from further above: what appears later counts.
+    file["rights"][3]["write"] = json!(true);
+    file["rights"][3]["expires"] = json!(NOW + 86_400);
+    file["rights"][1]["write"] = json!(false);
+    assert_eq!(lasting(&file)[1], ("ben".to_owned(), true, false));
+    assert_eq!(read(&file).unwrap().created(), NOW - 60);
 }
 
 #[test]

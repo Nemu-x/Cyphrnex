@@ -1,7 +1,7 @@
 //! Reads who had access, as `scripts/psono-access.sql` writes it, and joins it with the
 //! records of an export through their `secret_id`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::Deserialize;
 
@@ -19,6 +19,7 @@ struct Header {
 
 #[derive(Deserialize)]
 struct File {
+    created: i64,
     people: Vec<PersonRow>,
     groups: Vec<GroupRow>,
     memberships: Vec<MembershipRow>,
@@ -69,6 +70,7 @@ struct RecordRow {
 /// Who may do what in an installation of Psono.
 #[derive(Debug, Clone, Default)]
 pub struct Access {
+    created: i64,
     /// Names of the people who can sign in.
     people: HashMap<String, String>,
     groups: Vec<(String, String)>,
@@ -90,6 +92,8 @@ pub struct PersonAccess {
     pub name: String,
     /// The rights, and whether Psono itself is not clear about them.
     pub access: EffectiveRights,
+    /// The part of these rights that does not end by itself at some date.
+    pub lasting: Rights,
 }
 
 /// Who had access to all records of a folder.
@@ -112,8 +116,15 @@ pub struct GroupMembers {
     pub members: Vec<String>,
 }
 
+/// What a person may do now, and which part of it stays.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Known {
+    now: EffectiveRights,
+    lasting: Rights,
+}
+
 /// Rights by the identifier of the person.
-type ByPerson = BTreeMap<String, EffectiveRights>;
+type ByPerson = BTreeMap<String, Known>;
 
 impl Access {
     /// Reads the file. Anything unexpected is an error: a right that goes unnoticed could
@@ -161,6 +172,7 @@ impl Access {
             accepted: row.accepted,
         });
         Ok(Self {
+            created: file.created,
             graph: RightsGraph {
                 rights: rights.collect::<Result<_, _>>()?,
                 memberships: memberships.collect(),
@@ -175,6 +187,12 @@ impl Access {
             groups: file.groups.into_iter().map(|g| (g.id, g.name)).collect(),
             records,
         })
+    }
+
+    /// When the file was made, as Unix time.
+    #[must_use]
+    pub const fn created(&self) -> i64 {
+        self.created
     }
 
     /// The groups of the installation.
@@ -236,7 +254,7 @@ impl Access {
                 }
             }
             rights.retain(|person, access| {
-                self.people.contains_key(person) && access.rights != Rights::default()
+                self.people.contains_key(person) && access.now.rights != Rights::default()
             });
             match common {
                 None => *common = Some(rights),
@@ -247,9 +265,10 @@ impl Access {
                         let Some(other) = rights.get(person) else {
                             return false;
                         };
-                        access.rights = access.rights & other.rights;
-                        access.ambiguous |= other.ambiguous;
-                        access.rights != Rights::default()
+                        access.now.rights = access.now.rights & other.now.rights;
+                        access.now.ambiguous |= other.now.ambiguous;
+                        access.lasting = access.lasting & other.lasting;
+                        access.now.rights != Rights::default()
                     });
                 }
                 Some(_) => {}
@@ -260,7 +279,8 @@ impl Access {
                 if let Some(name) = self.people.get(&person) {
                     folder.people.push(PersonAccess {
                         name: name.clone(),
-                        access,
+                        access: access.now,
+                        lasting: access.lasting,
                     });
                 }
             }
@@ -303,6 +323,9 @@ impl Access {
             .collect();
         people.extend(memberships.iter().map(|one| one.user.as_str()));
         let people: Vec<String> = people.into_iter().map(str::to_owned).collect();
+        // When rights end, others that they hid can appear, so every such moment counts.
+        let ends = rights.iter().filter_map(|right| right.expires_at);
+        let ends: BTreeSet<i64> = ends.filter(|end| *end > now).collect();
         let graph = RightsGraph {
             rights,
             memberships,
@@ -311,25 +334,37 @@ impl Access {
         people
             .into_iter()
             .map(|person| {
-                let access = graph.effective(&person, share, now);
-                (person, access)
+                let mut known = Known {
+                    now: graph.effective(&person, share, now),
+                    lasting: Rights::default(),
+                };
+                known.lasting = known.now.rights;
+                for end in &ends {
+                    known.lasting = known.lasting & graph.effective(&person, share, *end).rights;
+                }
+                (person, known)
             })
             .collect()
     }
 }
 
-const OWNER: EffectiveRights = EffectiveRights {
-    rights: Rights {
-        read: true,
-        write: true,
-        grant: true,
+const EVERYTHING: Rights = Rights {
+    read: true,
+    write: true,
+    grant: true,
+};
+const OWNER: Known = Known {
+    now: EffectiveRights {
+        rights: EVERYTHING,
+        ambiguous: false,
     },
-    ambiguous: false,
+    lasting: EVERYTHING,
 };
 
 /// A record in several places can be used through each of them.
-fn add(rights: &mut ByPerson, person: &str, access: EffectiveRights) {
+fn add(rights: &mut ByPerson, person: &str, access: Known) {
     let known = rights.entry(person.to_owned()).or_default();
-    known.rights = known.rights | access.rights;
-    known.ambiguous |= access.ambiguous;
+    known.now.rights = known.now.rights | access.now.rights;
+    known.now.ambiguous |= access.now.ambiguous;
+    known.lasting = known.lasting | access.lasting;
 }

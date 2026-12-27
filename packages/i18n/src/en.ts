@@ -945,6 +945,7 @@ export const en = {
     addSiteTitle: 'Add a website',
     addSiteQuestion:
       'Offer “{{name}}” on {{site}} from now on? Check the address carefully: imitated pages collect passwords this way.',
+    addSiteShared: 'The login is then offered on this page to all of them.',
     knownSites: 'Used so far for: {{sites}}',
     addSiteConfirm: 'Yes, it is the right page',
     connect: 'Connect to your server',
@@ -1036,6 +1037,11 @@ export const en = {
       before: 'Access in Psono:',
       unclear:
         'With “?”, groups in Psono contradict each other. Only what all of them allow is shown.',
+      temporary: 'More than that, but only for a limited time, which is not taken over:',
+      created: 'The file with the rights was made on {{time}}.',
+      old: 'The file with the rights was made on {{time}}. Access may have been withdrawn since then. Better create a new one.',
+      changed:
+        'Somebody changed the access in the meantime. Nothing was imported. Check the differences again.',
       differs:
         'Not all records have the same access there. Only what applies to all of them is shown.',
       unknown_one:

@@ -575,11 +575,12 @@ export interface Organization {
     seen: AccessEntry[],
   ): Promise<AccessChange>;
   removeGroup(group: string): Promise<void>;
+  /** Returns the identifier of the new collection. */
   createCollection(input: {
     name: string;
     parent: string | null;
     inherits: boolean;
-  }): Promise<void>;
+  }): Promise<string>;
   renameCollection(collection: string, name: string): Promise<void>;
   changeAccess(
     collection: string,
@@ -792,10 +793,14 @@ export interface SourcePerson {
   shares: boolean;
   /** Groups contradict each other. These rights are what all of them give. */
   unclear: boolean;
+  /** Has more than these rights, but only until some date. */
+  temporary: boolean;
 }
 
 /** Who had access in Psono. */
 export interface SourceAccess {
+  /** When the file was made, in seconds since 1970. */
+  created: number;
   /** One for each folder of the file. The rights apply to all of its records. */
   folders: {
     people: SourcePerson[];

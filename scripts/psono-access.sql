@@ -10,6 +10,7 @@ BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SELECT json_build_object(
   'format', 'psono-access',
   'version', 1,
+  'created', floor(extract(epoch FROM now())),
   'people', (
     SELECT coalesce(json_agg(json_build_object(
       'id', id, 'name', username, 'active', is_active

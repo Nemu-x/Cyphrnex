@@ -268,8 +268,10 @@ describe('rights of Psono', () => {
     writes,
     shares,
     unclear: false,
+    temporary: false,
   });
   const rights: SourceAccess = {
+    created: Date.now() / 1000,
     folders: [
       { people: [person('alice@example.com', true, true)], differs: false, unknown: 0 },
       {
@@ -336,10 +338,12 @@ describe('rights of Psono', () => {
       return Promise.resolve({ gained, lost: [], applied });
     });
     const createCollection = vi.fn(({ name }: { name: string }) => {
+      // The reload also brings one that somebody else created meanwhile.
+      collections.unshift({ ...servers, id: 'theirs', name: 'Admin keys' });
       collections.push({ ...servers, id: 'created', name });
       const grant = { account: 'alice', group: null, writes: true, shares: true };
       details.grants.push({ collection: 'created', grant });
-      return Promise.resolve();
+      return Promise.resolve('created');
     });
     const vault = createFakeVault([], {
       importFile: { ...content, issues: [], source: 'psono', access },
@@ -353,7 +357,7 @@ describe('rights of Psono', () => {
         changeAccess: change,
       },
     });
-    return { vault, change, createCollection };
+    return { vault, change, createCollection, details, reason };
   }
 
   async function openRights(vault: ReturnType<typeof createFakeVault>) {
@@ -411,6 +415,7 @@ describe('rights of Psono', () => {
     });
     // Not twice, although the server asked in between.
     expect(createCollection).toHaveBeenCalledOnce();
+    expect(change.mock.calls.map(([collection]) => collection)).not.toContain('theirs');
     expect(change.mock.lastCall?.[1].grants).toEqual([
       { account: 'alice', group: null, writes: true, shares: true },
       { account: 'bob', group: null, writes: false, shares: false },
@@ -441,6 +446,56 @@ describe('rights of Psono', () => {
       expect(screen.getByLabelText(/Work \/ Servers/)).toHaveProperty('value', 'created');
     });
     expect(change).toHaveBeenCalledOnce();
+  });
+
+  it('does not turn temporary rights into lasting ones', async () => {
+    const access = structuredClone(rights);
+    const bob = access.folders[1]?.people[1];
+    if (!bob) throw new Error('no person');
+    Object.assign(bob, { reads: false, temporary: true });
+    const { vault, change } = setUp({ access });
+    const user = await openRights(vault);
+    const shown = screen.getByText(/only for a limited time/).parentElement;
+    expect(shown?.textContent).toMatch(/BOB@example.com$/);
+    await user.selectOptions(screen.getByLabelText(/Work \/ Servers/), 'servers');
+    expect(screen.getByText(/more access than before/).parentElement?.textContent).toContain(
+      'bob@example.com (Reads, Changes records)',
+    );
+    await user.click(screen.getByRole('button', { name: /Create a collection with this access/ }));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Work \/ Servers/)).toHaveProperty('value', 'created');
+    });
+    // Carol has no account that was confirmed either.
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it('asks again if the access changed before the import', async () => {
+    const { vault, details, reason } = setUp();
+    const user = await openRights(vault);
+    await user.selectOptions(screen.getByLabelText(/Work \/ Servers/), 'servers');
+    await user.click(screen.getByLabelText(/I checked the differences/));
+    details.reasons.push(reason('servers', 'dave'));
+    await user.click(button('Import 3 records'));
+    expect((await screen.findByText(/Somebody changed the access/)).textContent).toContain(
+      'Nothing was imported',
+    );
+    expect(button('Import 3 records')).toHaveProperty('disabled', true);
+    expect(vault.records()).toHaveLength(0);
+    await user.click(screen.getByLabelText(/I checked the differences/));
+    await user.click(button('Import 3 records'));
+    expect(await screen.findByText('3 records were imported.')).toBeTruthy();
+  });
+
+  it('does not trust the own workspace, and warns about an old file', async () => {
+    const created = Date.now() / 1000 - 30 * 24 * 60 * 60;
+    const { vault, details } = setUp({ access: { ...rights, created } });
+    details.reasons = [];
+    Object.assign(vault.collections()[0] ?? {}, { workspaceOf: vault.account });
+    const user = await openRights(vault);
+    expect(screen.getByText(/Better create a new one/)).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText(/Work \/ Servers/), 'servers');
+    expect(screen.getByText(/You cannot see who has access/)).toBeTruthy();
+    expect(button('Import 3 records')).toHaveProperty('disabled', true);
   });
 
   it('is only offered for files of Psono', async () => {

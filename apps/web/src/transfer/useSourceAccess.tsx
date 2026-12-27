@@ -24,21 +24,41 @@ interface Options {
 const canCreate = ({ role }: OrganizationSummary) =>
   role === 'manager' || role === 'administrator' || role === 'owner';
 
+/** What each organization tells this account, or nothing. */
+type Details = Record<string, OrganizationDetails | null>;
+
+/** The differences if there are none. */
+const SAME = '[]';
+/** An older file with the rights probably misses changes. In seconds. */
+const OLD = 7 * 24 * 60 * 60;
+
+async function detailsOf(vault: OpenVault): Promise<Details> {
+  const loading = vault.organizations().map(async ({ id }) => {
+    const details = await vault
+      .organization(id)
+      .details()
+      .catch(() => null);
+    return [id, details] as const;
+  });
+  return Object.fromEntries(await Promise.all(loading));
+}
+
 /**
  * Who had access in Psono, from a file of its administrator. Shows it next to each folder,
  * and what would change. Nobody gains access without being named first.
  */
 export function useSourceAccess({ vault, file, targets, onTarget, onChanged }: Options) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const id = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const confirmed = useConfirmed(vault.security);
   const [access, setAccess] = useState<SourceAccess | null>(null);
+  const [isOld, setIsOld] = useState(false);
   const [accounts, setAccounts] = useState<Accounts>({});
   const [error, setError] = useState<ErrorCode | null>(null);
   /** What the person accepted. Any other difference has to be accepted again. */
   const [accepted, setAccepted] = useState('');
-  const [details, setDetails] = useState<Record<string, OrganizationDetails | null>>({});
+  const [details, setDetails] = useState<Details>({});
   const [changes, setChanges] = useState(0);
   const [chosenArea, setChosenArea] = useState('');
 
@@ -52,14 +72,9 @@ export function useSourceAccess({ vault, file, targets, onTarget, onChanged }: O
   useEffect(() => {
     if (!isOpen || needed === '') return;
     let isCurrent = true;
-    for (const organization of needed.split(',')) {
-      const loaded = vault.organization(organization).details();
-      void loaded
-        .catch(() => null)
-        .then((found) => {
-          if (isCurrent) setDetails((known) => ({ ...known, [organization]: found }));
-        });
-    }
+    void detailsOf(vault).then((found) => {
+      if (isCurrent) setDetails(found);
+    });
     return () => {
       isCurrent = false;
     };
@@ -82,6 +97,7 @@ export function useSourceAccess({ vault, file, targets, onTarget, onChanged }: O
           peopleOf(found).map((name) => [name, byEmail.get(name.toLowerCase()) ?? '']),
         ),
       );
+      setIsOld(Date.now() / 1000 - found.created > OLD);
       setAccess(found);
     } catch (cause) {
       setError(errorCode(cause));
@@ -97,28 +113,42 @@ export function useSourceAccess({ vault, file, targets, onTarget, onChanged }: O
       .filter(Boolean)
       .join(', ');
 
-  const folders = (access?.folders ?? []).map((folder, index) => {
-    const target = targets[index] ?? null;
-    const collection = target === null ? undefined : collections.get(target);
-    const organization = collection?.organization ?? null;
-    const found = organization === null ? undefined : details[organization];
-    const reasons = found?.reasons.filter(({ collection }) => collection === target) ?? [];
+  function compare(known: Details) {
+    const compared = (access?.folders ?? []).map((folder, index) => {
+      const target = targets[index] ?? null;
+      const organization = (target && collections.get(target)?.organization) ?? null;
+      const found = organization === null ? undefined : known[organization];
+      const reasons = found?.reasons.filter(({ collection }) => collection === target) ?? [];
+      return {
+        ...folder,
+        target,
+        // Without any reason, this account is not told who has access. That includes the own
+        // workspace, which somebody may be recovering.
+        isUnknown: organization !== null && reasons.length === 0,
+        ...compareAccess(folder.people, accounts, reasons, vault.account),
+      };
+    });
+    const differences = compared.filter(
+      ({ target, gained, isUnknown }) => target !== null && (gained.length > 0 || isUnknown),
+    );
     return {
-      ...folder,
-      target,
-      // Without any reason, this account is not told who has access.
-      isUnknown:
-        organization !== null && reasons.length === 0 && collection?.workspaceOf !== vault.account,
-      ...compareAccess(folder.people, accounts, reasons, vault.account),
+      folders: compared,
+      signature: JSON.stringify(
+        differences.map(({ target, gained, isUnknown }) => [target, gained, isUnknown]),
+      ),
     };
-  });
-  const differences = folders.filter(
-    ({ target, gained, isUnknown }) => target !== null && (gained.length > 0 || isUnknown),
-  );
-  const signature = JSON.stringify(
-    differences.map(({ target, gained, isUnknown }) => [target, gained, isUnknown]),
-  );
-  const needsAnswer = differences.length > 0 && accepted !== signature;
+  }
+  const { folders, signature } = compare(details);
+  const isFine = (found: string) => found === SAME || found === accepted;
+  const needsAnswer = !isFine(signature);
+
+  /** Asks the server again, because somebody may have changed the access meanwhile. */
+  async function isStillTrue() {
+    if (!isOpen) return true;
+    const found = await detailsOf(vault);
+    setDetails(found);
+    return isFine(compare(found).signature);
+  }
 
   function create(index: number, organization: OrganizationSummary) {
     const folder = folders[index];
@@ -128,12 +158,7 @@ export function useSourceAccess({ vault, file, targets, onTarget, onChanged }: O
     let created: string | null = null;
     // Continues here if the server asks for the master password in between.
     void confirmed.run(async () => {
-      if (created === null) {
-        const before = new Set(vault.collections().map((one) => one.id));
-        await place.createCollection({ name, parent: null, inherits: false });
-        created = vault.collections().find((one) => !before.has(one.id))?.id ?? null;
-        if (created === null) return;
-      }
+      created ??= await place.createCollection({ name, parent: null, inherits: false });
       const collection = created;
       const now = await place.details();
       const members = new Set(
@@ -194,6 +219,16 @@ export function useSourceAccess({ vault, file, targets, onTarget, onChanged }: O
       {error && (
         <p className="error" role="alert">
           {t(`error.${error}`)}
+        </p>
+      )}
+      {access && (
+        <p className={isOld ? 'error' : 'hint'}>
+          {t(isOld ? 'import.access.old' : 'import.access.created', {
+            time: new Intl.DateTimeFormat(i18n.language, {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            }).format(access.created * 1000),
+          })}
         </p>
       )}
       {people.length > 0 && (
@@ -262,6 +297,7 @@ export function useSourceAccess({ vault, file, targets, onTarget, onChanged }: O
     const folder = folders[index];
     if (!folder) return null;
     const { people: before, differs, unknown, target, gained, lost, isUnknown } = folder;
+    const temporary = before.filter((person) => person.temporary);
     return (
       <div className="folder-access">
         <p>
@@ -274,6 +310,11 @@ export function useSourceAccess({ vault, file, targets, onTarget, onChanged }: O
             .join('; ') || t('organization.nobody')}
         </p>
         {before.some(({ unclear }) => unclear) && <p>{t('import.access.unclear')}</p>}
+        {temporary.length > 0 && (
+          <p>
+            <b>{t('import.access.temporary')}</b> {temporary.map(({ name }) => name).join('; ')}
+          </p>
+        )}
         {differs && <p>{t('import.access.differs')}</p>}
         {unknown > 0 && <p>{t('import.access.unknown', { count: unknown })}</p>}
         {target !== null && isUnknown && (
@@ -306,7 +347,7 @@ export function useSourceAccess({ vault, file, targets, onTarget, onChanged }: O
     );
   }
 
-  const question = differences.length > 0 && (
+  const question = signature !== SAME && (
     <label className="choice confirm">
       <input
         type="checkbox"
@@ -318,5 +359,5 @@ export function useSourceAccess({ vault, file, targets, onTarget, onChanged }: O
       {t('import.access.accept')}
     </label>
   );
-  return { section, ofFolder, question, needsAnswer, confirmed };
+  return { section, ofFolder, question, needsAnswer, isStillTrue, confirmed };
 }

@@ -55,6 +55,8 @@ struct Entry {
 /// Who had access in Psono, for the folders of a file.
 #[derive(Clone, Debug, Serialize)]
 pub struct AccessView {
+    /// When the file was made, in seconds since 1970.
+    pub created: i64,
     /// One for each folder of the file.
     pub folders: Vec<FolderAccessView>,
     /// All groups, for creating them again.
@@ -72,7 +74,7 @@ pub struct FolderAccessView {
     pub unknown: usize,
 }
 
-/// What a person could do.
+/// What a person could do. Only rights without an end count, because the ones here have none.
 #[derive(Clone, Debug, Serialize)]
 pub struct PersonAccessView {
     /// The user name in Psono.
@@ -85,6 +87,8 @@ pub struct PersonAccessView {
     pub shares: bool,
     /// Groups contradict each other. The rights are those that all of them give.
     pub unclear: bool,
+    /// Has more than these rights, but only until some date.
+    pub temporary: bool,
 }
 
 /// A group in Psono.
@@ -369,14 +373,16 @@ impl Import {
         let people = |people: Vec<PersonAccess>| {
             let people = people.into_iter().map(|person| PersonAccessView {
                 name: person.name,
-                reads: person.access.rights.read,
-                writes: person.access.rights.write,
-                shares: person.access.rights.grant,
+                reads: person.lasting.read,
+                writes: person.lasting.write,
+                shares: person.lasting.grant,
                 unclear: person.access.ambiguous,
+                temporary: person.lasting != person.access.rights,
             });
             people.collect()
         };
         Ok(AccessView {
+            created: access.created(),
             folders: folders
                 .into_iter()
                 .map(|folder| FolderAccessView {

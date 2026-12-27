@@ -72,6 +72,7 @@ test('a folder of Psono moves with the same access', { timeout: 120_000 }, async
     const access = {
       format: 'psono-access',
       version: 1,
+      created: Math.floor(Date.now() / 1000),
       people: [
         { id: '1', name: 'admin@example.test', active: true },
         { id: '2', name: email.toUpperCase(), active: true },

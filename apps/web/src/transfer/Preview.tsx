@@ -33,6 +33,7 @@ export function Preview({ vault, file, onChanged, onClose }: Props) {
   const [result, setResult] = useState<ImportResult | null>(null);
   const [undone, setUndone] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [accessChanged, setAccessChanged] = useState(false);
   const [error, setError] = useState<ErrorCode | null>(null);
   const [showsEntries, setShowsEntries] = useState(false);
   const setTarget = (folder: number, collection: string | null) => {
@@ -52,6 +53,12 @@ export function Preview({ vault, file, onChanged, onClose }: Props) {
   async function run() {
     setProgress({ done: 0, total });
     setError(null);
+    setAccessChanged(false);
+    if (!(await access.isStillTrue())) {
+      setAccessChanged(true);
+      setProgress(null);
+      return;
+    }
     try {
       const answer = await file.run({ targets, similar }, (done, all) => {
         setProgress({ done, total: all });
@@ -233,6 +240,7 @@ export function Preview({ vault, file, onChanged, onClose }: Props) {
         </ul>
       )}
       <p className="error" role="alert">
+        {accessChanged && access.needsAnswer && t('import.access.changed')}
         {error && t(`error.${error}`)}
       </p>
       <div className="form-actions">

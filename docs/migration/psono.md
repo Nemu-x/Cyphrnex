@@ -81,12 +81,13 @@ TOTP secrets shorter than 128 bits are accepted with a warning. Many services is
 On the server of Psono, with the names of your container, user and database:
 
 ```sh
-docker exec --interactive <postgres container> psql --username <user> --dbname <database> \
-  --no-psqlrc --quiet --tuples-only --no-align --set ON_ERROR_STOP=1 \
-  < psono-access.sql > psono-access.json
+docker cp psono-access.sql <postgres container>:/tmp/psono-access.sql
+docker exec <postgres container> psql --username <user> --dbname <database> --no-psqlrc --quiet --tuples-only --no-align --set ON_ERROR_STOP=1 --file /tmp/psono-access.sql --output /tmp/psono-access.json
+docker cp <postgres container>:/tmp/psono-access.json psono-access.json
+docker exec <postgres container> rm /tmp/psono-access.sql /tmp/psono-access.json
 ```
 
-In PowerShell, use `Get-Content -Raw psono-access.sql | docker exec …` instead of `<`.
+These commands work the same in every shell. Do not redirect the output with `>` in PowerShell: older versions change the encoding.
 
 After choosing the export in Cyphrnex, **Compare with the rights in Psono** takes this file. It is read on the device and never sent. Then, for each folder:
 
@@ -97,7 +98,7 @@ After choosing the export in Cyphrnex, **Compare with the rights in Psono** take
 Differences that stay:
 
 - Psono allows sharing without changing. Here, whoever shares can also change, so such people only read, or change without sharing.
-- Rights with an expiry date become rights without one. Rights that expired already are left out.
+- Rights with an expiry date are not carried over, because the rights here have none. The page names the people who have such rights. Give them access by hand, and remember to withdraw it.
 - Rights of groups become rights of the people in them. Later changes of a group in Psono have no effect here.
 - Links that Psono created for people without an account, and emergency codes, are not carried over and not reported.
 
