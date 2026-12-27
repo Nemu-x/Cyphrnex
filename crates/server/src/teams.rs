@@ -1,5 +1,7 @@
 //! The part of the vault that comes from organizations.
 
+use std::collections::HashMap;
+
 use cyphrnex_protocol::{
     Bytes, Certificate, Duties, IDENTITY_VERSION, Joining, Organization, OrganizationKeys,
     PreviousKey, Reader, Role, SealedKey, SharedCollection,
@@ -40,16 +42,19 @@ pub(crate) async fn shared_collections(
     .bind(account)
     .fetch_all(&mut *connection)
     .await?;
-    let mut collections = Vec::with_capacity(rows.len());
+    let mut all = Vec::with_capacity(rows.len());
+    let mut shared = Vec::new();
     for row in &rows {
         let id: Uuid = row.try_get("id")?;
-        let shares = row.try_get("shares")?;
-        let previous = previous_keys(connection, id).await?;
-        let readers = if shares {
-            key_holders(connection, id).await?
-        } else {
-            Vec::new()
-        };
+        all.push(id);
+        if row.try_get("shares")? {
+            shared.push(id);
+        }
+    }
+    let mut previous = previous_keys(connection, &all).await?;
+    let mut readers = key_holders(connection, &shared).await?;
+    let mut collections = Vec::with_capacity(rows.len());
+    for (id, row) in all.into_iter().zip(&rows) {
         collections.push(SharedCollection {
             id,
             organization: row.try_get("organization_id")?,
@@ -59,12 +64,13 @@ pub(crate) async fn shared_collections(
                 sender: row.try_get("sender_id")?,
                 sealed_key: Bytes(row.try_get("sealed_key")?),
             },
-            previous,
+            previous: previous.remove(&id).unwrap_or_default(),
             name: Bytes(row.try_get("name")?),
             name_revision: unsigned(row.try_get("name_revision")?)?,
             writes: row.try_get("writes")?,
-            shares,
-            readers,
+            shares: row.try_get("shares")?,
+            // Only for those who may share.
+            readers: readers.remove(&id).unwrap_or_default(),
             outdated: row.try_get("outdated")?,
             workspace_of: row.try_get("workspace_of")?,
             recovered_until: row.try_get("recovered_until")?,
@@ -74,50 +80,51 @@ pub(crate) async fn shared_collections(
     Ok(collections)
 }
 
-/// Earlier keys of a collection, newest first.
+/// Earlier keys of each collection, newest first.
 pub(crate) async fn previous_keys(
     connection: &mut PgConnection,
-    collection: Uuid,
-) -> Result<Vec<PreviousKey>, ApiError> {
-    sqlx::query(
-        "SELECT key_version, wrapped_key FROM previous_keys
-         WHERE collection_id = $1 ORDER BY key_version DESC",
+    collections: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<PreviousKey>>, ApiError> {
+    let rows = sqlx::query(
+        "SELECT collection_id, key_version, wrapped_key FROM previous_keys
+         WHERE collection_id = ANY($1) ORDER BY key_version DESC",
     )
-    .bind(collection)
+    .bind(collections)
     .fetch_all(connection)
-    .await?
-    .iter()
-    .map(|row| {
-        Ok(PreviousKey {
+    .await?;
+    let mut keys: HashMap<_, Vec<_>> = HashMap::new();
+    for row in &rows {
+        let known = keys.entry(row.try_get("collection_id")?).or_default();
+        known.push(PreviousKey {
             key_version: unsigned(row.try_get("key_version")?)?,
             wrapped_key: Bytes(row.try_get("wrapped_key")?),
-        })
-    })
-    .collect()
+        });
+    }
+    Ok(keys)
 }
 
-/// Who may read a collection.
+/// Who may read each collection.
 async fn key_holders(
     connection: &mut PgConnection,
-    collection: Uuid,
-) -> Result<Vec<Reader>, ApiError> {
-    let readers = sqlx::query(
-        "SELECT a.account_id, coalesce(NOT k.unusable, false) AS has_key
+    collections: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<Reader>>, ApiError> {
+    let rows = sqlx::query(
+        "SELECT a.collection_id, a.account_id, coalesce(NOT k.unusable, false) AS has_key
          FROM effective_access a LEFT JOIN collection_keys k
             ON k.collection_id = a.collection_id AND k.account_id = a.account_id
-         WHERE a.collection_id = $1 ORDER BY a.account_id",
+         WHERE a.collection_id = ANY($1) ORDER BY a.account_id",
     )
-    .bind(collection)
-    .fetch_all(&mut *connection)
-    .await?
-    .iter()
-    .map(|row| {
-        Ok(Reader {
+    .bind(collections)
+    .fetch_all(connection)
+    .await?;
+    let mut readers: HashMap<_, Vec<_>> = HashMap::new();
+    for row in &rows {
+        let known = readers.entry(row.try_get("collection_id")?).or_default();
+        known.push(Reader {
             account: row.try_get("account_id")?,
             has_key: row.try_get("has_key")?,
-        })
-    })
-    .collect::<Result<_, sqlx::Error>>()?;
+        });
+    }
     Ok(readers)
 }
 
