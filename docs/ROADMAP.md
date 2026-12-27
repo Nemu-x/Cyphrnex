@@ -6,13 +6,14 @@ Updated 2026-12-27. Everything is experimental. **Do not store real secrets.** W
 
 | Area | State |
 | --- | --- |
-| Accounts | OPAQUE sign-in, recovery code, change of password and code, list of sessions. Recovery through two officers of an organization for members who agreed. Replacing the account key. Administrators delete disabled accounts |
+| Accounts | OPAQUE sign-in, recovery code, change of password and code, list of sessions. Replacing the account key. Administrators delete disabled accounts |
 | Second factors | Authenticator apps, passkeys, backup codes. Required for administrators, optionally for everyone. Reset by administrators |
 | Administration | First administrator at the first start, invitations, disabling accounts, rules, state of the backups, commands for emergencies |
 | Personal vault | Twelve record types with own fields, notes, tags, websites and one-time codes. Earlier versions, trash, generator with one click, security report, own templates, search with filters, changes of several records at once. Encrypted files, which exports do not contain |
 | Import and export | Psono, Bitwarden, KeePass (XML), CSV, QR codes and own exports, with preview, comparison, verification and undo. Export encrypted with a passphrase. **Importers tested with synthetic files only.** Shares and rights of Psono are not carried over |
 | Company accounts | OpenID Connect or a directory (LDAP, Active Directory) in addition to the master password, optionally required, optionally with creation of accounts. Disables accounts of people who left the directory. **Tested with a synthetic provider and OpenLDAP only** |
 | Teams | Organizations with roles, invitations by link, groups, nested collections with inherited or own lists, inspection of access with reasons, preview before anyone gains access, automatic handover and replacement of keys, moving records, event log with filter and export |
+| Ownership | Personal vaults, workspaces that belong to the organization, shared collections. Trustees open single collections of the organization with approvals and a time limit, never personal vaults. Offboarding, and an overview of secrets that former members may know |
 | Authenticator | Codes, countdown, search, adding by secret, link, picture or camera, also exports of Google Authenticator. Shows the QR code of a record again after the master password |
 | Web interface | Four themes, English and Russian, phone layout, installable. Automatic locking. Opens offline, but the vault itself needs the server |
 | Browser extension | Chrome, Edge, Firefox: search, copy, codes, filling in on request, saving and updating logins, generator. Connects with a code from the web vault where a passkey or company account is needed. Not in any store. **Firefox and Edge hardly tested** |
@@ -23,7 +24,7 @@ Updated 2026-12-27. Everything is experimental. **Do not store real secrets.** W
 | Effective rights of Psono | Rust library without a data source |
 | SAML, Safari | Not started, after the first beta |
 
-The encryption is **not externally reviewed**. Test coverage and untested platforms: [testing](TESTING.md). Known weaknesses: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md), [review of 0.4](architecture/audit-0.4.md), [review of 0.5](architecture/audit-0.5.md), [review of 0.6](architecture/audit-0.6.md), [review of 0.7](architecture/audit-0.7.md).
+The encryption is **not externally reviewed**. Test coverage and untested platforms: [testing](TESTING.md). Known weaknesses: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md), [review of 0.4](architecture/audit-0.4.md), [review of 0.5](architecture/audit-0.5.md), [review of 0.6](architecture/audit-0.6.md), [review of 0.7](architecture/audit-0.7.md), [review of 0.8](architecture/audit-0.8.md), [review of 0.9](architecture/audit-0.9.md).
 
 ## Plan
 
@@ -49,9 +50,12 @@ Safari and native mobile applications follow later. Phones use the installable w
 
 Not complete. Done so far:
 
-- Recovery through an organization and replacing the account key: [ADR 0019](adr/0019-organization-recovery.md). The key pairs of an account stay the same, which has limits that are named there.
+- Ownership and corporate recovery: [ADR 0021](adr/0021-ownership-and-corporate-recovery.md), ordered by the owner on 2026-12-27. It replaces a recovery by officers that would have opened personal vaults. That one was never released. **Its sealed keys stay stored** until each person erases them.
+- Older clients cannot save records any more. Update extension and desktop application together with the server.
+- Replacing the account key: [ADR 0019](adr/0019-organization-recovery.md). The key pairs of an account stay the same, which has limits that are named there.
 - Deleting accounts: [ADR 0020](adr/0020-account-deletion.md).
-- [Internal review](architecture/audit-0.9.md) of these parts.
+- [Internal review](architecture/audit-0.9.md) of these parts. It found one vulnerability of high severity, fixed before the merge.
+- What is left: [implementation status](STATUS.md#against-the-development-plan).
 
 ## Notes on 0.8
 

@@ -6,8 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
-- Recovery through an organization: two officers together restore the access of members who agreed. Off until an owner names the officers
-- Every recovery gives the account new keys. Agreements to recovery by an organization have to be given again
+- Workspaces: a place for each member whose records belong to the organization, and which only that member normally opens
+- Personal vaults can be prohibited for an organization or the whole server. Nothing that exists is moved or converted
+- A profile for the server, for people or for a company, which sets the defaults of new organizations
+- Corporate recovery: trustees open one collection of the organization, with reason, approvals and a time limit, and name a successor. It can never open a personal vault
+- Before somebody is removed, the interface shows what depends on them
+- An overview of secrets that people without access may still know, and a way to report them as changed or to accept the risk
+- Tasks of security officers and auditors, given by owners in addition to a role
+- Every place that saves a record says whom it belongs to and who can read it
+- Every recovery of an account gives it new keys
 - Replace the keys of the account when changing the master password, for when somebody may know the old one
 - Administrators can delete disabled accounts with their personal vault. Shared records stay
 - A button in every password field that fills in a generated password. The rules used last stay until the page closes
@@ -52,6 +59,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Changed
 
+- **Administrators of an organization** manage people. The event log and the rules need an additional task, which administrators of existing organizations keep until an owner takes it away
+- The warning about secrets known to former readers stays after harmless changes like a new tag. It ends with new secrets or a decision
+- Leaving an organization, or deleting an account, is refused if records of the organization would be lost
 - A record that changed while its form was open is no longer overwritten. The form reports it
 - Using a connection code is logged and announced by email
 - Locking the browser extension keeps the session. The master password is enough to continue

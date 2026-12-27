@@ -31,6 +31,7 @@ A workspace is a collection of the organization with an assigned person and **no
 - The server has a profile, *personal* or *enterprise*. It sets defaults for new organizations: enterprise means workspaces on, personal vaults off. Existing installations stay *personal*.
 - The administrator of the server can prohibit personal vaults for everyone, an organization for its members. The strictest rule wins.
 - Prohibited means: the server accepts no new or changed record in a personal vault. **What is there stays the property of the person.** They can read, export, move and delete it. Nothing is ever converted. Before the rule applies, the interface says how many people have such records.
+- Where personal vaults are allowed, they stay the default place for new records, also beside a workspace. The interface says whom a record belongs to before it is saved.
 - Without a personal vault, new records go to the workspace. The client core decides the default, so that web, extension and desktop cannot differ.
 
 ### Corporate access recovery
@@ -44,7 +45,7 @@ A workspace is a collection of the organization with an assigned person and **no
 1. A trustee asks for *one* collection, with a reason. They choose for how long, up to 72 hours.
 2. Other trustees approve, as many as the policy says: 0 to 4. The person who asks never counts, nor does the person whose workspace it is. An unanswered request expires after 24 hours.
 3. The trustee who asked opens the collection, after confirming the master password. From then on the limited time runs.
-4. During that time they can move records to shared collections, or hand a closed workspace over to somebody else, which makes it a shared collection.
+4. During that time they can move records to shared collections of the organization, or name a successor. That works for closed workspaces, which become shared collections, and for collections without a working manager. They can neither move records into a workspace, erase them for good, export them nor decide who else has access.
 5. They finish, or the time runs out. The next client that may share the collection replaces its key. Records count as exposed until their secrets are changed.
 
 Every step is an event. The employee hears about it by email and cannot stop it, unlike with ADR 0019: the records belong to the organization.
@@ -53,7 +54,7 @@ Every step is an event. The employee hears about it by email and cannot stop it,
 
 **New trustees** mean a new key pair. A trustee of the previous version passes the old private key on, sealed to the new public key. Without that, only collections whose readers come online are sealed again. An owner who is no trustee therefore cannot give themselves the old workspaces by naming new trustees.
 
-**Switching it off** is refused while a closed workspace with records exists, because it would be lost.
+**Nothing is lost by accident.** Switching recovery off is refused while a closed workspace with records exists. So is removing a member or deleting an account if nobody else would hold a key to such a workspace. What counts is who holds a key, not who can act: a paused or disabled trustee still counts, also an earlier one who has not passed the key on. An owner can decide to lose the records nevertheless.
 
 ### Kept apart
 
@@ -73,11 +74,20 @@ Somebody who lost master password **and** recovery code gets a new account. Thei
 Roles stay as they are for keys, and get narrower. *Duties* are added to a role by an owner:
 
 - **Administrator** manages people: invitations, groups, roles below, suspending. No longer the event log and rules.
-- **Security officer**: rules of the organization, event log, exposed records.
+- **Security officer**: rules of the organization, event log, exposed records. Administrators see the numbers of exposed records as well, because they deal with people who leave.
 - **Auditor**: reads event log, structure and rights. Changes nothing.
 - **Trustee**: only corporate recovery.
 
-Existing administrators keep both duties, visibly, until an owner takes them away. No role or duty contains a key, except that administrators share the key that certifies members.
+Existing administrators keep both duties, visibly, until an owner takes them away or the role becomes a lower one. No role or duty contains a key, except that administrators share the key that certifies members.
+
+### Secrets that somebody may still know
+
+Records of a collection whose key was replaced used to count as known to former readers until the next change, whatever that was. Now each record contains since which version of the key each of its secrets is the same.
+
+- Changing a title, tag or address, or moving the record, keeps the warning. So does moving a secret between fields and notes, making it visible, or changing the settings of the same authenticator.
+- It ends with new secrets, or when a person says that the secret was changed at the service or accepts the risk. Both are logged, nobody verifies them.
+- Notes count if there is no other secret, or if they are known to hold an exposed one.
+- The server knows only the oldest version for each record, as a number that the client reports. It shows how many records are affected, never which secrets are the same.
 
 ### The old recovery
 
@@ -113,6 +123,15 @@ A question for the external review: sealing each key once for every sufficient g
 - Losing all trustees loses closed workspaces. Name one more than the policy needs. A backup copy of the recovery key on paper was considered and left out: one sheet would open everything, without any approval or trace.
 - Nothing that somebody read can be taken back. Changing the key in Cyphrnex does not change a password at a website.
 - Whoever delivers modified web code can read everything, see the [threat model](../THREAT-MODEL.md).
+
+- A malicious employee can seal garbage instead of the key of the own workspace. That is noticed when a trustee opens it.
+- An earlier trustee can pass on garbage as well. The present trustees then believe that they can open old workspaces.
+- A malicious server decides who counts as a reader of a **shared** collection, see [ADR 0009](0009-teams.md). For a workspace, clients seal keys only to its person and to confirmed trustees. A server that calls a shared collection a workspace, and hides its readers, can still make somebody save a record there.
+- A trustee who joins the readers while others are online gets the key from their clients, too, not only from the sealed copy.
+- Naming other trustees does not replace the keys of collections. Somebody who opened one as a trustee knows its key until it is replaced, which happens when their access ends.
+- The workspace of a trustee can only be recovered if enough others remain: two more than the number of approvals. The interface says so.
+- Typing an old password again, after another one in between, is not recognized as old. Exports do not contain since when a secret is the same, so an import starts anew.
+- Records from before this version count as exposed by their last change, even if they have no secrets, until they are saved again.
 
 ## Consequences
 

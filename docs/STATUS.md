@@ -1,6 +1,6 @@
 # Implementation status
 
-Checked against source, database schema, requests and tests on 2026-12-27, for the branch of 0.8, updated the same day with recovery through an organization and the deletion of accounts. The [roadmap](ROADMAP.md) says what comes next, [testing](TESTING.md) how things are tested.
+Checked against source, database schema, requests and tests on 2026-12-27, for the branch of 0.8, updated the same day with ownership, corporate recovery and the deletion of accounts. The [roadmap](ROADMAP.md) says what comes next, [testing](TESTING.md) how things are tested.
 
 **Nothing here was reviewed or tested by anyone outside the project.** The column *Outside* names systems of others that a feature was tried with.
 
@@ -14,7 +14,11 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | --- | --- | --- | --- |
 | Sign-in with master password (OPAQUE), sessions, limits for guessing | yes | yes | |
 | Recovery code, change of password, replacing the account key | yes | | |
-| Recovery through an organization, with two officers and consent | yes | | |
+| Personal vaults, workspaces and shared collections, with rules for personal vaults | yes | | |
+| Corporate recovery with trustees, approvals, time limit and successor | yes | | |
+| Offboarding with a view of what depends on a person | yes | | |
+| Secrets that former readers may know, until they change or a person decides | yes | | |
+| Duties of security officers and auditors | yes | | |
 | Deleting accounts by administrators | yes | | |
 | Authenticator apps, backup codes | yes | | No real app |
 | Passkeys | Virtual ones in Chromium | | No real key or phone |
@@ -54,7 +58,8 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | --- | --- |
 | Shares and rights from Psono | A library computes effective rights, but nothing reads them from a real installation |
 | Groups of a directory as groups or roles here | Missing on purpose, see [ADR 0011](adr/0011-directories.md) |
-| Requiring members to agree to recovery | Missing. Everyone decides alone, and owners and officers see who agreed |
+| Profile of the server during the first setup | It is chosen under **Admin → Rules**, not on the first page |
+| Recovery of a personal vault by a person of trust | Missing on purpose until it has a design. Only the recovery code helps |
 | Deleting the own account | Missing. An administrator does it |
 | Uploading certificates in the administration | Missing. Files are placed in a folder |
 | Forms with several steps in the extension | Username, password and code are each filled after a click. The extension does not continue by itself, because it only gets access to a page after a click |
@@ -64,6 +69,27 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 ## Known problem
 
 `node scripts/check.mjs` fails at *Desktop licences and advisories* since 2026-12-27: [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724) in `zbus`, which the desktop application uses on Linux. Another program on the same computer can disturb links and the detection of a second start. It gives no access to data, and server, web vault and extension do not contain the library. The corrected version 6.9 does not fit the stable plugins of Tauri yet. The check stays red until it does, or until the owner accepts an exception.
+
+## Against the development plan
+
+The plan of 2026-12-27 names four priorities. *Done* means written, tested automatically and reviewed internally, nothing more.
+
+| Priority | Item | State |
+| --- | --- | --- |
+| 0 | Profiles, three kinds of ownership, separate recoveries, threat model, duties, exposure, offboarding, rules, tests of the encryption | Done, [decision](adr/0021-ownership-and-corporate-recovery.md), [review](architecture/audit-0.9.md#second-part-ownership-and-corporate-recovery) |
+| 1 | Certificates in the administration | Missing. Files in a folder work, with check and return to the previous one |
+| 1 | Networks without internet | Own certificates, images from a bundle: done. Guide and test for a completely closed network: partly |
+| 1 | Backup and restore, event logs, monitoring | Done |
+| 1 | Psono with folders and rights | Folders: done. Rights: missing, needs a test installation |
+| 1 | Microsoft 365 | [Instructions](operations/company-sign-in.md#microsoft-365-entra-id) done. Real sign-in: needs the owner |
+| 2 | Chrome | Done, except the permission dialog |
+| 2 | Firefox | Written, **not tested** |
+| 2 | Desktop: locking together with Windows | Missing |
+| 2 | Vulnerability in `zbus` | Open, see [below](#known-problem) |
+| 2 | Installable web app on real phones | **Not tested** |
+| 3 | Fresh installation, update, return to an older version | Installation and update once by hand. Return: missing |
+| 3 | Load with up to 1,000 people | Missing |
+| 3 | List of components (SBOM), releases built locally, archives for the stores | Prepared in the workflow, partly run by hand |
 
 ## Checks of this review
 
