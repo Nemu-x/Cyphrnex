@@ -159,7 +159,9 @@ export function organization(
     },
     async handOverWorkspace(request, account) {
       const body = JSON.stringify({ account });
+      // Loading again gives the successor the key. Then the own access is no longer needed.
       await change('POST', `${recovery}/requests/${request}/hand-over`, body);
+      await change('DELETE', `${recovery}/requests/${request}`);
     },
     async finishAccess(request) {
       await change('DELETE', `${recovery}/requests/${request}`);

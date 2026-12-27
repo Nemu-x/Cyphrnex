@@ -566,7 +566,7 @@ export interface Organization {
   approveAccess(request: string): Promise<void>;
   /** Gives this account the key of the one collection, for the time of the request. */
   openAccess(request: string): Promise<void>;
-  /** Makes a closed workspace a shared collection of a successor. */
+  /** Makes a closed workspace a shared collection of a successor, and ends the own access. */
   handOverWorkspace(request: string, account: string): Promise<void>;
   finishAccess(request: string): Promise<void>;
   /** Erases the account key that was sealed for the recovery of earlier versions. */
