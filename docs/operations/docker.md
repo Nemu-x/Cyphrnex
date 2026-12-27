@@ -28,7 +28,7 @@ Stop with `docker compose down`. Adding `--volumes` also **deletes all data**.
 
 ## Run on a server
 
-1. Put the certificate chain into `certs/tls.crt` and the key into `certs/tls.key`. The container runs as user 101, which must be able to read both.
+1. If you have a certificate, put the chain into `certs/tls.crt` and the key into `certs/tls.key`. The container runs as user 101, which must be able to read both. You can also leave this out and [add it later in the browser](#certificates-in-the-administration).
 2. Add the public address to `.env`: `CYPHRNEX_ORIGIN=https://vault.example.com`
 3. Start with both files. To keep commands short and never forget the second one, add `COMPOSE_FILE=compose.yaml:compose.server.yaml` to `.env` instead:
 
@@ -36,11 +36,31 @@ Stop with `docker compose down`. Adding `--volumes` also **deletes all data**.
    docker compose -f compose.yaml -f compose.server.yaml up --detach --wait
    ```
 
-After replacing the certificate, run `docker compose restart cyphrnex`. This mode makes no request to the internet. **Admin** shows until when the certificate is valid, and warns two weeks before. With [email](#email), administrators also get a message two weeks before, two days before, and when it expired.
+This mode makes no request to the internet. **Admin** shows until when the certificate is valid, and warns two weeks before. With [email](#email), administrators also get a message two weeks before, two days before, and when it expired.
+
+### Certificates in the administration
+
+Under **Admin → Server**, choose the file with the certificate and those of the authority, and the file with the key. **Check** shows what is inside and changes nothing. **Use this certificate** puts it to use without disconnecting anybody. If something is wrong, the previous one stays.
+
+- Both files are text in the PEM format, and the key has no passphrase. From a `.pfx` or `.p12` file: `openssl pkcs12 -in file.pfx -nodes -out all.pem`. Choose `all.pem` twice, then delete it.
+- **Better, nobody has to carry a key around:** *Create a request for an authority* saves a file for the authority of your company or a commercial one. Its key stays on the server. Add the certificate you receive, without a key.
+- An authority that the server does not know is only a notice. All devices have to know it. To make the server know it as well, put its certificate into `certs/ca.crt` and restart.
+
+**Without any certificate**, the server starts with a temporary one, and browsers warn about it. Compare the fingerprint in the details of the warning with the one in the log before you enter the setup code. Anybody in between could read it otherwise:
+
+```sh
+docker compose logs cyphrnex | grep fingerprint
+```
+
+What was added in the browser counts more than the files in `certs`, also after a restart. If you prefer files, replace them and restart the container. To return to them, or if a certificate locked everybody out:
+
+```sh
+docker compose exec cyphrnex certificates reset
+```
 
 ### Automatic certificates
 
-Instead of steps 1 and 2, let Cyphrnex get certificates from Let's Encrypt and renew them. Read the [terms](https://letsencrypt.org/repository/) first, then add to `.env`:
+Instead of an own certificate, let Cyphrnex get certificates from Let's Encrypt and renew them. Read the [terms](https://letsencrypt.org/repository/) first, then add to `.env`:
 
 ```sh
 CYPHRNEX_ORIGIN=https://vault.example.com

@@ -6,6 +6,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- Certificates can be checked and replaced in the administration, without interruption and with return to the previous one. Requests for an authority, whose key stays on the server
+- [Instructions](docs/operations/closed-network.md) for networks without internet. The bundle for servers now contains PostgreSQL as well
+- Without a certificate, a server starts with a temporary one instead of not at all
 - Workspaces: a place for each member whose records belong to the organization, and which only that member normally opens
 - Personal vaults can be prohibited for an organization or the whole server. Nothing that exists is moved or converted
 - A profile for the server, for people or for a company, which sets the defaults of new organizations

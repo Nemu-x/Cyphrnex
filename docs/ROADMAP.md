@@ -92,7 +92,7 @@ Not complete. Done so far:
 
 - OpenID Connect: [ADR 0010](adr/0010-company-sign-in.md), [setup](operations/company-sign-in.md). A test with a real Entra ID needs an app registration of the owner.
 - LDAP and Active Directory: [ADR 0011](adr/0011-directories.md). Groups of the directory do not become groups of organizations: that would hand over keys and needs a design of its own.
-- Certificates and proxies: [ADR 0012](adr/0012-certificates.md). Tested with the test server of Let's Encrypt, not with the real one.
+- Certificates and proxies: [ADR 0012](adr/0012-certificates.md). Tested with the test server of Let's Encrypt, not with the real one. [Internal review](architecture/audit-0.10.md) of certificates in the administration.
 - Email: [ADR 0013](adr/0013-email.md). Tested with a synthetic mail server, not with Microsoft 365.
 - The [internal review](architecture/audit-0.4.md) found nothing of high severity. Five findings of medium severity were fixed before the merge.
 - The **redirect address for providers changed** and now contains a number. Nothing was released, so no installation is affected.
