@@ -27,7 +27,7 @@ The permission to contact your server lasts until you connect another server or 
 
 ## What is stored on your device
 
-The address of your server. Keys, passwords and the session exist only in memory while the panel is open. Copied values go to the clipboard of your system, where other programs can read them.
+The address of your server. Keys, passwords and the session exist only in memory while the panel is open. Copied values go to the clipboard of your system, where other programs can read them. The extension empties the clipboard after the chosen time only while its panel is open. After closing the panel, a copied value stays there until you copy something else.
 
 ## Deleting data
 

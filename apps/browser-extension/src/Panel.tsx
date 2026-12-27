@@ -158,7 +158,10 @@ export function Panel({ vault, onLock }: Props) {
           page={saving.page}
           typed={saving.typed}
           known={records.filter(
-            (record) => belongsTo(record, saving.page.origin) && writable.has(record.collection),
+            (record) =>
+              !isTemplate(record) &&
+              belongsTo(record, saving.page.origin) &&
+              writable.has(record.collection),
           )}
           onSaved={() => {
             setSaving(null);

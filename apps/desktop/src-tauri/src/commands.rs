@@ -42,7 +42,7 @@ pub(crate) fn state(app: State<'_, App>) -> Shown {
     Shown {
         settings: app.settings(),
         version: env!("CARGO_PKG_VERSION"),
-        can_lock_with_system: cfg!(windows),
+        can_lock_with_system: app.sees_lock.get().copied().unwrap_or(false),
     }
 }
 

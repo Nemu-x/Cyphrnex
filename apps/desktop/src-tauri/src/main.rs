@@ -13,7 +13,10 @@ mod session;
 mod settings;
 mod window;
 
-use std::{path::PathBuf, sync::Mutex};
+use std::{
+    path::PathBuf,
+    sync::{Mutex, OnceLock},
+};
 
 use tauri::Manager;
 
@@ -26,6 +29,8 @@ struct App {
     listener: window::Listener,
     /// Another place for everything that the application stores, if one was chosen.
     data: Option<PathBuf>,
+    /// Whether locking the computer is noticed.
+    sees_lock: OnceLock<bool>,
     _instance: Option<instance::Instance>,
 }
 
@@ -77,16 +82,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 copies: clipboard::Copies::default(),
                 listener: window::Listener::default(),
                 data,
+                sees_lock: OnceLock::new(),
                 _instance: instance.ok().flatten(),
             });
             window::create(app.handle())?;
             // The interface still locks after its time, and a second start opens another window.
             let handle = app.handle().clone();
             #[cfg(windows)]
-            let _ = session::watch(&folder, move |event| match event {
-                session::Event::Away => window::away(&handle),
-                session::Event::Started => window::show(&handle),
-            });
+            {
+                let watched = session::watch(&folder, move |event| match event {
+                    session::Event::Away => window::away(&handle),
+                    session::Event::Started => window::show(&handle),
+                });
+                // The settings offer it only if it works.
+                let _ = app.state::<App>().sees_lock.set(watched.is_ok());
+            }
             #[cfg(unix)]
             let _ = instance::listen(&folder, move || window::show(&handle));
             Ok(())

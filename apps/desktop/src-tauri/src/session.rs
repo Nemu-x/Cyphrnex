@@ -16,8 +16,8 @@ use windows_sys::{
         UI::WindowsAndMessaging::{
             ASFW_ANY, AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DispatchMessageW,
             FindWindowExW, GetMessageW, HWND_MESSAGE, MSG, PostMessageW, RegisterClassW, WM_APP,
-            WM_WTSSESSION_CHANGE, WNDCLASSW, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT,
-            WTS_SESSION_LOCK,
+            WM_CLOSE, WM_DESTROY, WM_WTSSESSION_CHANGE, WNDCLASSW, WTS_CONSOLE_DISCONNECT,
+            WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK,
         },
     },
     core::PCWSTR,
@@ -133,6 +133,10 @@ extern "system" fn notice(window: HWND, message: u32, reason: WPARAM, detail: LP
     .iter()
     .any(|known| *known as usize == reason);
     let event = match message {
+        // Any program of the person can ask a window to close. This one stays.
+        WM_CLOSE => return 0,
+        // Nobody would notice a locked computer any more.
+        WM_DESTROY => Some(Event::Away),
         STARTED => Some(Event::Started),
         WM_WTSSESSION_CHANGE if is_away => Some(Event::Away),
         _ => None,
@@ -178,6 +182,8 @@ mod tests {
             let event = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
             assert_eq!(event, Event::Away);
         }
+        // Asking the window to close does not blind it.
+        send(WM_CLOSE, 0);
         assert!(!reach(Path::new("C:\\other")));
         assert!(reach(folder));
         let event = receiver.recv_timeout(Duration::from_secs(5)).unwrap();

@@ -70,7 +70,7 @@ Not complete. Done so far:
 - Decisions: [ADR 0017](adr/0017-desktop.md). Instructions: [desktop application](operations/desktop.md).
 - Left out on purpose: automatic updates, unlocking with a fingerprint, keeping the session in the credential store of the system. The reasons are in the ADR.
 - The [internal review](architecture/audit-0.7.md) found nothing of high severity. Six findings of medium severity were fixed before the merge.
-- Known gap: the vault does not lock together with the system, only after its own time.
+- Known gap: only on Windows does the vault lock together with the system. Elsewhere it locks after its own time.
 
 ## Notes on 0.6
 
