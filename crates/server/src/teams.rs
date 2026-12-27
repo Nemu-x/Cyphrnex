@@ -1,8 +1,8 @@
 //! The part of the vault that comes from organizations.
 
 use cyphrnex_protocol::{
-    Bytes, Certificate, Joining, Organization, OrganizationKeys, PreviousKey, Reader, Role,
-    SealedKey, SharedCollection,
+    Bytes, Certificate, IDENTITY_VERSION, Joining, Organization, OrganizationKeys, PreviousKey,
+    Reader, Role, SealedKey, SharedCollection,
 };
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::{
     access::{export_rule_from, role_from},
     error::ApiError,
+    recovery,
     vault::unsigned,
 };
 
@@ -34,21 +35,7 @@ pub(crate) async fn shared_collections(
     for row in &rows {
         let id: Uuid = row.try_get("id")?;
         let shares = row.try_get("shares")?;
-        let previous = sqlx::query(
-            "SELECT key_version, wrapped_key FROM previous_keys
-             WHERE collection_id = $1 ORDER BY key_version DESC",
-        )
-        .bind(id)
-        .fetch_all(&mut *connection)
-        .await?
-        .iter()
-        .map(|row| {
-            Ok(PreviousKey {
-                key_version: unsigned(row.try_get("key_version")?)?,
-                wrapped_key: Bytes(row.try_get("wrapped_key")?),
-            })
-        })
-        .collect::<Result<_, ApiError>>()?;
+        let previous = previous_keys(connection, id).await?;
         let (readers, outdated) = if shares {
             key_holders(connection, id).await?
         } else {
@@ -73,6 +60,28 @@ pub(crate) async fn shared_collections(
         });
     }
     Ok(collections)
+}
+
+/// Earlier keys of a collection, newest first.
+pub(crate) async fn previous_keys(
+    connection: &mut PgConnection,
+    collection: Uuid,
+) -> Result<Vec<PreviousKey>, ApiError> {
+    sqlx::query(
+        "SELECT key_version, wrapped_key FROM previous_keys
+         WHERE collection_id = $1 ORDER BY key_version DESC",
+    )
+    .bind(collection)
+    .fetch_all(connection)
+    .await?
+    .iter()
+    .map(|row| {
+        Ok(PreviousKey {
+            key_version: unsigned(row.try_get("key_version")?)?,
+            wrapped_key: Bytes(row.try_get("wrapped_key")?),
+        })
+    })
+    .collect()
 }
 
 /// Who may read a collection, and whether someone else had its key.
@@ -144,6 +153,7 @@ pub(crate) async fn organizations(
             certificates: certificates(connection, id).await?,
             waiting: unsigned(row.try_get("waiting")?)?,
             administration,
+            recovery: recovery::describe(connection, id, account, role).await?,
         });
     }
     Ok(organizations)
@@ -196,7 +206,7 @@ async fn administration(
     })
     .transpose()?;
     let joining = sqlx::query(
-        "SELECT i.id, i.email, i.wrapped_secret, i.vouch, a.id AS account_id, a.key_version,
+        "SELECT i.id, i.email, i.wrapped_secret, i.vouch, a.id AS account_id,
             a.sealing_public_key, a.signing_public_key
          FROM valid_invitations i JOIN accounts a ON a.id = i.account_id
          WHERE i.organization_id = $1 AND NOT a.disabled ORDER BY i.email",
@@ -212,7 +222,7 @@ async fn administration(
             wrapped_secret: Bytes(row.try_get("wrapped_secret")?),
             vouch: Bytes(row.try_get("vouch")?),
             account: row.try_get("account_id")?,
-            key_version: unsigned(row.try_get("key_version")?)?,
+            key_version: IDENTITY_VERSION,
             sealing_public_key: Bytes(row.try_get("sealing_public_key")?),
             signing_public_key: Bytes(row.try_get("signing_public_key")?),
         })

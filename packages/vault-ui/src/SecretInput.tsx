@@ -9,6 +9,8 @@ interface Props {
   onChange: (value: string) => void;
   /** Fetches the stored value when someone wants to see it. */
   reveal?: (() => string) | undefined;
+  /** Offers a button that fills in a new secret and shows it. */
+  generate?: (() => string) | undefined;
   multiline?: boolean;
   autoComplete?: 'current-password' | 'new-password' | 'off';
   required?: boolean;
@@ -20,6 +22,7 @@ export function SecretInput({
   value,
   onChange,
   reveal,
+  generate,
   multiline = false,
   autoComplete = 'off',
   required = false,
@@ -49,6 +52,16 @@ export function SecretInput({
           <textarea {...shared} rows={4} className={visible ? 'mono' : 'mono masked'} />
         ) : (
           <input {...shared} type={visible ? 'text' : 'password'} />
+        )}
+        {generate && (
+          <IconButton
+            icon="wand"
+            label={t('generator.fill', { field: label })}
+            onClick={() => {
+              onChange(generate());
+              setVisible(true);
+            }}
+          />
         )}
         <IconButton
           icon={visible ? 'eyeoff' : 'eye'}

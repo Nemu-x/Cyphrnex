@@ -250,6 +250,40 @@ export interface OrganizationSummary {
   people: { account: string; email: string }[];
   /** Administrators, according to the server, who lack the key of the administrators. */
   lacking: { account: string; email: string }[];
+  /** Null while nobody can restore access for others. */
+  recovery: RecoverySummary | null;
+}
+
+/** How officers of an organization restore access. Two of them have to act together. */
+export interface RecoverySummary {
+  /** Changes with the officers. Everyone has to agree again then. */
+  id: string;
+  /** Who could read the personal vaults of those who agree, confirmed by the organization. */
+  officers: { account: string; email: string; active: boolean }[];
+  /** Whether this account is an officer who can act. */
+  officer: boolean;
+  /** Whether this account agreed. */
+  enrolled: boolean;
+  /** Who agreed. Only known to owners and officers. */
+  members: { account: string; email: string }[];
+  requests: RecoveryRequest[];
+}
+
+/** An attempt to restore someone's access. Others only see those about themselves. */
+export interface RecoveryRequest {
+  id: string;
+  account: string;
+  email: string;
+  requester: string;
+  approver: string | null;
+  /** Whether this account carries it out. */
+  own: boolean;
+  /** Whether this account may agree to it. */
+  approvable: boolean;
+  /** Whether there is a code already. */
+  prepared: boolean;
+  /** Seconds since 1970. */
+  expiresAt: number;
 }
 
 /** Exactly one of `account` and `group` is set. Always includes reading. */
@@ -383,6 +417,17 @@ export interface Organization {
   ): Promise<AccessChange>;
   /** Deleting records as well is up to owners and needs the master password again. */
   removeCollection(collection: string, withRecords: boolean): Promise<void>;
+  /** Makes these members the officers. Ends all agreements. Needs the master password again. */
+  setUpRecovery(officers: string[]): Promise<void>;
+  turnOffRecovery(): Promise<void>;
+  /** Lets the officers of this version read the personal vault. Needs the master password. */
+  agreeToRecovery(recovery: string): Promise<void>;
+  withdrawFromRecovery(): Promise<void>;
+  askForRecovery(account: string): Promise<void>;
+  approveRecovery(request: string): Promise<void>;
+  /** Returns the code for the member. It cannot be shown again. */
+  createRecoveryCode(request: { id: string; account: string }): Promise<string>;
+  cancelRecovery(request: string): Promise<void>;
 }
 
 /** What an invitation link is for. */
@@ -402,6 +447,11 @@ export interface Administration {
   invite(email: string, administrator: boolean): Promise<{ code: string; emailed: boolean }>;
   withdraw(invitation: string): Promise<void>;
   change(account: string, state: { administrator: boolean; disabled: boolean }): Promise<void>;
+  /**
+   * Erases a disabled account with its personal vault, and organizations nobody else belongs
+   * to. What the person wrote for others stays.
+   */
+  deleteAccount(account: string): Promise<void>;
   /** For people who lost their second factor. The master password stays necessary. */
   resetSecondFactor(account: string): Promise<void>;
   policies(): Promise<Policies>;
@@ -452,6 +502,11 @@ export interface AccountSecurity {
   confirm(password: string): Promise<void>;
   /** Ends all other sessions. The recovery code stays valid. */
   changePassword(password: string): Promise<void>;
+  /**
+   * Also replaces the keys of the account, for when someone may have known the old password.
+   * Afterwards every session has ended, this one as well.
+   */
+  changePasswordAndKeys(password: string): Promise<PendingRecoveryCode>;
   renewRecoveryCode(): PendingRecoveryCode;
   endSession(id: string): Promise<void>;
   endOtherSessions(): Promise<void>;

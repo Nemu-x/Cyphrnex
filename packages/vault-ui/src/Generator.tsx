@@ -20,6 +20,14 @@ const passphraseRules: PassphraseRules = {
 const characterSets = ['lowercase', 'uppercase', 'digits', 'symbols'] as const;
 const strengths = ['trivial', 'weak', 'fair', 'good', 'strong'] as const;
 
+/** What the person chose last. Only in memory, until the page closes. */
+let lastRules: PasswordRules | PassphraseRules = passwordRules;
+
+/** A new secret by the rules that were used last. */
+export function generateSecret(vault: OpenVault) {
+  return vault.generate(lastRules);
+}
+
 interface Props {
   vault: OpenVault;
   onUse: (value: string) => void;
@@ -29,8 +37,8 @@ interface Props {
 export function Generator({ vault, onUse, onClose }: Props) {
   const { t } = useTranslation();
   const id = useId();
-  const [rules, setRules] = useState<PasswordRules | PassphraseRules>(passwordRules);
-  const [value, setValue] = useState(() => vault.generate(passwordRules));
+  const [rules, setRules] = useState(lastRules);
+  const [value, setValue] = useState(() => vault.generate(rules));
   const strength = strengths[vault.strength(value)] ?? 'trivial';
 
   function change(next: PasswordRules | PassphraseRules) {
@@ -135,6 +143,7 @@ export function Generator({ vault, onUse, onClose }: Props) {
           type="button"
           className="primary"
           onClick={() => {
+            lastRules = rules;
             onUse(value);
           }}
         >

@@ -144,9 +144,7 @@ test('the browser extension works against the real stack', { timeout: 120_000 },
     await click('Save login of this page');
     // Recognized by the username, which is still there.
     await panel.getByRole('button', { name: 'Update password' }).waitFor();
-    await click('Generate');
-    await panel.getByRole('button', { name: 'Use' }).waitFor();
-    await click('Use');
+    await click('Generate: Password');
     await click(`Fill into ${new URL(siteUrl).host}`);
     await panel.getByText('Filled in as the new password.').waitFor();
     const generated = await login.locator('#new').inputValue();

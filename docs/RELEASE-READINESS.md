@@ -1,6 +1,6 @@
 # Release readiness
 
-What has to be true before `1.0.0-beta.1`, the first public release. Updated with every milestone, last on 2026-12-27 after 0.8. **Nothing is published without the approval of the owner.**
+What has to be true before `1.0.0-beta.1`, the first public release. Updated with every milestone, last on 2026-12-27 during 0.9. **Nothing is published without the approval of the owner.**
 
 | Requirement | State |
 | --- | --- |

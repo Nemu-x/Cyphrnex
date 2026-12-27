@@ -255,6 +255,12 @@ kbd {
   right: 3px;
   height: 36px;
 }
+.form-field .secret-input:has(> .icon-button + .icon-button) > :is(input, textarea) {
+  padding-right: 88px;
+}
+.secret-input > .icon-button:has(+ .icon-button) {
+  right: 43px;
+}
 .hint {
   margin: 6px 0 14px;
   color: var(--muted);

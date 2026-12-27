@@ -28,7 +28,7 @@ const MAX_NAME_LEN: usize = 1024;
 /// Deeper trees only confuse people, and keep looking up access slow.
 const MAX_DEPTH: usize = 10;
 
-fn check_encrypted_name(name: &[u8]) -> Result<(), ApiError> {
+pub(crate) fn check_encrypted_name(name: &[u8]) -> Result<(), ApiError> {
     if (1..=MAX_NAME_LEN).contains(&name.len()) {
         Ok(())
     } else {

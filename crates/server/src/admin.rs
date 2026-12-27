@@ -58,7 +58,7 @@ pub(crate) async fn needs_setup(state: &AppState) -> Result<bool, ApiError> {
 }
 
 /// Makes changes to administrators wait for each other.
-async fn lock_administration(connection: &mut PgConnection) -> Result<(), sqlx::Error> {
+pub(crate) async fn lock_administration(connection: &mut PgConnection) -> Result<(), sqlx::Error> {
     sqlx::query("SELECT 1 FROM installation FOR UPDATE")
         .execute(connection)
         .await?;

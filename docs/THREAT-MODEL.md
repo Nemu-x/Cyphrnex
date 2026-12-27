@@ -33,6 +33,7 @@ Within the device, there are two further boundaries. The extension: web pages an
 | Member of the same organization | Exceed their rights | Per-collection keys, server-enforced writes and sharing | Copying anything they may read |
 | Removed member | Keep access | Session revocation, key rotation for future data | Data already decrypted or copied |
 | Organization administrator | Read personal vaults | Separate personal keys, no implicit recovery, visible recovery enrolment | Actions within their documented rights, which are audited |
+| Recovery officer | Read the vault of a member, take over the account | Only members who agreed, consent of a second officer, notices to the member, event log, second factor stays necessary | **Two officers together, or one who also controls the server**, for members who agreed |
 | Holder of an invitation link | Join in place of the invited person | Works once, for seven days, only for the invited address, shown only once | Whoever has both the link and the server can join under a false key |
 | Compromised server or administrator | Read vaults | Ciphertext-only storage, authenticated public keys, signed desktop and extension releases | **Serving malicious web code that captures the master password** |
 | Identity provider, or someone who controls it | Take over accounts | Proves identity only, the master password stays necessary, links by subject instead of address, listed domains | Creating new accounts if allowed, locking out everyone except administrators |
@@ -59,7 +60,7 @@ These must stay visible in user documentation:
 
 - **We do not claim zero knowledge.** The web client is delivered by the server, so a compromised server can defeat end-to-end encryption for web and PWA users. The extension and the desktop application bring their own code, but updates of them have to be trusted as well.
 - Revoking access cannot recall data someone has already seen.
-- Losing the master password without an enrolled recovery method means losing the personal vault.
+- Losing the master password without a recovery code and without having agreed to the recovery of an organization means losing the personal vault.
 - The browser cannot guarantee that decrypted values are erased from memory.
 - Clipboard contents are visible to other software and may be synchronized by the operating system.
 

@@ -9,6 +9,7 @@ import {
 import { useTranslation } from '@cyphrnex/i18n';
 import { IconButton } from '@cyphrnex/ui';
 import {
+  generateSecret,
   Generator,
   isMultiline,
   isTemplate,
@@ -305,6 +306,14 @@ export function Editor({ vault, source, collection: suggested, onSaved, onCancel
                 reveal={
                   record && field.keep !== undefined
                     ? () => vault.revealField(record.id, field.keep ?? 0)
+                    : undefined
+                }
+                generate={
+                  generated.has(field.name)
+                    ? () => {
+                        setGenerating(null);
+                        return generateSecret(vault);
+                      }
                     : undefined
                 }
               />

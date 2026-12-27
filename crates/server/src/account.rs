@@ -12,7 +12,7 @@ use cyphrnex_protocol::{
     AccountSecurity, LoginChallenge, LoginFinish, LoginStart, PasskeyEntry, PasswordChangeFinish,
     PasswordChangeStart, RecoveryCredential, RegistrationChallenge, SessionEntry,
 };
-use sqlx::Row;
+use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use crate::{
@@ -21,9 +21,13 @@ use crate::{
     events::{Event, Kind},
     factors,
     limits::Attempts,
+    rotation,
     session::{ConfirmedAccount, CurrentAccount, NewToken},
     vault::unsigned,
 };
+
+/// Long enough to write down a recovery code, which new account keys come with.
+const CHANGE_TTL: Duration = Duration::from_secs(30 * 60);
 
 pub(crate) struct AccountState {
     password_changes: Attempts<Uuid>,
@@ -32,7 +36,7 @@ pub(crate) struct AccountState {
 impl Default for AccountState {
     fn default() -> Self {
         Self {
-            password_changes: Attempts::new(Duration::from_secs(5 * 60)),
+            password_changes: Attempts::new(CHANGE_TTL),
         }
     }
 }
@@ -120,13 +124,13 @@ pub(crate) async fn password_start(
 }
 
 /// Replaces the password in one step: if the connection breaks, either the old or the
-/// new password works, never none. The account key stays the same, so all records and
-/// the recovery code keep working.
+/// new password works, never none. Usually the account key stays the same, so all records
+/// and the recovery code keep working. With a renewal, it is replaced as well.
 pub(crate) async fn password_finish(
     State(state): State<AppState>,
     account: ConfirmedAccount,
     Json(body): Json<PasswordChangeFinish>,
-) -> Result<(NewToken, StatusCode), ApiError> {
+) -> Result<(Option<NewToken>, StatusCode), ApiError> {
     state
         .account
         .password_changes
@@ -134,7 +138,13 @@ pub(crate) async fn password_finish(
         .filter(|owner| *owner == account.id)
         .ok_or(ApiError::AttemptExpired)?;
     let password = auth::check_password(body.password)?;
+    if let Some(renewal) = &body.renewal {
+        auth::check_recovery(&renewal.recovery)?;
+    }
     let mut transaction = state.pool.begin().await?;
+    if body.renewal.is_some() {
+        rotation::lock_memberships(&mut transaction, account.id).await?;
+    }
     sqlx::query(
         "UPDATE accounts SET password_record = $2, kdf_memory_kib = $3, kdf_passes = $4,
             kdf_lanes = $5, password_wrapped_key = $6
@@ -149,12 +159,39 @@ pub(crate) async fn password_finish(
     .execute(&mut *transaction)
     .await?;
     let token = factors::credentials_changed(&mut transaction, &account).await?;
+    // Every client still has the old account key in memory, so all of them must sign in.
+    let token = if let Some(renewal) = body.renewal {
+        store_recovery(&mut transaction, account.id, renewal.recovery).await?;
+        rotation::replace(&mut transaction, account.id, renewal.keys).await?;
+        Event::by(account.id, Kind::AccountKeyReplaced)
+            .record(&mut transaction)
+            .await?;
+        None
+    } else {
+        Some(token)
+    };
     Event::by(account.id, Kind::PasswordChanged)
         .record(&mut transaction)
         .await?;
     transaction.commit().await?;
     tracing::warn!(account = %account.id, "changed the master password");
     Ok((token, StatusCode::NO_CONTENT))
+}
+
+async fn store_recovery(
+    connection: &mut PgConnection,
+    account: Uuid,
+    credential: RecoveryCredential,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE accounts SET recovery_verifier = $2, recovery_wrapped_key = $3 WHERE id = $1",
+    )
+    .bind(account)
+    .bind(credential.verifier.0)
+    .bind(credential.wrapped_account_key.0)
+    .execute(connection)
+    .await?;
+    Ok(())
 }
 
 /// Replaces the recovery code. The old one stops working at once.
@@ -165,14 +202,7 @@ pub(crate) async fn renew_recovery(
 ) -> Result<(NewToken, StatusCode), ApiError> {
     auth::check_recovery(&body)?;
     let mut transaction = state.pool.begin().await?;
-    sqlx::query(
-        "UPDATE accounts SET recovery_verifier = $2, recovery_wrapped_key = $3 WHERE id = $1",
-    )
-    .bind(account.id)
-    .bind(body.verifier.0)
-    .bind(body.wrapped_account_key.0)
-    .execute(&mut *transaction)
-    .await?;
+    store_recovery(&mut transaction, account.id, body).await?;
     let token = factors::credentials_changed(&mut transaction, &account).await?;
     Event::by(account.id, Kind::RecoveryCodeRenewed)
         .record(&mut transaction)

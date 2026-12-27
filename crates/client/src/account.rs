@@ -7,10 +7,10 @@ use cyphrnex_crypto::{
     wrap_personal_key,
 };
 use cyphrnex_protocol::{
-    AccountKeys, Collection, LoginChallenge, LoginFinish, LoginStart, PasswordChangeFinish,
-    PasswordChangeStart, PasswordCredential, RecoverAccount, RecoverChallenge, RecoverFinish,
-    RecoverLookup, RecoverStart, RecoveryCredential, RegisterFinish, RegisterStart,
-    RegistrationChallenge, Session, normalize_email,
+    AccountKeys, Collection, KeyMaterial, LoginChallenge, LoginFinish, LoginStart,
+    PasswordChangeFinish, PasswordChangeStart, PasswordCredential, RecoverAccount,
+    RecoverChallenge, RecoverFinish, RecoverLookup, RecoverStart, RecoveryCredential,
+    RegisterFinish, RegisterStart, RegistrationChallenge, Renewal, Session, normalize_email,
     password::{ClientRegister, ClientSignIn, ExportKey, KdfParams},
 };
 use cyphrnex_vault::{SecretString, password_strength};
@@ -18,7 +18,7 @@ use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::{ClientError, Vault};
+use crate::{ClientError, Vault, rotation::rotate};
 
 const MIN_PASSWORD_CHARS: usize = 12;
 const MAX_PASSWORD_BYTES: usize = 1024;
@@ -73,7 +73,7 @@ fn password_credential(
     })
 }
 
-fn recovery_credential(
+pub(crate) fn recovery_credential(
     account_key: &AccountKey,
     context: &AccountContext,
 ) -> Result<(RecoveryCredential, SecretString), ClientError> {
@@ -153,6 +153,7 @@ impl Registration {
                     &context,
                 )?
                 .into(),
+                previous: Vec::new(),
                 name: encrypt_collection_name(vault_name, &collection_key, &collection_context, 1)?
                     .into(),
                 name_revision: 1,
@@ -257,14 +258,50 @@ impl PasswordChange {
         challenge: &RegistrationChallenge,
     ) -> Result<PasswordChangeFinish, ClientError> {
         let (account_key, context) = vault.account_key();
-        // Otherwise the server could bind the password to another account.
-        if id(challenge.account) != context.account {
-            return Err(ClientError::UntrustedServer);
-        }
+        check_account(challenge, context)?;
         Ok(PasswordChangeFinish {
             attempt: challenge.attempt,
             password: password_credential(self.exchange, challenge, account_key, context)?,
+            renewal: None,
         })
+    }
+
+    /// Also replaces the account key, for when somebody may have known the old password.
+    /// Send the message only after the person saved the new recovery code. The vault has to
+    /// be unlocked again afterwards.
+    pub fn finish_with_new_keys(
+        self,
+        vault: &Vault,
+        challenge: &RegistrationChallenge,
+        material: &KeyMaterial,
+    ) -> Result<(PasswordChangeFinish, SecretString), ClientError> {
+        let (account_key, context) = vault.account_key();
+        check_account(challenge, context)?;
+        let rotated = rotate(account_key, context, material)?;
+        let (recovery, code) = recovery_credential(&rotated.key, &rotated.context)?;
+        let password =
+            password_credential(self.exchange, challenge, &rotated.key, &rotated.context)?;
+        let message = PasswordChangeFinish {
+            attempt: challenge.attempt,
+            password,
+            renewal: Some(Renewal {
+                keys: rotated.message,
+                recovery,
+            }),
+        };
+        Ok((message, code))
+    }
+}
+
+/// Otherwise the server could bind the password to another account.
+fn check_account(
+    challenge: &RegistrationChallenge,
+    context: &AccountContext,
+) -> Result<(), ClientError> {
+    if id(challenge.account) == context.account {
+        Ok(())
+    } else {
+        Err(ClientError::UntrustedServer)
     }
 }
 
@@ -327,12 +364,17 @@ impl Recovery {
             &self.code.key(context.account),
             &context,
         )?;
-        let password = password_credential(self.exchange, registration, &account_key, &context)?;
-        let (recovery, code) = recovery_credential(&account_key, &context)?;
+        // Officers of an organization who made the code could read the account key. The server
+        // does not say whether they did, so the key is always replaced.
+        let rotated = rotate(&account_key, &context, &challenge.material)?;
+        let (account_key, context) = (&rotated.key, &rotated.context);
+        let password = password_credential(self.exchange, registration, account_key, context)?;
+        let (recovery, code) = recovery_credential(account_key, context)?;
         let message = RecoverFinish {
             attempt: registration.attempt,
             password,
             recovery,
+            keys: rotated.message,
         };
         Ok((message, code))
     }

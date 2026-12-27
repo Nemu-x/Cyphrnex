@@ -1,6 +1,6 @@
 # Security architecture
 
-Status: **implemented**, except organization recovery and trusted devices, see the [implementation status](../STATUS.md). Not externally reviewed, so real secrets must not be stored. See the [threat model](../THREAT-MODEL.md).
+Status: **implemented**, except trusted devices, see the [implementation status](../STATUS.md). Not externally reviewed, so real secrets must not be stored. See the [threat model](../THREAT-MODEL.md).
 
 ## Authentication is not decryption
 

@@ -1,6 +1,6 @@
 import type { OpenVault } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
-import { Generator, SecretInput } from '@cyphrnex/vault-ui';
+import { generateSecret, Generator, SecretInput } from '@cyphrnex/vault-ui';
 import { useState } from 'react';
 import { access, type Page } from './page.ts';
 
@@ -30,6 +30,10 @@ export function NewPassword({ vault, page, value, onChange }: Props) {
         value={value}
         required
         autoComplete="new-password"
+        generate={() => {
+          setGenerating(false);
+          return generateSecret(vault);
+        }}
         onChange={(next) => {
           setResult(null);
           onChange(next);

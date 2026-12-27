@@ -234,3 +234,172 @@ fn stored_secrets_cannot_be_moved_elsewhere() {
     let previous = v.bytes("previousCollectionKey");
     assert!(unwrap_previous_key(&previous, &v.collection_key(), &newer).is_err());
 }
+
+struct RecoveryVectors {
+    v: Vectors,
+    context: RecoveryContext,
+    officer: SealingKeyPair,
+    member: SigningPublicKey,
+    sender: SigningPublicKey,
+}
+
+impl RecoveryVectors {
+    fn load() -> Self {
+        let v = Vectors::load();
+        let sealing = v.bytes("sealingPrivateKey");
+        Self {
+            context: RecoveryContext {
+                organization: v.id("organization"),
+                recovery: v.id("recovery"),
+            },
+            officer: SealingKeyPair::unwrap(&sealing, &v.account_key(), &v.account()).unwrap(),
+            member: SigningPublicKey::from_bytes(&v.array("signingPublicKey")).unwrap(),
+            sender: SigningPublicKey::from_bytes(&v.array("senderPublicKey")).unwrap(),
+            v,
+        }
+    }
+
+    /// The officer and the sender are the two accounts of the vectors.
+    fn pair(&self) -> SealingKeyPair {
+        let (officer, sender) = (self.v.id("account"), self.v.id("sender"));
+        let sealed = self.v.bytes("recoveryKeyGrant");
+        open_recovery_key(
+            &sealed,
+            &self.context,
+            officer,
+            &self.officer,
+            sender,
+            &self.sender,
+        )
+        .unwrap()
+    }
+
+    fn statement(&self) -> RecoveryStatement {
+        RecoveryStatement {
+            context: self.context,
+            key: SealingPublicKey::from_bytes(self.v.array("recoveryPublicKey")),
+            officers: vec![self.v.id("sender"), self.v.id("account")],
+        }
+    }
+}
+
+#[test]
+fn officers_open_the_independent_vectors() {
+    let r = RecoveryVectors::load();
+    let pair = r.pair();
+    assert_eq!(pair.public(), r.statement().key);
+    let signature = r.v.bytes("recoveryStatement");
+    let organization_key = r.v.organization_key();
+    assert_eq!(r.statement().verify(&signature, &organization_key), Ok(()));
+
+    let escrow = r.v.bytes("accountKeyEscrow");
+    let account = r.v.account();
+    let key = open_escrow(&escrow, &r.context, &account, &pair, &r.member).unwrap();
+    // It really is the account key.
+    let wrapped = r.v.bytes("signingPrivateKey");
+    assert!(SigningKeyPair::unwrap(&wrapped, &key, &account).is_ok());
+}
+
+#[test]
+fn server_can_change_neither_officers_nor_recovery_key() {
+    let r = RecoveryVectors::load();
+    let signature = r.v.bytes("recoveryStatement");
+    let foreign = Id([0xee; 16]);
+    let mut changes = vec![r.statement(); 6];
+    changes[0].context.organization = foreign;
+    changes[1].context.recovery = foreign;
+    changes[2].key = SealingKeyPair::generate().unwrap().public();
+    changes[3].officers.push(foreign);
+    changes[4].officers.pop();
+    changes[5].officers[0] = foreign;
+    for changed in changes {
+        assert_eq!(
+            changed.verify(&signature, &r.v.organization_key()),
+            Err(CryptoError::InvalidSignature),
+            "{changed:?}"
+        );
+    }
+    // Nor sign with a key of its own.
+    let own = SigningKeyPair::generate().unwrap();
+    let signature = r.statement().sign(&own);
+    let result = r.statement().verify(&signature, &r.v.organization_key());
+    assert_eq!(result, Err(CryptoError::InvalidSignature));
+}
+
+#[test]
+fn keys_for_recovery_are_bound_to_their_place() {
+    let r = RecoveryVectors::load();
+    let (pair, account) = (r.pair(), r.v.account());
+    let foreign = Id([0xee; 16]);
+    let contexts = [
+        RecoveryContext {
+            organization: foreign,
+            ..r.context
+        },
+        RecoveryContext {
+            recovery: foreign,
+            ..r.context
+        },
+    ];
+    let invalid = Some(CryptoError::InvalidSignature);
+
+    let escrow = r.v.bytes("accountKeyEscrow");
+    for context in &contexts {
+        let result = open_escrow(&escrow, context, &account, &pair, &r.member);
+        assert_eq!(result.err(), invalid);
+    }
+    for changed in [
+        AccountContext {
+            account: foreign,
+            ..account
+        },
+        AccountContext {
+            key_version: account.key_version + 1,
+            ..account
+        },
+    ] {
+        let result = open_escrow(&escrow, &r.context, &changed, &pair, &r.member);
+        assert_eq!(result.err(), invalid);
+    }
+    // An account key that the server made up, although sealed correctly.
+    let planted = seal_escrow(
+        &AccountKey::generate().unwrap(),
+        &r.context,
+        &account,
+        &pair.public(),
+        &SigningKeyPair::generate().unwrap(),
+    );
+    let result = open_escrow(&planted.unwrap(), &r.context, &account, &pair, &r.member);
+    assert_eq!(result.err(), invalid);
+
+    let grant = r.v.bytes("recoveryKeyGrant");
+    let (officer, sender) = (r.v.id("account"), r.v.id("sender"));
+    for (context, officer, sender) in [
+        (&contexts[0], officer, sender),
+        (&contexts[1], officer, sender),
+        (&r.context, foreign, sender),
+        (&r.context, officer, foreign),
+    ] {
+        let result = open_recovery_key(&grant, context, officer, &r.officer, sender, &r.sender);
+        assert_eq!(result.err(), invalid);
+    }
+    // Neither kind can stand in for the other, or for the key of a collection.
+    assert!(open_escrow(&grant, &r.context, &account, &r.officer, &r.sender).is_err());
+    let collection = SealedCollectionKey::from_bytes(&grant).unwrap();
+    let context = management_context(r.context.organization);
+    let result = collection.open(&context, officer, &r.officer, sender, &r.sender);
+    assert_eq!(result.err(), invalid);
+}
+
+#[test]
+fn every_changed_byte_of_an_escrow_is_noticed() {
+    let r = RecoveryVectors::load();
+    let (pair, account) = (r.pair(), r.v.account());
+    let escrow = r.v.bytes("accountKeyEscrow");
+    for index in 0..escrow.len() {
+        let mut changed = escrow.clone();
+        changed[index] ^= 1;
+        assert!(open_escrow(&changed, &r.context, &account, &pair, &r.member).is_err());
+        assert!(open_escrow(&escrow[..index], &r.context, &account, &pair, &r.member).is_err());
+    }
+}

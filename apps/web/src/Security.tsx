@@ -15,7 +15,7 @@ import { useConfirmed } from './useConfirmed.tsx';
 import { useFormat } from './useFormat.ts';
 
 /** Everything about signing in: factors, sessions, master password, recovery code. */
-export function Security({ vault }: { vault: OpenVault }) {
+export function Security({ vault, onSignedOut }: { vault: OpenVault; onSignedOut: () => void }) {
   const { t } = useTranslation();
   const { security } = vault;
   const [overview, setOverview] = useState<SecurityOverview | null>(null);
@@ -55,7 +55,7 @@ export function Security({ vault }: { vault: OpenVault }) {
         </>
       )}
       <Connection vault={vault} />
-      <MasterPassword vault={vault} onChanged={load} />
+      <MasterPassword vault={vault} onChanged={load} onSignedOut={onSignedOut} />
       <RecoveryCode vault={vault} onChanged={load} />
     </>
   );
@@ -180,15 +180,44 @@ function Connection({ vault }: { vault: OpenVault }) {
 
 const emptyPassword = { password: '', repeated: '' };
 
-function MasterPassword({ vault, onChanged }: SectionProps) {
+function MasterPassword({
+  vault,
+  onChanged,
+  onSignedOut,
+}: SectionProps & { onSignedOut: () => void }) {
   const { t } = useTranslation();
   const { run, busy, status } = useConfirmed(vault.security);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState(emptyPassword);
   const [problem, setProblem] = useState<ReturnType<typeof newPasswordProblem>>(null);
   const [changed, setChanged] = useState(false);
+  const [withKeys, setWithKeys] = useState(false);
+  const [pending, setPending] = useState<PendingRecoveryCode | null>(null);
   const minLength = vault.policies.minPasswordLength;
 
+  if (pending) {
+    return (
+      <>
+        <h2>{t('security.changePassword')}</h2>
+        <p>{t('security.replaceKeysLast')}</p>
+        {status}
+        <SaveCode
+          pending={pending}
+          busy={busy}
+          error={null}
+          onConfirm={() =>
+            void run(async () => {
+              await pending.confirm();
+              onSignedOut();
+            })
+          }
+          onCancel={() => {
+            setPending(null);
+          }}
+        />
+      </>
+    );
+  }
   return (
     <>
       <h2>{t('security.changePassword')}</h2>
@@ -203,6 +232,12 @@ function MasterPassword({ vault, onChanged }: SectionProps) {
           if (found) return;
           void run(async () => {
             await vault.security.confirm(current);
+            if (withKeys) {
+              setPending(await vault.security.changePasswordAndKeys(next.password));
+              setCurrent('');
+              setNext(emptyPassword);
+              return;
+            }
             await vault.security.changePassword(next.password);
             setCurrent('');
             setNext(emptyPassword);
@@ -224,6 +259,17 @@ function MasterPassword({ vault, onChanged }: SectionProps) {
           minLength={minLength}
           onChange={setNext}
         />
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={withKeys}
+            onChange={(event) => {
+              setWithKeys(event.target.checked);
+            }}
+          />
+          {t('security.replaceKeys')}
+        </label>
+        {withKeys && <p className="hint">{t('security.replaceKeysHint')}</p>}
         <p className="error" role="alert">
           {problem && t(`error.${problem}`)}
         </p>

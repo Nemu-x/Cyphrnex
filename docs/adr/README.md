@@ -22,3 +22,5 @@ An ADR records one decision, the evidence behind it and its consequences. *Propo
 | [0016](0016-extension-sessions.md) | Connection codes for the extension, locking keeps the session | Accepted within the roadmap, external review pending |
 | [0017](0017-desktop.md) | Desktop application without network or system access for its window | Accepted within the roadmap, external review pending |
 | [0018](0018-attachments.md) | Attachments encrypted with age, one key for each file | Accepted |
+| [0019](0019-organization-recovery.md) | Two officers restore access, account keys can be replaced | Accepted in ADR 0005, details decided while building, external review pending |
+| [0020](0020-account-deletion.md) | Accounts are really deleted, certificates stay | Accepted within the roadmap |

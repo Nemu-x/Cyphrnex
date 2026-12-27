@@ -13,11 +13,13 @@ mod aead;
 mod collection;
 mod context;
 mod error;
+mod escrow;
 mod identity;
 mod keys;
 mod organization;
 mod record;
 mod recovery;
+mod sealed;
 
 pub use account::{
     unwrap_account_key, unwrap_account_key_with_recovery, wrap_account_key,
@@ -27,8 +29,11 @@ pub use collection::{
     SealedCollectionKey, decrypt_collection_name, encrypt_collection_name, unwrap_personal_key,
     unwrap_previous_key, wrap_personal_key, wrap_previous_key,
 };
-pub use context::{AccountContext, CollectionContext, Id, RecordContext, Scope};
+pub use context::{AccountContext, CollectionContext, Id, RecordContext, RecoveryContext, Scope};
 pub use error::CryptoError;
+pub use escrow::{
+    RecoveryStatement, open_escrow, open_recovery_key, seal_escrow, seal_recovery_key,
+};
 pub use identity::{SealingKeyPair, SealingPublicKey, SigningKeyPair, SigningPublicKey};
 pub use keys::{AccountKey, CollectionKey, RecoveryKey, UnlockKey};
 pub use organization::{

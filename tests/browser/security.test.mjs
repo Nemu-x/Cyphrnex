@@ -41,7 +41,10 @@ test('account security works against the real stack', { timeout: 90_000 }, async
     await page.getByLabel('Password', { exact: true }).fill(secret);
     await button('Save').click();
     await button('Edit').click();
-    await button('Generate').click();
+    await button('Generate: Password').click();
+    const quick = await page.getByLabel('Password', { exact: true }).inputValue();
+    assert.equal(quick.length, 20);
+    await button('Rules for new passwords').click();
     const generated = await page.locator('.generator output').textContent();
     assert.equal(generated.length, 20);
     await screenshot('generator');

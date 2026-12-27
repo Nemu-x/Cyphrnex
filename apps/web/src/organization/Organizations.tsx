@@ -16,6 +16,7 @@ import { Groups } from './Groups.tsx';
 import { Join } from './Join.tsx';
 import { useNames, type Names } from './names.ts';
 import { People } from './People.tsx';
+import { Recovery } from './Recovery.tsx';
 
 interface Props {
   vault: OpenVault;
@@ -108,7 +109,7 @@ const nothing: OrganizationDetails = {
   reasons: [],
 };
 
-type Section = 'general' | 'people' | 'groups' | 'collections' | 'events';
+type Section = 'general' | 'people' | 'groups' | 'collections' | 'events' | 'recovery';
 
 function Selected({
   vault,
@@ -135,6 +136,8 @@ function Selected({
     ...(administers ? (['people', 'groups'] as const) : []),
     ...(isManager || organization.role === 'manager' ? (['collections'] as const) : []),
     ...(administers ? (['events'] as const) : []),
+    // Everyone should know who could read their vault, and whether.
+    ...(organization.recovery || organization.role === 'owner' ? (['recovery'] as const) : []),
     'general',
   ];
   const [chosen, setChosen] = useState<Section | null>(null);
@@ -198,6 +201,7 @@ function Selected({
       {props && section === 'people' && <People {...props} />}
       {props && section === 'groups' && <Groups {...props} />}
       {props && section === 'collections' && <Collections {...props} />}
+      {props && section === 'recovery' && <Recovery {...props} />}
       {props && section === 'general' && <General {...props} />}
       {section === 'events' && (
         <EventLog load={server.events} kinds={organizationEventKinds} nameOf={names.collection} />

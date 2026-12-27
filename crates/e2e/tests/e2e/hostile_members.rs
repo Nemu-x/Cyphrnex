@@ -539,7 +539,8 @@ async fn a_new_organization_does_not_reveal_old_events(pool: PgPool) {
     done(&second.call(Method::DELETE, &path, &json!(null)).await);
     let body = json!({
         "id": organization, "name": "Again", "wrappedSigningKey": bytes(73),
-        "managementKey": bytes(145), "pin": bytes(73), "certificate": bytes(64),
+        "managementKey": bytes(145), "keyVersion": 1, "pin": bytes(73),
+        "certificate": bytes(64),
     });
     owner
         .call(Method::POST, "/api/organizations", &body)

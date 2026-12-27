@@ -35,4 +35,11 @@ test('administrators manage people', { timeout: 60_000 }, async (t) => {
   await member.goto(url);
   await signIn(member, email);
   await member.getByText('This account is disabled.').waitFor();
+
+  await admin.getByRole('button', { name: `Delete account: ${email}` }).click();
+  await admin.getByText(/cannot be undone/).waitFor();
+  await admin.getByRole('button', { name: 'Delete account', exact: true }).click();
+  await admin.getByRole('button', { name: `Enable: ${email}` }).waitFor({ state: 'detached' });
+  await signIn(member, email);
+  await member.getByText('The email address or master password is wrong.').waitFor();
 });

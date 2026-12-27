@@ -24,6 +24,8 @@ interface Props {
   onOpenReport: () => void;
   onOpenTransfer: () => void;
   onOpenTrash: () => void;
+  /** Every session of the account has ended. */
+  onSignedOut: () => void;
 }
 
 export function Settings({
@@ -33,6 +35,7 @@ export function Settings({
   onOpenReport,
   onOpenTransfer,
   onOpenTrash,
+  onSignedOut,
 }: Props) {
   const { t, i18n } = useTranslation();
   const { desktop } = usePlatform();
@@ -126,7 +129,7 @@ export function Settings({
       </label>
       <p className="hint">{t(desktop ? 'desktop.clipboardHint' : 'settings.clipboardHint')}</p>
       {desktop?.settings}
-      <Security vault={vault} />
+      <Security vault={vault} onSignedOut={onSignedOut} />
       <p className="hint">
         {t('settings.license')}{' '}
         <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">

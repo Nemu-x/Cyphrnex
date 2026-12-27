@@ -64,6 +64,10 @@ impl SealingKeyPair {
         self.public
     }
 
+    pub(crate) fn private_bytes(&self) -> &[u8; KEY_LEN] {
+        self.private.expose_secret()
+    }
+
     pub(crate) fn private(&self) -> Result<X25519Private, CryptoError> {
         X25519Private::from_bytes(self.private.expose_secret()).map_err(|_| CryptoError::Malformed)
     }
