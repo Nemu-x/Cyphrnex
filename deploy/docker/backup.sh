@@ -119,6 +119,8 @@ restore() {
 schedule() {
   hours=${CYPHRNEX_BACKUP_HOURS:-24}
   case "$hours" in '' | 0* | *[!0-9]*) fail "CYPHRNEX_BACKUP_HOURS must be a number above 0" ;; esac
+  # A new installation has neither its secret nor its tables before that.
+  until wget -q -O /dev/null http://127.0.0.1:8081/api/health/ready; do sleep 1; done
   while true; do
     if [ -z "$(find "$directory" -maxdepth 1 -name "cyphrnex-*$suffix" -mmin "-$((hours * 60))")" ]; then
       # In a new shell, because `set -e` has no effect inside a condition.
