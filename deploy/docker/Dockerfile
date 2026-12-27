@@ -70,8 +70,11 @@ RUN --mount=type=cache,target=/pnpm pnpm install --frozen-lockfile --filter "@cy
 COPY --from=wasm /generated packages/client-core/generated
 RUN pnpm --filter @cyphrnex/web build
 
-FROM nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+FROM nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce AS runtime
+# The base image is rebuilt less often than Alpine fixes its packages. Nothing here uses curl.
 RUN rm -rf /etc/nginx/conf.d /etc/nginx/nginx.conf /docker-entrypoint.d /docker-entrypoint.sh /usr/share/nginx/html \
+    && apk upgrade --no-cache \
+    && apk del --no-cache curl \
     && apk add --no-cache 'age=~1.3' 'postgresql18-client=~18' \
     && install -d -o nginx -g nginx -m 0700 /data /backups
 COPY --from=server /cyphrnex-server /usr/local/bin/cyphrnex-server

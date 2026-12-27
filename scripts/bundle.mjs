@@ -23,6 +23,8 @@ const run = (command, args) => execFileSync(command, args, { stdio: 'inherit' })
 run(process.execPath, ['scripts/package-deployment.mjs', '--local', image, output]);
 run('docker', [
   ...['build', '--platform', platform, '--file', 'deploy/docker/Dockerfile'],
+  // Otherwise the packages of the system stay as old as the last build.
+  ...['--no-cache-filter', 'runtime'],
   ...['--tag', image, '--load', '.'],
 ]);
 

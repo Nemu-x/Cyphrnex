@@ -78,6 +78,8 @@ jobs:
             org.opencontainers.image.licenses=AGPL-3.0-only
           provenance: mode=max
           sbom: true
+          # Current packages of the system, not those of the last build.
+          no-cache-filters: runtime
 
   packages:
     name: Extension and deployment files
@@ -108,13 +110,7 @@ jobs:
           IMAGE: ${{ needs.image.outputs.reference }}
         run: |
           mkdir release
-          node scripts/npm-licenses.mjs @cyphrnex/browser-extension > npm-licenses.txt
-          for browser in chrome edge firefox; do
-            cp LICENSE npm-licenses.txt packages/client-core/generated/rust-licenses.txt \
-              "apps/browser-extension/dist/$browser/"
-            (cd "apps/browser-extension/dist/$browser" \
-              && zip -qr -X "$GITHUB_WORKSPACE/release/cyphrnex-$VERSION-$browser.zip" .)
-          done
+          node scripts/package-extension.mjs "$VERSION" release
           node scripts/package-deployment.mjs "$IMAGE" cyphrnex-docker
           zip -qr -X "release/cyphrnex-$VERSION-docker.zip" cyphrnex-docker
           cd release && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
