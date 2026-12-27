@@ -25,6 +25,9 @@ BEGIN
     UPDATE recovery_officers o SET dismissed = true FROM recoveries r
     WHERE r.organization_id = OLD.organization_id AND o.recovery_id = r.id
         AND o.account_id = OLD.account_id;
+    DELETE FROM recovery_requests
+    WHERE organization_id = OLD.organization_id
+        AND OLD.account_id IN (requester_id, approver_id);
     RETURN NULL;
 END
 $$;
@@ -72,3 +75,15 @@ CREATE TABLE recovery_requests (
     CHECK (verifier IS NULL OR approver_id IS NOT NULL)
 );
 CREATE INDEX recovery_requests_account ON recovery_requests (account_id);
+
+-- Requests that still count, also with a code: not too old, both officers may still act,
+-- and the member still has access that can be restored.
+CREATE VIEW valid_requests AS
+SELECT q.* FROM recovery_requests q
+JOIN members m ON m.organization_id = q.organization_id AND m.account_id = q.account_id
+JOIN accounts a ON a.id = q.account_id
+WHERE q.expires_at > now() AND NOT m.suspended AND NOT a.disabled
+    AND EXISTS (SELECT 1 FROM active_officers o
+        WHERE o.organization_id = q.organization_id AND o.account_id = q.requester_id)
+    AND (q.approver_id IS NULL OR EXISTS (SELECT 1 FROM active_officers o
+        WHERE o.organization_id = q.organization_id AND o.account_id = q.approver_id));

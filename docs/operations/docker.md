@@ -140,7 +140,20 @@ Make an existing account an active administrator. This needs access to the serve
 docker compose exec cyphrnex cyphrnex-server grant-admin you@example.com
 ```
 
-It changes rights only. A forgotten master password still needs the recovery code.
+It changes rights only. A forgotten master password still needs the recovery code, or two [recovery officers](#before-somebody-forgets-the-master-password) of an organization.
+
+## Before somebody forgets the master password
+
+Nobody can help afterwards, also no administrator. So prepare it now, under **Organizations → Recovery**:
+
+1. An owner switches it on and names at least two officers.
+2. Every member opens the same page and agrees. It says who the officers are and that they could read the personal vault.
+
+If it happens, one officer asks, the other one approves, and the first one makes a code. Hand it over personally. The member enters it under **Forgot the master password?** The second factor is still needed. Details and limits: [ADR 0019](../adr/0019-organization-recovery.md).
+
+## Deleting an account
+
+Disable it first under **Admin**, then delete it. The personal vault is erased, shared records stay. If the person is the last owner of an organization, somebody else has to become owner first. Backups contain the account until they are deleted, see [ADR 0020](../adr/0020-account-deletion.md).
 
 ## When someone lost their second factor
 

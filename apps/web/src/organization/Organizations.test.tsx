@@ -452,6 +452,7 @@ it('ends all agreements only after a question', async () => {
   const vault = teamVault({ turnOffRecovery }, 'owner', [], { ...recovery, officers });
   const user = await open('Recovery', vault);
   expect(await screen.findByText(/Fewer than two officers/)).toBeTruthy();
+  expect(screen.getByText('Not agreed yet: alice@example.com, bob@example.com')).toBeTruthy();
   await user.click(button('Switch off'));
   expect(turnOffRecovery).not.toHaveBeenCalled();
   const question = screen.getByRole('group', { name: 'Switch off' });

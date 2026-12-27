@@ -40,4 +40,4 @@ Both only add protection.
 2. PostgreSQL schema, registration, OPAQUE sign-in, sessions and MFA.
 3. Personal vault, end to end.
 4. Organizations, invitations, sharing and rotation.
-5. Organization recovery.
+5. Organization recovery. **Done**, see [ADR 0019](0019-organization-recovery.md).

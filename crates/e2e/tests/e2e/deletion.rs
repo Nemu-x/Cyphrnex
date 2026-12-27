@@ -47,6 +47,11 @@ async fn a_deleted_account_is_gone_but_its_shared_records_stay(pool: PgPool) {
     saving.await;
     let id = bob.vault.account();
 
+    let elsewhere = alice.create_organization("Other Ltd").await;
+    alice
+        .invite(elsewhere, "bob@example.com", Role::Member)
+        .await;
+
     // Only after disabling, so that one wrong click never destroys a vault.
     alice
         .delete(id)
@@ -82,6 +87,11 @@ async fn a_deleted_account_is_gone_but_its_shared_records_stay(pool: PgPool) {
         log.await.json::<Events>().events[0].subject,
         "bob@example.com"
     );
+
+    // A link that was never used would lead past the decision to delete the account.
+    let open = "SELECT count(*) FROM organization_invitations WHERE account_id IS NULL
+         AND email = 'bob@example.com' AND $1 IS NOT NULL";
+    assert_eq!(count(&pool, open, id).await, 0);
 
     // The address is free, but whoever uses it next is somebody else.
     let mut bob = alice

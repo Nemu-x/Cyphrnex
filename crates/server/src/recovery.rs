@@ -86,10 +86,9 @@ pub(crate) async fn describe(
     let requests = sqlx::query(
         "SELECT id, account_id, requester_id, approver_id, verifier IS NOT NULL AS prepared,
             extract(epoch FROM expires_at)::bigint AS expires_at
-         FROM recovery_requests
-         WHERE organization_id = $1 AND recovery_requests.expires_at > now()
-            AND ($2 OR account_id = $3)
-         ORDER BY recovery_requests.expires_at, id",
+         FROM valid_requests
+         WHERE organization_id = $1 AND ($2 OR account_id = $3)
+         ORDER BY valid_requests.expires_at, id",
     )
     .bind(organization)
     .bind(officer)
@@ -274,6 +273,11 @@ pub(crate) async fn withdraw(
     Path(organization): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
     let mut transaction = state.pool.begin().await?;
+    // Waits for a recovery that is being completed.
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
+        .bind(member.id)
+        .execute(&mut *transaction)
+        .await?;
     Membership::load(&mut transaction, &member, organization).await?;
     let removed = sqlx::query(
         "DELETE FROM recovery_enrolments WHERE organization_id = $1 AND account_id = $2",
@@ -309,7 +313,8 @@ pub(crate) async fn start(
     }
     sqlx::query(
         "DELETE FROM recovery_requests
-         WHERE organization_id = $1 AND account_id = $2 AND expires_at <= now()",
+         WHERE organization_id = $1 AND account_id = $2
+            AND id NOT IN (SELECT id FROM valid_requests)",
     )
     .bind(organization)
     .bind(body.account)
@@ -364,7 +369,8 @@ pub(crate) async fn approve(
     let officer = Officer::load(&mut transaction, &member, organization).await?;
     let row = sqlx::query(
         "SELECT account_id, requester_id, approver_id FROM recovery_requests
-         WHERE id = $1 AND organization_id = $2 AND expires_at > now() FOR UPDATE",
+         WHERE id = $1 AND organization_id = $2 AND id IN (SELECT id FROM valid_requests)
+         FOR UPDATE",
     )
     .bind(request)
     .bind(organization)
@@ -408,7 +414,8 @@ async fn own_approved(
     sqlx::query_scalar(
         "SELECT account_id FROM recovery_requests
          WHERE id = $1 AND organization_id = $2 AND requester_id = $3
-            AND approver_id IS NOT NULL AND verifier IS NULL AND expires_at > now()
+            AND approver_id IS NOT NULL AND verifier IS NULL
+            AND id IN (SELECT id FROM valid_requests)
          FOR UPDATE",
     )
     .bind(request)

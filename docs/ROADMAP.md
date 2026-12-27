@@ -6,10 +6,10 @@ Updated 2026-12-27. Everything is experimental. **Do not store real secrets.** W
 
 | Area | State |
 | --- | --- |
-| Accounts | OPAQUE sign-in, recovery code, change of password and code, list of sessions. **No recovery through the organization**, no deletion of accounts by administrators |
+| Accounts | OPAQUE sign-in, recovery code, change of password and code, list of sessions. Recovery through two officers of an organization for members who agreed. Replacing the account key. Administrators delete disabled accounts |
 | Second factors | Authenticator apps, passkeys, backup codes. Required for administrators, optionally for everyone. Reset by administrators |
 | Administration | First administrator at the first start, invitations, disabling accounts, rules, state of the backups, commands for emergencies |
-| Personal vault | Twelve record types with own fields, notes, tags, websites and one-time codes. Earlier versions, trash, generator, security report, own templates, search with filters, changes of several records at once. Encrypted files, which exports do not contain |
+| Personal vault | Twelve record types with own fields, notes, tags, websites and one-time codes. Earlier versions, trash, generator with one click, security report, own templates, search with filters, changes of several records at once. Encrypted files, which exports do not contain |
 | Import and export | Psono, Bitwarden, KeePass (XML), CSV, QR codes and own exports, with preview, comparison, verification and undo. Export encrypted with a passphrase. **Importers tested with synthetic files only.** Shares and rights of Psono are not carried over |
 | Company accounts | OpenID Connect or a directory (LDAP, Active Directory) in addition to the master password, optionally required, optionally with creation of accounts. Disables accounts of people who left the directory. **Tested with a synthetic provider and OpenLDAP only** |
 | Teams | Organizations with roles, invitations by link, groups, nested collections with inherited or own lists, inspection of access with reasons, preview before anyone gains access, automatic handover and replacement of keys, moving records, event log with filter and export |
@@ -44,6 +44,14 @@ Each milestone ends with something that can be started and tried locally in Dock
 | **1.0** | After an external cryptographic review and security audit | |
 
 Safari and native mobile applications follow later. Phones use the installable web app.
+
+## Notes on 0.9
+
+Not complete. Done so far:
+
+- Recovery through an organization and replacing the account key: [ADR 0019](adr/0019-organization-recovery.md). The key pairs of an account stay the same, which has limits that are named there.
+- Deleting accounts: [ADR 0020](adr/0020-account-deletion.md).
+- [Internal review](architecture/audit-0.9.md) of these parts.
 
 ## Notes on 0.8
 
@@ -89,7 +97,7 @@ Safari and native mobile applications follow later. Phones use the installable w
 ## Notes on 0.3
 
 - Decisions and limits: [ADR 0009](adr/0009-teams.md). Access rules: [authorization model](architecture/authorization-model.md).
-- **Not included: replacing the account key** after a master password leaked. The keys of collections are replaced automatically, those of accounts are not. It would also end all memberships, because the new keys must be certified again. Until it exists: create a new account, move the records and disable the old one. Planned for 0.9, because it changes a cryptographic procedure and should be part of the external review.
+- Replacing the account key came later, see the [notes on 0.9](#notes-on-09).
 - The signing key of an organization is not replaced when an administrator leaves, see the ADR.
 - The [internal review](architecture/audit-0.3.md) found two vulnerabilities of high severity, both fixed before the merge.
 - For the migration: rights in Psono that allow sharing without writing have no equivalent and must be reported, not widened.
@@ -99,7 +107,7 @@ Safari and native mobile applications follow later. Phones use the installable w
 
 - Decisions: [ADR 0007](adr/0007-second-factors-and-sessions.md) and [ADR 0008](adr/0008-backups.md).
 - Two vulnerabilities were found and fixed, one of high severity: [internal review](architecture/audit-0.2.md).
-- Left out on purpose: checking for leaked passwords at an online service, because nothing may leave the device; rotation of the account key after a leaked password, see below.
+- Left out on purpose: checking for leaked passwords at an online service, because nothing may leave the device.
 - Changing the parameters of Argon2id happens with the next password change, not automatically.
 - The download of the client core grew from about 0.4 to 1.4 MB, mostly for the strength estimate.
 
@@ -107,7 +115,6 @@ Safari and native mobile applications follow later. Phones use the installable w
 
 | Decision | Blocks |
 | --- | --- |
-| Whether organization recovery belongs in the first beta | Help for people who lost both password and recovery code |
 | Fix the billing of GitHub Actions, or publish the repository | Automatic checks, the release workflow |
 | Publish the repository or buy GitHub Pro | Enforcing the [branch rules](operations/releases.md#branch-rules), free verifiable build attestations |
 | A Mac with Xcode, or approval for paid minutes on GitHub | Building and testing the desktop application for macOS |

@@ -13,6 +13,6 @@ Bitwarden documents its practices publicly. We adopt what fits, but **no code**:
 | Master password requirements | Policy | At least 12 characters, more by rule, and not easy to guess |
 | Event log | Paid plans | For everyone, with filter and export |
 | Required single sign-on | Policy | Planned with identity providers |
-| Account recovery by the organization | Optional enrolment, visible to members | Same principle, decided in ADR 0005, not built |
+| Account recovery by the organization | Optional enrolment, visible to members | Same principle, but two officers have to act together, see [ADR 0019](../adr/0019-organization-recovery.md) |
 | Restricting export and sharing | Policies | Sharing by right and role. Rules for export come with the export |
 | Trusted devices instead of a master password | Yes | Needs its own ADR |

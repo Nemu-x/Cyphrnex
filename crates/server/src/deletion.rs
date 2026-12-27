@@ -49,6 +49,14 @@ pub(crate) async fn delete_account(
     if !organizations(&mut transaction, account).await?.is_empty() {
         return Err(ApiError::Conflict);
     }
+    // An unused link would lead past the decision to delete the account.
+    sqlx::query(
+        "DELETE FROM organization_invitations
+         WHERE email = (SELECT email FROM accounts WHERE id = $1)",
+    )
+    .bind(account)
+    .execute(&mut *transaction)
+    .await?;
     Event::by(administrator.id(), Kind::AccountDeleted)
         .subject(account)
         .record(&mut transaction)

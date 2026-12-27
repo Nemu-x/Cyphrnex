@@ -6,6 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- Recovery through an organization: two officers together restore the access of members who agreed. Off until an owner names the officers
+- Every recovery gives the account new keys. Agreements to recovery by an organization have to be given again
+- Replace the keys of the account when changing the master password, for when somebody may know the old one
+- Administrators can delete disabled accounts with their personal vault. Shared records stay
+- A button in every password field that fills in a generated password. The rules used last stay until the page closes
 - Change, move, restore or erase several records at once
 - Files in records, encrypted on the device, up to 25 MB each. Administrators set limits or switch them off
 - A bundle for servers without a public release, and [instructions](docs/operations/production.md) from a trial to a server

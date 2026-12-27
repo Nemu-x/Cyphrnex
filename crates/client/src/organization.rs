@@ -461,6 +461,7 @@ impl Vault {
             management_key: self
                 .seal_for(&management_key, &context, &identity)?
                 .sealed_key,
+            key_version: self.account_key().1.key_version,
             pin: pin_organization(
                 &signing_key.public(),
                 id(organization),

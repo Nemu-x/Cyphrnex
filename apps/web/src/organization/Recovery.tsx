@@ -34,6 +34,7 @@ export function Recovery(props: SectionProps) {
             ))}
           </ul>
           {active < MIN_OFFICERS && <p role="status">{t('recovery.tooFewOfficers')}</p>}
+          {(isOwner || recovery.officer) && <Agreed {...props} recovery={recovery} />}
           <Agreement {...props} recovery={recovery} />
           <Requests {...props} recovery={recovery} />
           {recovery.officer && <Ask {...props} recovery={recovery} />}
@@ -58,6 +59,21 @@ function useChange({ vault, onChanged }: SectionProps) {
     });
   };
   return { perform, busy, status };
+}
+
+/** For owners and officers: whom they could help. Only owners know who is missing. */
+function Agreed({ recovery, details }: Props) {
+  const { t } = useTranslation();
+  const agreed = new Set(recovery.members.map(({ account }) => account));
+  const missing = details.members.filter(({ account }) => !agreed.has(account));
+  const list = (people: { email: string }[]) => people.map(({ email }) => email).join(', ');
+  return (
+    <>
+      <h3>{t('recovery.whoAgreed')}</h3>
+      <p>{agreed.size > 0 ? list(recovery.members) : t('recovery.nobodyAgreed')}</p>
+      {missing.length > 0 && <p>{t('recovery.missing', { people: list(missing) })}</p>}
+    </>
+  );
 }
 
 function Agreement(props: Props) {

@@ -1,6 +1,6 @@
 # Cryptographic design, version 1
 
-Status: **accepted**, 2026-12-26, not externally reviewed. `crates/crypto` implements the formats, key wrapping, records, sealing of collection keys and the recovery code; `crates/protocol` and `crates/client` add OPAQUE with Argon2id. Organization recovery is not implemented. Decisions and alternatives: [ADR 0005](../adr/0005-cryptographic-design.md), for organizations [ADR 0009](../adr/0009-teams.md), for files [ADR 0018](../adr/0018-attachments.md). An external cryptographic review is required before real secrets are stored.
+Status: **accepted**, 2026-12-26, not externally reviewed. `crates/crypto` implements the formats, key wrapping, records, sealing of collection keys and the recovery code; `crates/protocol` and `crates/client` add OPAQUE with Argon2id. Decisions and alternatives: [ADR 0005](../adr/0005-cryptographic-design.md), for recovery and new account keys [ADR 0019](../adr/0019-organization-recovery.md), for organizations [ADR 0009](../adr/0009-teams.md), for files [ADR 0018](../adr/0018-attachments.md). An external cryptographic review is required before real secrets are stored.
 
 ## Building blocks
 
@@ -51,7 +51,9 @@ A personal vault is a collection with a single member.
 
 The server releases ciphertext only after OPAQUE has succeeded. A stolen corporate account alone therefore yields neither keys nor ciphertext to attack offline.
 
-**Changing the master password** registers a new OPAQUE record and rewraps the account key. Other sessions end, and attempts that started earlier fail. Data is not re-encrypted. If the old password was known to an attacker, the user should also rotate the account key and the personal vault key. **This rotation is not implemented yet.**
+**Changing the master password** registers a new OPAQUE record and rewraps the account key. Other sessions end, and attempts that started earlier fail. Data is not re-encrypted. If somebody may know the old password, the person can replace the keys in the same step.
+
+**Replacing the account key** creates a new account key, new keys for the personal vault and a new recovery code. The client encrypts the private keys and the remembered keys of organizations again. Each earlier vault key is encrypted with its successor, so older records stay readable without encrypting them again. The server accepts all of it or nothing, and ends every session. The two key pairs stay the same, because certificates and signatures refer to them, which [limits](../adr/0019-organization-recovery.md#limits) what this achieves.
 
 ### The server's OPAQUE secret
 
@@ -64,16 +66,16 @@ Backups must include it, encrypted, and a restore test must unlock a test accoun
 
 ## Recovery
 
-**Personal recovery code** (default). 160 random bits in Base32 with a checksum. It opens the account key and forces a new master password and a new code. The key and a separate proof are both derived from the code. The server stores only the SHA-256 hash of the proof, so it can require a valid code and limit attempts. Without the password and the code, a personal vault is lost.
+**Personal recovery code** (default). 160 random bits in Base32 with a checksum. It opens the account key and forces a new master password, a new account key and a new code. The key and a separate proof are both derived from the code. The server stores only the SHA-256 hash of the proof, so it can require a valid code and limit attempts. Without the password and the code, a personal vault is lost.
 
-**Organization recovery** (off by default). **Designed, not implemented:** today nobody but the person can restore access.
+**Organization recovery** (off by default), see [ADR 0019](../adr/0019-organization-recovery.md).
 
-1. An owner enables it. The client creates a recovery key pair and seals the private key to named recovery officers.
-2. Every affected member sees who the officers are and enrols explicitly. Only then is their account key sealed to the recovery public key.
+1. An owner enables it. The client creates a recovery key pair and seals the private key to at least two officers. The key of the organization signs the public key and the list of officers.
+2. Every member sees who the officers are and enrols explicitly. Only then is their account key sealed to the recovery public key and signed by the member.
 3. Recovery needs a request and approval by a second officer, notifies the member and is audited.
-4. Afterwards the account key is rotated and the member sets a new master password.
+4. The officer hands over a code that works once. With it, the member sets a new master password, and the account key is replaced.
 
-An officer who completes a recovery **can read the member's personal vault**, and the interface says so before enrolment. The two-person rule is enforced by the server, not by cryptography: an officer who also controls the server can bypass it. An organization may require enrolment, but must disclose it before the member joins.
+An officer who completes a recovery **can read the member's personal vault**, and the interface says so before enrolment. The two-person rule is enforced by the server, not by cryptography: an officer who also controls the server can bypass it. An organization cannot require enrolment.
 
 ## Records
 
@@ -118,7 +120,7 @@ Each ciphertext starts with the format byte `1`, which selects all algorithms ab
 | Data | Layout (bytes) |
 | --- | --- |
 | Encrypted value | format (1), nonce (24), ciphertext, tag (16) |
-| Shared collection key | format (1), HPKE encapsulated key (32), ciphertext and tag (48), signature (64) |
+| Shared collection key, recovery key for an officer, account key for the officers | format (1), HPKE encapsulated key (32), ciphertext and tag (48), signature (64) |
 | Record revision | encrypted record key (73), signature (64), encrypted content |
 | Recovery code | secret (20), checksum (5), as Base32 |
 

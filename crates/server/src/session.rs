@@ -133,18 +133,22 @@ fn random_token() -> Result<String, ApiError> {
 }
 
 /// Replaces the token of a session, so that a stolen copy never gains the rights that
-/// the session is about to get.
+/// the session is about to get. Fails if the session ended in the meantime: then nothing
+/// that was done with it may be stored any more.
 async fn replace_token(
     connection: &mut PgConnection,
     session: Uuid,
     wants_token: bool,
 ) -> Result<NewToken, ApiError> {
     let token = random_token()?;
-    sqlx::query("UPDATE sessions SET token_hash = $2 WHERE id = $1")
+    let replaced = sqlx::query("UPDATE sessions SET token_hash = $2 WHERE id = $1")
         .bind(session)
         .bind(hash(&token))
         .execute(connection)
         .await?;
+    if replaced.rows_affected() == 0 {
+        return Err(ApiError::Unauthenticated);
+    }
     Ok(NewToken { token, wants_token })
 }
 

@@ -364,21 +364,17 @@ impl Recovery {
             &self.code.key(context.account),
             &context,
         )?;
-        // Officers of an organization who made the code could read the account key.
-        let (account_key, context, keys) = match &challenge.material {
-            Some(material) => {
-                let rotated = rotate(&account_key, &context, material)?;
-                (rotated.key, rotated.context, Some(rotated.message))
-            }
-            None => (account_key, context, None),
-        };
-        let password = password_credential(self.exchange, registration, &account_key, &context)?;
-        let (recovery, code) = recovery_credential(&account_key, &context)?;
+        // Officers of an organization who made the code could read the account key. The server
+        // does not say whether they did, so the key is always replaced.
+        let rotated = rotate(&account_key, &context, &challenge.material)?;
+        let (account_key, context) = (&rotated.key, &rotated.context);
+        let password = password_credential(self.exchange, registration, account_key, context)?;
+        let (recovery, code) = recovery_credential(account_key, context)?;
         let message = RecoverFinish {
             attempt: registration.attempt,
             password,
             recovery,
-            keys,
+            keys: rotated.message,
         };
         Ok((message, code))
     }

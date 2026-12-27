@@ -35,6 +35,20 @@ Tested by `every_role_is_denied_what_it_must_not_do`, which sends every request 
 | Create, change, trash, restore, erase records, one or several. Add files | | | | yes | yes |
 | Move records | | | | with this right in both collections | with this right in both collections |
 
+**Recovery** has its own rights, independent of the roles, see [ADR 0019](../adr/0019-organization-recovery.md):
+
+| Action | Owner | Officer | Member who agreed | Others |
+| --- | --- | --- | --- | --- |
+| Switch on or off, name officers | yes | | | |
+| See officers, agree, withdraw | yes | yes | yes | yes |
+| See who agreed | yes | yes | | |
+| Ask for a member who agreed, never for oneself | | yes | | |
+| Approve, only as another officer than the one who asked and never for oneself | | yes | | |
+| Get the sealed keys and make the code | | only who asked, after the approval | | |
+| Stop a request | | yes | the own one | |
+
+Administrators of the server can delete disabled accounts, see [ADR 0020](../adr/0020-account-deletion.md). That gives them no access to anything.
+
 - A read-only member stays a reader, whatever a list grants. Suspended members and strangers can do nothing, and learn nothing: what they ask for is reported as missing.
 - Rule for exports, delete the organization and similar changes also need the master password again.
 - Requests for several records are carried out completely or not at all.
@@ -63,7 +77,7 @@ Psono allows overrides per user. The migration represents them by writing the co
 
 ## Invariants
 
-Tested in `authorization.rs`, `bulk.rs`, `routes.rs` and `hostile_members.rs` in `crates/e2e/tests/e2e`: every role and right against every request, attempts across organizations, and random structures compared with an independent model.
+Tested in `authorization.rs`, `recovery.rs`, `deletion.rs`, `bulk.rs`, `routes.rs` and `hostile_members.rs` in `crates/e2e/tests/e2e`: every role and right against every request, attempts across organizations, and random structures compared with an independent model.
 
 1. Default is denial; unknown users, groups and resources get nothing.
 2. No request can reference a resource of another organization, directly or through a group, collection or import.

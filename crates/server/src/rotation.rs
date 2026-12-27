@@ -109,6 +109,23 @@ pub(crate) async fn read(
     Ok(Json(material))
 }
 
+/// Makes changes to the organizations of the account wait. Everything locks organizations
+/// before accounts, so that nobody waits for each other. Belongs before [`replace`].
+pub(crate) async fn lock_memberships(
+    connection: &mut PgConnection,
+    account: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT 1 FROM organizations
+         WHERE id IN (SELECT organization_id FROM members WHERE account_id = $1)
+         ORDER BY id FOR SHARE",
+    )
+    .bind(account)
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
 /// Replaces the account key. The caller replaces both credentials in the same transaction,
 /// because they still contain the old key. Ends all sessions.
 pub(crate) async fn replace(

@@ -21,7 +21,7 @@ export const en = {
     recoverSubmit: 'Set new master password',
     recoverLink: 'Forgot the master password?',
     recoverHint:
-      'Your recovery code opens the vault once. You then get a new code. A code from the officers of your organization works here as well.',
+      'Your recovery code opens the vault once. You then get a new code. A code from the officers of your organization works here as well. If you agreed to recovery by an organization, agree again afterwards.',
     password: 'Master password',
     newPassword: 'New master password',
     repeatPassword: 'Repeat the master password',
@@ -546,6 +546,9 @@ export const en = {
       'Switch off recovery by the organization? All agreements end. Members without their own recovery code can then lose their vault for good.',
     tooFewOfficers:
       'Fewer than two officers can act, so nobody can be helped. An owner has to choose officers again.',
+    whoAgreed: 'Who can be helped',
+    nobodyAgreed: 'Nobody agreed yet.',
+    missing: 'Not agreed yet: {{people}}',
     ownTitle: 'Your vault',
     agreed: 'You agreed. Two officers together can restore your access.',
     notAgreed: 'You did not agree. Without your own recovery code, nobody can restore your access.',

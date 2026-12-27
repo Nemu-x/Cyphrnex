@@ -225,7 +225,7 @@ async fn two_officers_restore_access_and_the_account_key_changes(pool: PgPool) {
     reply.fails(StatusCode::FORBIDDEN, "invalidCredentials");
     let (_, reply) = recover_start(&stranger, "carol@example.com", &new_code).await;
     let challenge: RecoverChallenge = reply.json();
-    assert!(challenge.material.is_none() && challenge.key_version == 2);
+    assert!(challenge.key_version == 2);
 
     // Carol can agree again, and all steps are in the log.
     team.sync().await;
@@ -392,7 +392,12 @@ async fn a_recovery_with_officers_must_replace_every_key(pool: PgPool) {
         change(&mut finish);
         let reply = browser.post("/api/auth/recover/finish", &finish).await;
         assert!(
-            [StatusCode::BAD_REQUEST, StatusCode::CONFLICT].contains(&reply.status),
+            [
+                StatusCode::BAD_REQUEST,
+                StatusCode::CONFLICT,
+                StatusCode::UNPROCESSABLE_ENTITY
+            ]
+            .contains(&reply.status),
             "{} {}",
             reply.status,
             reply.error()
@@ -725,4 +730,112 @@ async fn opening_an_account_needs_the_master_password_again(pool: PgPool) {
     // Reducing access does not.
     let path = team.path("/enrolment");
     done(&team.carol.call(Method::DELETE, &path, &json!(null)).await);
+}
+
+/// A code or an approval is only as good as both officers and the member are now.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn codes_of_dismissed_officers_stop_working(pool: PgPool) {
+    let mut team = Team::new(pool.clone()).await;
+    let code = team.code().await;
+    let browser = Browser::new(&team.app);
+    let member =
+        |account: Uuid| format!("/api/organizations/{}/members/{account}", team.organization);
+    let bob = member(team.bob.vault.account());
+    let carol = member(team.carol.vault.account());
+    let state =
+        |suspended: bool| json!({"role": "member", "suspended": suspended, "confirmed": true});
+    let owner = &team.alice;
+
+    let (finish, _) = recover(&browser, "carol@example.com", &code).await;
+    for path in [&bob, &carol] {
+        done(&owner.call(Method::PUT, path, &state(true)).await);
+        let (_, reply) = recover_start(&browser, "carol@example.com", &code).await;
+        reply.fails(StatusCode::FORBIDDEN, "invalidCredentials");
+        done(&owner.call(Method::PUT, path, &state(false)).await);
+    }
+    // Also between the two steps.
+    done(&owner.call(Method::PUT, &bob, &state(true)).await);
+    let reply = browser.post("/api/auth/recover/finish", &finish).await;
+    reply.fails(StatusCode::GONE, "attemptExpired");
+    done(&owner.call(Method::PUT, &bob, &state(false)).await);
+    let (_, reply) = recover_start(&browser, "carol@example.com", &code).await;
+    assert_eq!(reply.status, StatusCode::OK);
+
+    // Leaving ends it for good.
+    done(&owner.call(Method::DELETE, &bob, &json!(null)).await);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM recovery_requests")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn an_approval_ends_with_the_officer_who_gave_it(pool: PgPool) {
+    let mut team = Team::new(pool.clone()).await;
+    team.set_up().await;
+    team.enrol().await;
+    let request = team.ask().await;
+    done(&team.approve(&request).await);
+    let keys = format!("{request}/keys");
+    for account in [team.alice.vault.account(), team.carol.vault.account()] {
+        let suspend = |suspended: bool| {
+            sqlx::query("UPDATE members SET suspended = $2 WHERE account_id = $1")
+                .bind(account)
+                .bind(suspended)
+                .execute(&pool)
+        };
+        suspend(true).await.unwrap();
+        let reply = team.bob.browser.post(&keys, &()).await;
+        reply.fails(StatusCode::NOT_FOUND, "notFound");
+        suspend(false).await.unwrap();
+    }
+    team.bob
+        .browser
+        .post(&keys, &())
+        .await
+        .json::<RecoveryKeys>();
+}
+
+/// The change waits while the session ends, for example because the account key is replaced.
+/// It must not write back credentials that contain the old key.
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn changes_of_credentials_fail_if_their_session_ended_meanwhile(pool: PgPool) {
+    let app = server(pool.clone()).await;
+    let alice = Person::first(&app).await;
+    let id = alice.vault.account();
+    let (credential, _) = cyphrnex_client::renew_recovery_code(&alice.vault).unwrap();
+    let stored = "SELECT recovery_verifier FROM accounts WHERE id = $1";
+    let before: Vec<u8> = sqlx::query_scalar(stored)
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let mut other = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    let change = alice
+        .browser
+        .call(Method::PUT, "/api/account/recovery", &credential);
+    let end = async {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        sqlx::query("DELETE FROM sessions WHERE account_id = $1")
+            .bind(id)
+            .execute(&mut *other)
+            .await
+            .unwrap();
+        other.commit().await.unwrap();
+    };
+    let (reply, ()) = tokio::join!(change, end);
+    reply.fails(StatusCode::UNAUTHORIZED, "unauthenticated");
+    let after: Vec<u8> = sqlx::query_scalar(stored)
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(before, after);
 }

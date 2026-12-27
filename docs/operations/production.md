@@ -78,7 +78,7 @@ Only the ports 80 and 443 have to be reachable. Docker opens them past `ufw` and
 
 ## 5. Set it up
 
-1. Open the address and create the administrator with the setup code. **Write down the recovery code**: nobody can help without it, also no administrator.
+1. Open the address and create the administrator with the setup code. **Write down the recovery code**: nobody can help without it, also no administrator, unless an organization has [recovery officers](docker.md#before-somebody-forgets-the-master-password).
 2. Set up the second factor, better two of them, and save the backup codes.
 3. Remove `CYPHRNEX_SETUP_CODE` from `.env`.
 4. Create a second administrator, so that one lost account does not lock everybody out.

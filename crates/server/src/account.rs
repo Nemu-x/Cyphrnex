@@ -26,6 +26,9 @@ use crate::{
     vault::unsigned,
 };
 
+/// Long enough to write down a recovery code, which new account keys come with.
+const CHANGE_TTL: Duration = Duration::from_secs(30 * 60);
+
 pub(crate) struct AccountState {
     password_changes: Attempts<Uuid>,
 }
@@ -33,7 +36,7 @@ pub(crate) struct AccountState {
 impl Default for AccountState {
     fn default() -> Self {
         Self {
-            password_changes: Attempts::new(Duration::from_secs(5 * 60)),
+            password_changes: Attempts::new(CHANGE_TTL),
         }
     }
 }
@@ -139,6 +142,9 @@ pub(crate) async fn password_finish(
         auth::check_recovery(&renewal.recovery)?;
     }
     let mut transaction = state.pool.begin().await?;
+    if body.renewal.is_some() {
+        rotation::lock_memberships(&mut transaction, account.id).await?;
+    }
     sqlx::query(
         "UPDATE accounts SET password_record = $2, kdf_memory_kib = $3, kdf_passes = $4,
             kdf_lanes = $5, password_wrapped_key = $6

@@ -605,35 +605,31 @@ pub(crate) async fn recover_start(
     )
     .bind(account)
     .fetch_optional(&state.pool)
-    .await?
-    .ok_or(ApiError::InvalidCredentials)?;
+    .await?;
+    // Or the code that officers of an organization made. Always asked for, so that the time
+    // of the answer does not tell which accounts exist.
+    let requests = sqlx::query(
+        "SELECT id, verifier, wrapped_key FROM valid_requests
+         WHERE account_id = $1 AND verifier IS NOT NULL",
+    )
+    .bind(account)
+    .fetch_all(&state.pool)
+    .await?;
+    let row = row.ok_or(ApiError::InvalidCredentials)?;
     let proof = Sha256::digest(&body.proof.0);
     let matches = |verifier: Vec<u8>| bool::from(proof.as_slice().ct_eq(&verifier));
     let (request, wrapped_key) = if matches(row.try_get("recovery_verifier")?) {
         (None, row.try_get("recovery_wrapped_key")?)
     } else {
-        // Or the code that officers of an organization made.
-        let rows = sqlx::query(
-            "SELECT id, verifier, wrapped_key FROM recovery_requests
-             WHERE account_id = $1 AND verifier IS NOT NULL AND expires_at > now()",
-        )
-        .bind(account)
-        .fetch_all(&state.pool)
-        .await?;
         let mut found = None;
-        for row in &rows {
+        for row in &requests {
             if matches(row.try_get("verifier")?) {
                 found = Some((Some(row.try_get("id")?), row.try_get("wrapped_key")?));
             }
         }
         found.ok_or(ApiError::InvalidCredentials)?
     };
-    let material = if request.is_some() {
-        let mut connection = state.pool.acquire().await?;
-        Some(rotation::material(&mut connection, account).await?)
-    } else {
-        None
-    };
+    let material = rotation::material(&mut *state.pool.acquire().await?, account).await?;
     state.auth.succeeded(&keys);
     let response = state
         .secret
@@ -669,13 +665,10 @@ pub(crate) async fn recover_finish(
         .recoveries
         .take(body.attempt)
         .ok_or(ApiError::AttemptExpired)?;
-    // Officers could read the account key, so keeping it is not an option.
-    if request.is_some() != body.keys.is_some() {
-        return Err(ApiError::BadRequest);
-    }
     let password = check_password(body.password)?;
     check_recovery(&body.recovery)?;
     let mut transaction = state.pool.begin().await?;
+    rotation::lock_memberships(&mut transaction, account).await?;
     // The second factor stays: a recovery code must not become a way around it.
     let changed = sqlx::query(
         "UPDATE accounts SET password_record = $2, kdf_memory_kib = $3, kdf_passes = $4,
@@ -698,9 +691,10 @@ pub(crate) async fn recover_finish(
         return Err(ApiError::AttemptExpired);
     }
     if let Some(request) = request {
-        // It may have expired or been cancelled in the meantime.
+        // It may have expired, or an officer may have been dismissed in the meantime.
         let organization: Uuid = sqlx::query_scalar(
-            "DELETE FROM recovery_requests WHERE id = $1 AND expires_at > now()
+            "DELETE FROM recovery_requests
+             WHERE id = $1 AND id IN (SELECT id FROM valid_requests)
              RETURNING organization_id",
         )
         .bind(request)
@@ -713,13 +707,8 @@ pub(crate) async fn recover_finish(
             .await?;
     }
     recovery::cancel_all(&mut transaction, account).await?;
-    if let Some(keys) = body.keys {
-        rotation::replace(&mut transaction, account, keys).await?;
-    }
-    sqlx::query("DELETE FROM sessions WHERE account_id = $1")
-        .bind(account)
-        .execute(&mut *transaction)
-        .await?;
+    // Ends all sessions as well.
+    rotation::replace(&mut transaction, account, body.keys).await?;
     Event::by(account, Kind::AccountRecovered)
         .record(&mut transaction)
         .await?;

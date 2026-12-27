@@ -60,6 +60,14 @@ pub(crate) async fn create(
     ])?;
     let account = administrator.id();
     let mut transaction = state.pool.begin().await?;
+    // The key of the organization is encrypted with the account key, which must not be
+    // replaced until the membership exists.
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 AND key_version = $2 FOR SHARE")
+        .bind(account)
+        .bind(i64::from(body.key_version))
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(ApiError::Conflict)?;
     let created = sqlx::query(
         // Not the identifier of a deleted one either: its events are still there.
         "INSERT INTO organizations (id, name, wrapped_signing_key) SELECT $1, $2, $3

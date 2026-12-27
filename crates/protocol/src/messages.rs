@@ -708,9 +708,9 @@ messages! {
         wrapped_account_key: Bytes,
         /// Version of the account key.
         key_version: u32,
-        /// Only if officers of an organization made the code: they could read the account key,
-        /// so it must be replaced.
-        material: Option<KeyMaterial>,
+        /// The account key is always replaced: officers of an organization who made the code
+        /// could read it, and only the server knows whether they did.
+        material: KeyMaterial,
     }
 
     /// Completes a recovery with a new master password and a new code.
@@ -721,8 +721,8 @@ messages! {
         password: PasswordCredential,
         /// New recovery code credential.
         recovery: RecoveryCredential,
-        /// Exactly if [`RecoverChallenge`] had key material.
-        keys: Option<KeyRotation>,
+        /// New account keys.
+        keys: KeyRotation,
     }
 
     /// One encrypted record.
@@ -979,6 +979,8 @@ messages! {
         wrapped_signing_key: Bytes,
         /// The management key, sealed for this account.
         management_key: Bytes,
+        /// Version of the account key.
+        key_version: u32,
         /// Public key of the organization, encrypted with the account key.
         pin: Bytes,
         /// Signature that certifies the keys of this account.

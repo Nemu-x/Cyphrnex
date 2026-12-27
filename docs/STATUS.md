@@ -1,6 +1,6 @@
 # Implementation status
 
-Checked against source, database schema, requests and tests on 2026-12-27, for the branch of 0.8. The [roadmap](ROADMAP.md) says what comes next, [testing](TESTING.md) how things are tested.
+Checked against source, database schema, requests and tests on 2026-12-27, for the branch of 0.8, updated the same day with recovery through an organization and the deletion of accounts. The [roadmap](ROADMAP.md) says what comes next, [testing](TESTING.md) how things are tested.
 
 **Nothing here was reviewed or tested by anyone outside the project.** The column *Outside* names systems of others that a feature was tried with.
 
@@ -13,7 +13,9 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | Feature | Automatic | By hand | Outside |
 | --- | --- | --- | --- |
 | Sign-in with master password (OPAQUE), sessions, limits for guessing | yes | yes | |
-| Recovery code, change of password | yes | | |
+| Recovery code, change of password, replacing the account key | yes | | |
+| Recovery through an organization, with two officers and consent | yes | | |
+| Deleting accounts by administrators | yes | | |
 | Authenticator apps, backup codes | yes | | No real app |
 | Passkeys | Virtual ones in Chromium | | No real key or phone |
 | Records, earlier versions, trash, security report, generator | yes | yes | |
@@ -50,11 +52,10 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 
 | Feature | State |
 | --- | --- |
-| **Organization recovery** | **Designed in [cryptography](architecture/cryptography.md#recovery), not implemented.** Whoever loses master password and recovery code loses the personal vault. No administrator can help |
-| Replacing the account key after a leaked password | Missing, see [roadmap](ROADMAP.md#notes-on-03) |
-| Deleting accounts by administrators | Missing. Accounts can be disabled |
 | Shares and rights from Psono | A library computes effective rights, but nothing reads them from a real installation |
 | Groups of a directory as groups or roles here | Missing on purpose, see [ADR 0011](adr/0011-directories.md) |
+| Requiring members to agree to recovery | Missing. Everyone decides alone, and owners and officers see who agreed |
+| Deleting the own account | Missing. An administrator does it |
 | Uploading certificates in the administration | Missing. Files are placed in a folder |
 | Forms with several steps in the extension | Username, password and code are each filled after a click. The extension does not continue by itself, because it only gets access to a page after a click |
 | Locking the desktop application together with the system | Missing |
