@@ -85,7 +85,7 @@ Only the ports 80 and 443 have to be reachable. Docker opens them past `ufw` and
 3. Remove `CYPHRNEX_SETUP_CODE` from `.env`.
 4. Create a second administrator, so that one lost account does not lock everybody out.
 5. For a company, choose the profile under **Admin → Rules** and [prepare the recovery](docker.md#before-somebody-forgets-the-master-password-or-leaves) before people save records.
-6. Under **Admin**, check the certificate, the last backup and the rules, then add [email](docker.md#email) and [Microsoft 365](company-sign-in.md#microsoft-365-entra-id) if you use them. The redirect address of your trial does not work here: add the new one to the app registration.
+6. Under **Admin**, check the certificate, the last backup and the rules, then add [email](docker.md#email), also [through Microsoft 365](microsoft-365-mail.md), and [Microsoft 365](company-sign-in.md#microsoft-365-entra-id) if you use them. The redirect address of your trial does not work here: add the new one to the app registration.
 
 ## 6. Prove that a backup can be restored
 

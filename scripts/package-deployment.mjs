@@ -36,7 +36,13 @@ for (const file of ['compose.server.yaml', 'setup.sh', 'setup.ps1']) {
   copyFileSync(join(source, file), join(output, file));
 }
 copyFileSync('docs/operations/docker.md', join(output, 'README.md'));
-for (const file of ['production.md', 'backup.md', 'company-sign-in.md', 'closed-network.md']) {
+for (const file of [
+  'production.md',
+  'backup.md',
+  'company-sign-in.md',
+  'closed-network.md',
+  'microsoft-365-mail.md',
+]) {
   copyFileSync(join('docs/operations', file), join(output, file));
 }
 copyFileSync('LICENSE', join(output, 'LICENSE'));

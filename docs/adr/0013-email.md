@@ -16,7 +16,11 @@ Administrators hand over invitation codes by themselves, and people do not notic
 6. **People hear about changes to their account**: master password, recovery code, recovery, second factors, a used backup code, and a correct master password with a wrong second factor or without the required company account. Notices contain no links, because messages that ask people to sign in are what phishing looks like.
 7. **Notices follow the event log.** They exist only for changes that happened, survive a restart, and are tried for up to a day. Each one waits for itself, so a full mailbox delays nobody else. One person gets twenty in an hour at most, and one an hour about repeated failures.
 
+8. **Signing in as an application** (OAuth 2.0 client credentials, `XOAUTH2`), added on 2026-12-27, because Microsoft 365 is ending passwords for SMTP. The secret goes only to the encrypted address of the provider, without following redirects, and the token only to the mail server. The token is fetched for each round and never stored. A stored secret is not used after the provider, application or mail server changed. The log names numbers of errors and never their text.
+
 ## Alternatives
+
+- *Microsoft Graph for sending.* No SMTP, but works with one company only, and its permission covers all mailboxes unless restricted.
 
 - *Calling the mail server from each function.* Easy to forget, and a message could be sent for a change that was rolled back.
 - *Recovery by email.* Would let whoever controls the mailbox or the server open a vault. Ruled out by the encryption.

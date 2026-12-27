@@ -122,7 +122,7 @@ See [sign in with company accounts](company-sign-in.md) for Microsoft Entra ID a
 
 ## Email
 
-Optional, under **Admin → Email**. With a mail server, Cyphrnex sends invitations and tells people when their password, recovery code or second factors change. It connects with encryption only and saves the settings after a test message to you was accepted. A mail server with an internal certificate authority needs `certs/ca.crt`, see [company accounts](company-sign-in.md).
+Optional, under **Admin → Email**. With a mail server, Cyphrnex sends invitations and tells people when their password, recovery code or second factors change. It connects with encryption only and saves the settings after a test message to you was accepted. A mail server with an internal certificate authority needs `certs/ca.crt`, see [company accounts](company-sign-in.md). For Microsoft 365, follow [these steps](microsoft-365-mail.md): passwords do not work there much longer.
 
 Links to organizations are never sent by the server, because they contain a secret that it must not know.
 

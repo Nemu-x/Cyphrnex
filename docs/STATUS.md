@@ -34,7 +34,7 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | Encrypted export | yes | yes | Opened with the program `age` |
 | Import from Psono, Bitwarden, KeePass, CSV, Google Authenticator | Synthetic files | | **No file written by the real programs** |
 | Certificates: own ones as files or in the administration, requests for an authority, ACME over HTTP or Cloudflare | An authority made with OpenSSL, Pebble and a stand-in for Cloudflare | | **Neither Let's Encrypt nor Cloudflare** |
-| Email, also a warning before a certificate expires | Synthetic server | | **No real mail server** |
+| Email, also a warning before a certificate expires, also as an application for Microsoft 365 | Synthetic server and provider | | **No real mail server, no Microsoft 365** |
 | Health, readiness, figures for monitoring | yes | | Format accepted by `promtool` of Prometheus 3.8 |
 | Backup and restore | yes | | |
 | Web vault, installable, opens offline | Chromium | Firefox, version 0.1 | No phones, no Safari |
@@ -80,7 +80,7 @@ The plan of 2026-12-27 names four priorities. *Done* means written, tested autom
 | 1 | Networks without internet | Done, [guide](operations/closed-network.md). The bundle starts on a server without any network |
 | 1 | Backup and restore, event logs, monitoring | Done |
 | 1 | Psono with folders and rights | Folders: done. Rights: missing, needs a test installation |
-| 1 | Microsoft 365 | [Instructions](operations/company-sign-in.md#microsoft-365-entra-id) done. Real sign-in: needs the owner |
+| 1 | Microsoft 365 | Instructions for [signing in](operations/company-sign-in.md#microsoft-365-entra-id) and [email](operations/microsoft-365-mail.md) done. Trying them for real: needs the owner |
 | 2 | Chrome | Done, except the permission dialog |
 | 2 | Firefox | Written, **not tested** |
 | 2 | Desktop: locking together with Windows | Missing |
