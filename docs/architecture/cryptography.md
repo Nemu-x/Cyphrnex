@@ -1,6 +1,6 @@
 # Cryptographic design, version 1
 
-Status: **accepted**, 2026-12-26, not externally reviewed. `crates/crypto` implements the formats, key wrapping, records, sealing of collection keys and the recovery code; `crates/protocol` and `crates/client` add OPAQUE with Argon2id. Organization recovery is not implemented. Decisions and alternatives: [ADR 0005](../adr/0005-cryptographic-design.md), for organizations [ADR 0009](../adr/0009-teams.md). An external cryptographic review is required before real secrets are stored.
+Status: **accepted**, 2026-12-26, not externally reviewed. `crates/crypto` implements the formats, key wrapping, records, sealing of collection keys and the recovery code; `crates/protocol` and `crates/client` add OPAQUE with Argon2id. Organization recovery is not implemented. Decisions and alternatives: [ADR 0005](../adr/0005-cryptographic-design.md), for organizations [ADR 0009](../adr/0009-teams.md), for files [ADR 0018](../adr/0018-attachments.md). An external cryptographic review is required before real secrets are stored.
 
 ## Building blocks
 
@@ -58,7 +58,7 @@ The server releases ciphertext only after OPAQUE has succeeded. A stolen corpora
 Each installation holds one OPAQUE server setup.
 
 - A stolen database **without** this secret does not allow password guessing. It is therefore stored outside the database.
-- **If it is lost, no master password can unlock anything.** Only recovery codes and enrolled organization recovery still work.
+- **If it is lost, no master password can unlock anything.** Only recovery codes still work.
 
 Backups must include it, encrypted, and a restore test must unlock a test account. This is the main operational cost of OPAQUE.
 
@@ -66,7 +66,7 @@ Backups must include it, encrypted, and a restore test must unlock a test accoun
 
 **Personal recovery code** (default). 160 random bits in Base32 with a checksum. It opens the account key and forces a new master password and a new code. The key and a separate proof are both derived from the code. The server stores only the SHA-256 hash of the proof, so it can require a valid code and limit attempts. Without the password and the code, a personal vault is lost.
 
-**Organization recovery** (off by default).
+**Organization recovery** (off by default). **Designed, not implemented:** today nobody but the person can restore access.
 
 1. An owner enables it. The client creates a recovery key pair and seals the private key to named recovery officers.
 2. Every affected member sees who the officers are and enrols explicitly. Only then is their account key sealed to the recovery public key.
@@ -87,6 +87,10 @@ An officer who completes a recovery **can read the member's personal vault**, an
 The signature stops the server from inventing or altering records. Whether that member *was allowed to write* at the time still depends on the server.
 
 **What the server can read**: account names and email addresses, organization and group names, roles and grants, identifiers, timestamps, revisions, approximate sizes and who changed what. Client-side search needs all accessible records on the device, which is acceptable for the intended sizes.
+
+## Files
+
+A file of a record is encrypted with [age](https://age-encryption.org/v1) (X25519, HKDF-SHA256, ChaCha20-Poly1305 in parts of 64 KiB) for a key pair of its own. The private key, the name, the length and the SHA-256 hash of the encrypted file stand in the encrypted and signed content of the record. Whoever reads the record can open the file, and the server cannot exchange it. Records with files use document version 2, which older clients refuse to open. A move into another collection encrypts the files again with new keys. The server sees number, approximate size, time and uploader of files. Files were exchanged with the program `age` in both directions. See [ADR 0018](../adr/0018-attachments.md).
 
 ## Sharing
 

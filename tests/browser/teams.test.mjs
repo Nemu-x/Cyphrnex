@@ -5,6 +5,8 @@ import { chromium } from 'playwright-core';
 import { administer, collectProblems, createAccount, newEmail, signIn, url } from './helpers.mjs';
 
 const secret = 'synthetic-shared-secret';
+const fileContent = 'synthetic content of a file';
+const largest = Buffer.alloc(25 * 1024 * 1024, 'synthetic ');
 
 test('a team shares records', { timeout: 120_000 }, async (t) => {
   const browser = await chromium.launch({ channel: 'chromium' });
@@ -120,9 +122,59 @@ test('a team shares records', { timeout: 120_000 }, async (t) => {
     await screenshot(reader, 'team-reader');
   });
 
+  await t.test('share files, up to the largest allowed', async () => {
+    const { page } = owner;
+    await click(page, 'Admin');
+    const rule = page.getByLabel('Largest file of a record in MB. 0 allows no files');
+    // Rules reach a vault when it is unlocked.
+    const allow = async (limit) => {
+      await rule.fill(limit);
+      await page
+        .getByRole('form', { name: 'Rules for everyone' })
+        .getByRole('button', { name: 'Save' })
+        .click();
+      await page.getByText('Saved. The rules apply at the next sign-in.').waitFor();
+    };
+    await allow('25');
+    await click(page, 'Lock');
+    await administer(page);
+    await page.locator('.nav-secondary').getByRole('button', { name, exact: true }).click();
+    await page.getByRole('button', { name: /^Shared portal/ }).click();
+    await click(page, 'Edit');
+    const input = page.locator('input[type=file][multiple]');
+    await input.setInputFiles([
+      { name: 'Ключ сервера.pem', mimeType: 'text/html', buffer: Buffer.from(fileContent) },
+      { name: 'largest.bin', mimeType: 'application/octet-stream', buffer: largest },
+    ]);
+    await input.setInputFiles({
+      name: 'larger.bin',
+      mimeType: '',
+      buffer: Buffer.alloc(largest.length + 1),
+    });
+    await page.getByText('Larger than 25 MB and not added: larger.bin').waitFor();
+    await click(page, 'Save');
+    await page.getByRole('region', { name: 'Files' }).waitFor({ timeout: 60_000 });
+    await screenshot(page, 'files');
+    await click(page, 'Admin');
+    await allow('10');
+
+    await refresh(member.page);
+    await member.page.getByRole('button', { name: /^Shared portal/ }).click();
+    for (const [file, content] of [
+      ['Ключ сервера.pem', Buffer.from(fileContent)],
+      ['largest.bin', largest],
+    ]) {
+      const download = member.page.waitForEvent('download', { timeout: 60_000 });
+      await click(member.page, `Save ${file}`);
+      const saved = await download;
+      assert.equal(saved.suggestedFilename(), file);
+      assert.ok(content.equals(await readFile(await saved.path())), file);
+    }
+  });
+
   await t.test('withdraw access and mark what was seen', async () => {
     const { page } = owner;
-    // The collection is still open from before.
+    await manage(page);
     await click(page, `Remove ${email}`);
     await click(page, 'Save access');
     await page.getByText('Saved.').waitFor();
@@ -134,6 +186,78 @@ test('a team shares records', { timeout: 120_000 }, async (t) => {
     await refresh(former);
     await former.getByText('Your vault is empty.').waitFor();
     assert.equal(await former.getByRole('button', { name: /Shared portal/ }).count(), 0);
+  });
+
+  await t.test('change, move and erase several records', async () => {
+    const { page } = owner;
+    await click(page, 'All items');
+    for (const title of [`${name} one`, `${name} two`]) {
+      await click(page, 'Add record');
+      await page.getByLabel('Title').fill(title);
+      await page.getByLabel('Password', { exact: true }).fill(secret);
+      await click(page, 'Save');
+      await page.getByRole('heading', { name: title }).waitFor();
+    }
+    const select = async () => {
+      await click(page, 'Select several');
+      await page.getByRole('checkbox', { name: 'Select all shown' }).check();
+      await page.getByText('2 records selected').waitFor();
+    };
+    await page.getByLabel('Search vault').fill(`title:"${name}"`);
+    await select();
+    await screenshot(page, 'bulk');
+    await click(page, 'Tags…');
+    await page.getByLabel('Add this tag').fill('bulk');
+    await click(page, 'Apply');
+    await select();
+    await click(page, 'Move…');
+    await page
+      .getByRole('combobox', { name: 'Move to another collection' })
+      .selectOption({ label: `${name} / ${name}` });
+    await click(page, 'Move');
+    await click(page, 'Select several');
+
+    // Another session of the same person sees the copies with their content.
+    await click(page, 'Lock');
+    await administer(page);
+    await page.locator('.nav-secondary').getByRole('button', { name, exact: true }).click();
+    await page.getByLabel('Search vault').fill('tag:bulk');
+    await page.getByRole('button', { name: `${name} one` }).click();
+    await click(page, 'Show Password');
+    await page.getByText(secret).waitFor();
+    await click(page, 'Filter and sort');
+    await screenshot(page, 'search-filter');
+    await click(page, 'Filter and sort');
+    await select();
+    await click(page, 'Move to trash');
+    await page.getByText('No matching items').waitFor();
+    // The originals are there as well.
+    await click(page, 'Trash');
+    await page.getByLabel('Search vault').fill(`tag:bulk title:"${name}"`);
+    await click(page, 'Select several');
+    await page.getByRole('checkbox', { name: 'Select all shown' }).check();
+    await page.getByText('4 records selected').waitFor();
+    await click(page, 'Delete now');
+    await click(page, 'Delete permanently');
+    await page
+      .getByRole('status')
+      .filter({ hasText: /trash is empty/ })
+      .waitFor();
+    await page.getByLabel('Search vault').fill('');
+  });
+
+  await t.test('forbid exports', async () => {
+    const { page } = owner;
+    await click(page, 'Organizations');
+    const choice = page.getByLabel('Organization', { exact: true });
+    if (await choice.count()) await choice.selectOption({ label: name });
+    await section(page, 'General');
+    await page.getByLabel('Who may export records').selectOption('nobody');
+    await click(page, 'Save rule');
+    await page.getByRole('button', { name: 'Save rule', disabled: true }).waitFor();
+    await click(page, 'Import and export');
+    // Reading stays possible, saving a file does not.
+    await page.getByRole('checkbox', { name: `${name} / ${name}`, disabled: true }).waitFor();
   });
 
   await t.test('export the event log', async () => {

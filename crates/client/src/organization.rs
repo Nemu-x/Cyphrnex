@@ -11,8 +11,8 @@ use cyphrnex_crypto::{
 };
 use cyphrnex_protocol::{
     self as protocol, AcceptInvitation, Bytes, ConfirmMember, CreateCollection, CreateOrganization,
-    GiveKeys, InvitationDetails, InviteMember, Joining, KeyFor, OpenInvitation, RenameCollection,
-    ReplaceKey, ReportKey, Role, SealedKey, SharedCollection, normalize_email,
+    ExportRule, GiveKeys, InvitationDetails, InviteMember, Joining, KeyFor, OpenInvitation,
+    RenameCollection, ReplaceKey, ReportKey, Role, SealedKey, SharedCollection, normalize_email,
 };
 use cyphrnex_vault::{ExposeSecret, SecretString};
 use data_encoding::BASE64URL_NOPAD;
@@ -30,6 +30,7 @@ use crate::{
 pub(crate) struct OpenOrganization {
     name: String,
     role: Role,
+    pub(crate) export_rule: ExportRule,
     key: SigningPublicKey,
     /// Certified keys of each account, the newest last.
     identities: HashMap<Uuid, Vec<Identity>>,
@@ -72,6 +73,8 @@ pub struct OrganizationSummary {
     pub name: String,
     /// Role of this account.
     pub role: Role,
+    /// Who may export records.
+    pub export_rule: ExportRule,
     /// Collections whose key somebody still has to hand over.
     pub waiting: u32,
     /// Everyone with certified keys, also former members.
@@ -264,6 +267,7 @@ impl Vault {
         let mut open = OpenOrganization {
             name: organization.name.clone(),
             role: organization.role,
+            export_rule: organization.export_rule,
             key,
             identities,
             waiting: organization.waiting,
@@ -418,6 +422,7 @@ impl Vault {
                     id,
                     name: open.name.clone(),
                     role: open.role,
+                    export_rule: open.export_rule,
                     waiting: open.waiting,
                     people,
                     lacking,

@@ -1,7 +1,7 @@
 //! Rules that administrators set for the whole server.
 
 use axum::{Json, extract::State, http::StatusCode};
-use cyphrnex_protocol::Policies;
+use cyphrnex_protocol::{MAX_ATTACHMENT_MIB, Policies};
 use sqlx::{PgConnection, Row};
 
 use crate::{
@@ -27,6 +27,8 @@ pub(crate) async fn load(connection: &mut PgConnection) -> Result<Policies, ApiE
         history_limit: unsigned(row.try_get("history_limit")?)?,
         event_days: unsigned(row.try_get("event_days")?)?,
         company_sign_in_required: row.try_get("company_sign_in_required")?,
+        attachment_mib: unsigned(row.try_get("attachment_mib")?)?,
+        attachment_space_mib: unsigned(row.try_get("attachment_space_mib")?)?,
     })
 }
 
@@ -48,7 +50,9 @@ pub(crate) async fn change(
         && (1..=480).contains(&body.max_lock_minutes)
         && (1..=3650).contains(&body.trash_days)
         && body.history_limit <= 100
-        && (1..=3650).contains(&body.event_days);
+        && (1..=3650).contains(&body.event_days)
+        && body.attachment_mib <= MAX_ATTACHMENT_MIB
+        && (1..=102_400).contains(&body.attachment_space_mib);
     if !valid {
         return Err(ApiError::BadRequest);
     }
@@ -57,7 +61,7 @@ pub(crate) async fn change(
     sqlx::query(
         "UPDATE policies SET second_factor_required = $1, min_password_length = $2,
             max_lock_minutes = $3, trash_days = $4, history_limit = $5, event_days = $6,
-            company_sign_in_required = $7",
+            company_sign_in_required = $7, attachment_mib = $8, attachment_space_mib = $9",
     )
     .bind(body.second_factor_required)
     .bind(number(body.min_password_length)?)
@@ -66,6 +70,8 @@ pub(crate) async fn change(
     .bind(number(body.history_limit)?)
     .bind(number(body.event_days)?)
     .bind(body.company_sign_in_required)
+    .bind(number(body.attachment_mib)?)
+    .bind(number(body.attachment_space_mib)?)
     .execute(&mut *transaction)
     .await?;
     Event::by(administrator.id(), Kind::PoliciesChanged)

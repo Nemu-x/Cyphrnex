@@ -31,6 +31,7 @@ function collection(id: string, name: string, extra: Partial<CollectionSummary> 
     name,
     writes: true,
     shares: true,
+    exports: true,
     outdated: false,
     ...extra,
   };
@@ -92,6 +93,7 @@ function teamVault(
     id: 'org',
     name: 'Example Ltd',
     role,
+    exportRule: 'everyone',
     waiting: 0,
     people: details.members.map(({ account, email }) => ({ account, email })),
     lacking,
@@ -418,4 +420,15 @@ it('has no detectable accessibility violations', { timeout: 20_000 }, async () =
     }
     expect((await axe.run(document.body, options)).violations).toEqual([]);
   }
+});
+
+it('lets administrators decide who may export', async () => {
+  const setExportRule = vi.fn(() => Promise.resolve());
+  const user = await open('General', teamVault({ setExportRule }));
+  expect(button('Save rule')).toHaveProperty('disabled', true);
+  await user.selectOptions(screen.getByLabelText('Who may export records'), 'nobody');
+  await user.click(button('Save rule'));
+  await vi.waitFor(() => {
+    expect(setExportRule).toHaveBeenCalledWith('nobody');
+  });
 });

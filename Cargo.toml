@@ -18,13 +18,15 @@ cyphrnex-protocol = { path = "crates/protocol" }
 cyphrnex-server = { path = "crates/server" }
 cyphrnex-vault = { path = "crates/vault" }
 
-# The format of the encrypted export, the same as for backups.
-age = { version = "0.13.0", default-features = false }
+# The format of the encrypted export and of attachments, the same as for backups. "legacy" are
+# X25519 keys.
+age = { version = "0.13.0", default-features = false, features = ["legacy"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
 csv = "1.4.0"
 data-encoding = "2.11.1"
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
+futures-util = { version = "0.3.34", default-features = false }
 getrandom = "0.4.4"
 hkdf = "0.13.0"
 hpke = { version = "0.15.3", default-features = false, features = ["alloc", "chacha", "getrandom", "x25519"] }

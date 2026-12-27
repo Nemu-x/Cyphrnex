@@ -6,6 +6,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- Change, move, restore or erase several records at once
+- Files in records, encrypted on the device, up to 25 MB each. Administrators set limits or switch them off
+- A bundle for servers without a public release, and [instructions](docs/operations/production.md) from a trial to a server
+- PostgreSQL 18.7
+- Search with words like `tag:work`, `has:code` or `-is:favorite`, filters and sorting
+- Own templates: records with the tag `template`
+- Rule of an organization about who may export its records
+- Warning by email before a certificate expires
+- Optional figures for monitoring in the format of Prometheus
+- The extension fills in one-time codes that a page does not mark as such, also into single digits
 - Desktop application for Windows and Linux, prepared for macOS: the web vault with its own code instead of code from the server, tray icon, shortcuts, clipboard kept out of the history of the system. Private builds only
 - Browser extension: save logins, update passwords, generate passwords and fill them into a page, use a record for another website, refresh
 - Connect the browser extension with a code from the web vault, also with passkeys and required company accounts

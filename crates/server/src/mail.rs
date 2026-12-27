@@ -50,6 +50,8 @@ enum Text {
     BackupCodeUsed,
     ConnectionCodeUsed,
     CompanySignInMissing,
+    CertificateExpires,
+    CertificateExpired,
 }
 
 impl Text {
@@ -120,6 +122,24 @@ impl Text {
                 "Someone entered your master password correctly, but did not sign in with your \
                  company account first. This also happens if you forget that step.",
             ),
+            (MailLanguage::En, Self::CertificateExpires) => (
+                "The certificate of your vault expires soon",
+                "Nobody can open the vault any more after this time, unless the certificate is \
+                 replaced:",
+            ),
+            (MailLanguage::En, Self::CertificateExpired) => (
+                "The certificate of your vault has expired",
+                "Browsers and applications refuse to open the vault, because its certificate \
+                 expired:",
+            ),
+            (MailLanguage::Ru, Self::CertificateExpires) => (
+                "Сертификат вашего хранилища скоро истечёт",
+                "После этого времени хранилище никто не откроет, если не заменить сертификат:",
+            ),
+            (MailLanguage::Ru, Self::CertificateExpired) => (
+                "Сертификат вашего хранилища истёк",
+                "Браузеры и приложения не открывают хранилище, потому что его сертификат истёк:",
+            ),
             (MailLanguage::Ru, Self::Test) => (
                 "Почта работает",
                 "Это проверка. Cyphrnex может отправлять письма через этот сервер.",
@@ -175,6 +195,14 @@ impl Text {
     const fn advice(self, language: MailLanguage) -> &'static str {
         match (language, self) {
             (_, Self::Test) => "",
+            (MailLanguage::En, Self::CertificateExpires | Self::CertificateExpired) => {
+                "Certificates of your own have to be replaced on the server. If Cyphrnex gets them \
+                 itself, its log says why that failed."
+            }
+            (MailLanguage::Ru, Self::CertificateExpires | Self::CertificateExpired) => {
+                "Собственный сертификат нужно заменить на сервере. Если Cyphrnex получает \
+                 сертификаты сам, причина сбоя есть в его журнале."
+            }
             (MailLanguage::En, Self::Invitation) => {
                 "Nobody will ever ask you for your master password by email."
             }
@@ -591,6 +619,73 @@ pub async fn send_notices(state: &AppState) -> Result<(), sqlx::Error> {
             .execute(&state.pool)
             .await?;
     }
+    Ok(())
+}
+
+/// Tells every administrator once per certificate and urgency. Whoever could not be reached
+/// is tried again the next time.
+pub async fn warn_about_certificate(
+    state: &AppState,
+    expires_at: i64,
+    urgency: i16,
+) -> Result<(), sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT a.id, a.email,
+            to_char(to_timestamp($1) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS at
+         FROM accounts a
+         WHERE a.administrator AND NOT a.disabled AND NOT EXISTS (
+            SELECT 1 FROM certificate_notices n
+            WHERE n.account_id = a.id AND n.expires_at = to_timestamp($1) AND n.urgency >= $2)
+         ORDER BY a.id",
+    )
+    .bind(expires_at)
+    .bind(urgency)
+    .fetch_all(&state.pool)
+    .await?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let mailer = match Mailer::load(state).await {
+        Ok(Some(mailer)) => mailer,
+        Ok(None) => return Ok(()),
+        Err(_) => {
+            tracing::error!("the settings for email are not usable");
+            return Ok(());
+        }
+    };
+    let text = if urgency >= 3 {
+        Text::CertificateExpired
+    } else {
+        Text::CertificateExpires
+    };
+    let host = state
+        .origin
+        .split_once("://")
+        .map_or(&*state.origin, |(_, host)| host);
+    for row in &rows {
+        let email: String = row.try_get("email")?;
+        let time: String = row.try_get("at")?;
+        let result = mailer
+            .send(&email, text, &format!("{host}: {time} UTC"))
+            .await;
+        note(&state.pool, result.is_err()).await;
+        if result.is_err() {
+            tracing::warn!("a warning about the certificate could not be sent");
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO certificate_notices (account_id, expires_at, urgency)
+             VALUES ($1, to_timestamp($2), $3) ON CONFLICT DO NOTHING",
+        )
+        .bind(row.try_get::<Uuid, _>("id")?)
+        .bind(expires_at)
+        .bind(urgency)
+        .execute(&state.pool)
+        .await?;
+    }
+    sqlx::query("DELETE FROM certificate_notices WHERE expires_at < now() - interval '1 year'")
+        .execute(&state.pool)
+        .await?;
     Ok(())
 }
 

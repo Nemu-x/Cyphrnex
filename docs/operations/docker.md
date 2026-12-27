@@ -3,7 +3,7 @@
 > [!WARNING]
 > Experimental and not reviewed externally. Do not store real secrets.
 
-Two containers: `cyphrnex` (API server, web vault and Nginx) and `postgres`. You need Docker with Compose 2.24 or later. The files are in `deploy/docker`, and in the `docker` archive of each release. Run all commands from that directory.
+Two containers: `cyphrnex` (API server, web vault and Nginx) and `postgres`. You need Docker with Compose 2.24 or later. The files are in `deploy/docker`, and in the `docker` archive of each release. For a server with real use, follow [from a trial to a server](production.md). Run all commands from that directory.
 
 ## Try it on this computer
 
@@ -30,13 +30,13 @@ Stop with `docker compose down`. Adding `--volumes` also **deletes all data**.
 
 1. Put the certificate chain into `certs/tls.crt` and the key into `certs/tls.key`. The container runs as user 101, which must be able to read both.
 2. Add the public address to `.env`: `CYPHRNEX_ORIGIN=https://vault.example.com`
-3. Start with both files:
+3. Start with both files. To keep commands short and never forget the second one, add `COMPOSE_FILE=compose.yaml:compose.server.yaml` to `.env` instead:
 
    ```sh
    docker compose -f compose.yaml -f compose.server.yaml up --detach --wait
    ```
 
-After replacing the certificate, run `docker compose restart cyphrnex`. This mode makes no request to the internet. **Admin** shows until when the certificate is valid, and warns two weeks before.
+After replacing the certificate, run `docker compose restart cyphrnex`. This mode makes no request to the internet. **Admin** shows until when the certificate is valid, and warns two weeks before. With [email](#email), administrators also get a message two weeks before, two days before, and when it expired.
 
 ### Automatic certificates
 
@@ -93,6 +93,7 @@ This is the address that Cyphrnex sees, the first value of the lines in `docker 
 | `CYPHRNEX_ACME_CHALLENGE` | `http` or `cloudflare` | `http` |
 | `CYPHRNEX_CLOUDFLARE_TOKEN` | Only for `cloudflare` | none |
 | `CYPHRNEX_LOG` | Log filter, for example `debug` | `info` |
+| `CYPHRNEX_METRICS_TOKEN` | Lets a [monitoring system](#monitoring) read figures. At least 32 characters | none, monitoring is closed |
 | `CYPHRNEX_BACKUP_…` | See [backups](backup.md) | backups are off |
 
 ## Company accounts
@@ -104,6 +105,32 @@ See [sign in with company accounts](company-sign-in.md) for Microsoft Entra ID a
 Optional, under **Admin → Email**. With a mail server, Cyphrnex sends invitations and tells people when their password, recovery code or second factors change. It connects with encryption only and saves the settings after a test message to you was accepted. A mail server with an internal certificate authority needs `certs/ca.crt`, see [company accounts](company-sign-in.md).
 
 Links to organizations are never sent by the server, because they contain a secret that it must not know.
+
+## Monitoring
+
+`/api/health/live` says whether the server runs, `/api/health/ready` whether it reaches the database. Both work without a session.
+
+For figures in the format of Prometheus, set `CYPHRNEX_METRICS_TOKEN` in `.env`, for example to the output of `openssl rand -hex 32`, and start again:
+
+```yaml
+scrape_configs:
+  - job_name: cyphrnex
+    scheme: https
+    metrics_path: /api/metrics
+    authorization:
+      credentials_file: /etc/prometheus/cyphrnex-token
+    static_configs:
+      - targets: [vault.example.com]
+```
+
+| Figure | Worth an alarm |
+| --- | --- |
+| `cyphrnex_backup_failed`, `cyphrnex_certificate_failed`, `cyphrnex_mail_failed` | when `1` |
+| `cyphrnex_backup_latest_timestamp_seconds` | when older than expected |
+| `cyphrnex_certificate_expires_timestamp_seconds` | when less than two weeks away |
+| `cyphrnex_database_bytes`, `cyphrnex_accounts`, `cyphrnex_accounts_disabled`, `cyphrnex_sessions`, `cyphrnex_info` | |
+
+Figures about backups, certificates and email exist only if you use these functions. They name nobody and contain nothing from a vault. Nothing is ever sent anywhere: monitoring has to ask.
 
 ## When no administrator can sign in
 
@@ -127,7 +154,7 @@ The master password stays necessary. Administrators have to set up a new factor 
 
 ## Back up and restore
 
-See [backups](backup.md). They are off until you add a public key to `.env`. **Set them up before you depend on the vault.**
+See [backups](backup.md). They are off until you add a public key to `.env`. They contain the files of records, so every backup grows with them. **Set them up before you depend on the vault.**
 
 ## Update
 

@@ -155,6 +155,7 @@ async fn rules_can_require_a_second_factor(pool: PgPool) {
         let mut policies = json!({
             "secondFactorRequired": true, "minPasswordLength": 14, "maxLockMinutes": 15,
             "trashDays": 7, "historyLimit": 3, "eventDays": 365, "companySignInRequired": false,
+            "attachmentMib": 5, "attachmentSpaceMib": 100,
         });
         for (key, value) in change.as_object().unwrap() {
             policies[key] = value.clone();
@@ -175,6 +176,8 @@ async fn rules_can_require_a_second_factor(pool: PgPool) {
         json!({"minPasswordLength": 11}),
         json!({"maxLockMinutes": 0}),
         json!({"trashDays": 0}),
+        json!({"attachmentMib": 26}),
+        json!({"attachmentSpaceMib": 0}),
         json!({"historyLimit": 101, "eventDays": 365, "companySignInRequired": false}),
     ] {
         admin

@@ -5,6 +5,7 @@
 //! this crate, which hands out single secrets only on request.
 
 mod account;
+mod attachment;
 mod error;
 mod health;
 mod import;
@@ -13,6 +14,7 @@ mod qr;
 mod vault;
 
 pub use account::{PasswordChange, Recovery, Registration, SignIn, Unlock, renew_recovery_code};
+pub use attachment::{AttachmentSummary, SealedFile};
 pub use cyphrnex_migration::ParseError;
 pub use cyphrnex_protocol as protocol;
 pub use cyphrnex_vault::{
@@ -26,8 +28,8 @@ pub use import::{
 pub use organization::{Invitation, NewInvitation, OrganizationSummary, Person, Request, Upkeep};
 pub use qr::{QrDrawing, draw_qr_code, read_qr_codes};
 pub use vault::{
-    CollectionSummary, Draft, DraftField, DraftOtp, FieldSummary, HistoryView, LoadReport,
-    OtpSummary, PreparedSave, Revision, Summary, Vault,
+    Change, CollectionSummary, Draft, DraftAttachment, DraftField, DraftOtp, FieldSummary,
+    HistoryView, LoadReport, OtpSummary, PreparedSave, Revision, Summary, Vault,
 };
 
 /// The `otpauth://` links in the texts of QR codes, and the number of entries that cannot be

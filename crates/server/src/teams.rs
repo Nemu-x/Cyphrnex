@@ -7,7 +7,11 @@ use cyphrnex_protocol::{
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use crate::{access::role_from, error::ApiError, vault::unsigned};
+use crate::{
+    access::{export_rule_from, role_from},
+    error::ApiError,
+    vault::unsigned,
+};
 
 /// Collections the account may read and has the key of.
 pub(crate) async fn shared_collections(
@@ -109,7 +113,7 @@ pub(crate) async fn organizations(
     account: Uuid,
 ) -> Result<Vec<Organization>, ApiError> {
     let rows = sqlx::query(
-        "SELECT o.id, o.name, o.wrapped_signing_key, m.role, m.pin,
+        "SELECT o.id, o.name, o.wrapped_signing_key, o.export_rule, m.role, m.pin,
             (SELECT count(*) FROM effective_access a
              WHERE a.organization_id = o.id AND a.account_id = $1 AND NOT EXISTS (
                 SELECT 1 FROM collection_keys k
@@ -135,6 +139,7 @@ pub(crate) async fn organizations(
             id,
             name: row.try_get("name")?,
             role,
+            export_rule: export_rule_from(row.try_get("export_rule")?)?,
             pin: Bytes(row.try_get("pin")?),
             certificates: certificates(connection, id).await?,
             waiting: unsigned(row.try_get("waiting")?)?,

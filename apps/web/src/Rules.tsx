@@ -15,6 +15,8 @@ const limits = {
   trashDays: [1, 3650],
   historyLimit: [0, 100],
   eventDays: [1, 3650],
+  attachmentMib: [0, 25],
+  attachmentSpaceMib: [1, 102_400],
 } as const;
 const limitNames = Object.keys(limits) as (keyof typeof limits)[];
 

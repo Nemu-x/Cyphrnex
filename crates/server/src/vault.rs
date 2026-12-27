@@ -6,8 +6,8 @@ use axum::{
     http::StatusCode,
 };
 use cyphrnex_protocol::{
-    AddRecords, Bytes, Collection, History, MAX_BATCH, MoveRecord, Record, SaveRecord,
-    TrashRecords, Vault,
+    AddRecords, Bytes, Collection, History, MAX_BATCH, MoveOne, MoveRecord, MoveRecords, Record,
+    SaveRecord, TrashRecords, TrashedRecords, Vault,
 };
 use serde::Deserialize;
 use sqlx::{
@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::{
     AppState,
     access::{Collection as Access, Member},
+    attachments,
     error::ApiError,
     events::{Event, Kind},
     teams,
@@ -153,25 +154,40 @@ pub(crate) async fn add(
     State(state): State<AppState>,
     account: Member,
     Path(collection): Path<Uuid>,
-    Json(mut body): Json<AddRecords>,
+    Json(body): Json<AddRecords>,
 ) -> Result<StatusCode, ApiError> {
-    check_batch(body.records.len())?;
     if body.records.iter().any(|new| new.body.revision != 1) {
         return Err(ApiError::BadRequest);
     }
+    store_several(&state, &account, collection, body).await
+}
+
+/// Changes several records, each based on its present revision.
+pub(crate) async fn change_several(
+    State(state): State<AppState>,
+    account: Member,
+    Path(collection): Path<Uuid>,
+    Json(body): Json<AddRecords>,
+) -> Result<StatusCode, ApiError> {
+    if body.records.iter().any(|old| old.body.revision < 2) {
+        return Err(ApiError::BadRequest);
+    }
+    store_several(&state, &account, collection, body).await
+}
+
+async fn store_several(
+    state: &AppState,
+    account: &Member,
+    collection: Uuid,
+    mut body: AddRecords,
+) -> Result<StatusCode, ApiError> {
+    check_batch(body.records.len())?;
     // Always the same order, so that two requests never wait for each other.
-    body.records.sort_unstable_by_key(|new| new.record);
+    body.records.sort_unstable_by_key(|one| one.record);
     let mut transaction = state.pool.begin().await?;
-    let collection = Access::to_write(&mut transaction, &account, collection).await?;
-    for new in body.records {
-        store(
-            &mut transaction,
-            &account,
-            &collection,
-            new.record,
-            new.body,
-        )
-        .await?;
+    let collection = Access::to_write(&mut transaction, account, collection).await?;
+    for one in body.records {
+        store(&mut transaction, account, &collection, one.record, one.body).await?;
     }
     transaction.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -251,14 +267,20 @@ async fn store(
     if result.rows_affected() == 0 {
         return Err(ApiError::Conflict);
     }
-    sqlx::query(
+    let files = body.attachments;
+    attachments::attach(&mut *transaction, collection, record, revision, files).await?;
+    for query in [
         "DELETE FROM record_revisions
          WHERE record_id = $1 AND revision < $2 - (SELECT history_limit FROM policies)",
-    )
-    .bind(record)
-    .bind(revision)
-    .execute(&mut *transaction)
-    .await?;
+        "DELETE FROM record_attachments
+         WHERE record_id = $1 AND revision < $2 - (SELECT history_limit FROM policies)",
+    ] {
+        sqlx::query(query)
+            .bind(record)
+            .bind(revision)
+            .execute(&mut *transaction)
+            .await?;
+    }
     let kind = if revision == 1 {
         Kind::RecordCreated
     } else {
@@ -273,25 +295,51 @@ pub(crate) async fn relocate(
     State(state): State<AppState>,
     account: Member,
     Path((collection, record)): Path<(Uuid, Uuid)>,
-    Json(body): Json<MoveRecord>,
+    Json(to): Json<MoveRecord>,
 ) -> Result<StatusCode, ApiError> {
-    if body.copy.revision != 1 || body.collection == collection {
+    let one = MoveOne {
+        original: record,
+        to,
+    };
+    relocate_all(&state, &account, collection, vec![one]).await
+}
+
+pub(crate) async fn relocate_several(
+    State(state): State<AppState>,
+    account: Member,
+    Path(collection): Path<Uuid>,
+    Json(body): Json<MoveRecords>,
+) -> Result<StatusCode, ApiError> {
+    relocate_all(&state, &account, collection, body.moves).await
+}
+
+async fn relocate_all(
+    state: &AppState,
+    account: &Member,
+    collection: Uuid,
+    mut moves: Vec<MoveOne>,
+) -> Result<StatusCode, ApiError> {
+    check_batch(moves.len())?;
+    let target = moves[0].to.collection;
+    let valid = target != collection
+        && moves
+            .iter()
+            .all(|one| one.to.copy.revision == 1 && one.to.collection == target);
+    if !valid {
         return Err(ApiError::BadRequest);
     }
+    // Always the same order, so that two requests never wait for each other.
+    moves.sort_unstable_by_key(|one| one.original);
     let mut transaction = state.pool.begin().await?;
-    let source = Access::to_write(&mut transaction, &account, collection).await?;
-    let target = Access::to_write(&mut transaction, &account, body.collection).await?;
-    let revision = i64::try_from(body.revision).map_err(|_| ApiError::BadRequest)?;
-    trash(&mut transaction, &source, record, revision).await?;
-    log(
-        &mut transaction,
-        &account,
-        Kind::RecordMoved,
-        &source,
-        record,
-    )
-    .await?;
-    store(&mut transaction, &account, &target, body.record, body.copy).await?;
+    let source = Access::to_write(&mut transaction, account, collection).await?;
+    let target = Access::to_write(&mut transaction, account, target).await?;
+    for MoveOne { original, to } in moves {
+        let revision = i64::try_from(to.revision).map_err(|_| ApiError::BadRequest)?;
+        trash(&mut transaction, &source, original, revision).await?;
+        let kind = Kind::RecordMoved;
+        log(&mut transaction, account, kind, &source, original).await?;
+        store(&mut transaction, account, &target, to.record, to.copy).await?;
+    }
     transaction.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -351,33 +399,67 @@ fn changed(result: &PgQueryResult) -> Result<(), ApiError> {
     }
 }
 
+/// What can happen to a record in the trash.
+#[derive(Clone, Copy)]
+enum Trashed {
+    Restore,
+    /// With its history.
+    Erase,
+}
+
+async fn empty_trash(
+    state: &AppState,
+    account: &Member,
+    collection: Uuid,
+    mut records: Vec<Uuid>,
+    action: Trashed,
+) -> Result<StatusCode, ApiError> {
+    check_batch(records.len())?;
+    // Always the same order, so that two requests never wait for each other.
+    records.sort_unstable();
+    let mut transaction = state.pool.begin().await?;
+    let collection = Access::to_write(&mut transaction, account, collection).await?;
+    let (query, kind) = match action {
+        Trashed::Restore => (
+            "UPDATE records SET deleted_at = NULL
+             WHERE id = $1 AND collection_id = $2 AND deleted_at IS NOT NULL",
+            Kind::RecordRestored,
+        ),
+        Trashed::Erase => (
+            "DELETE FROM records
+             WHERE id = $1 AND collection_id = $2 AND deleted_at IS NOT NULL",
+            Kind::RecordErased,
+        ),
+    };
+    for record in records {
+        let result = sqlx::query(query)
+            .bind(record)
+            .bind(collection.id())
+            .execute(&mut *transaction)
+            .await?;
+        changed(&result)?;
+        log(&mut transaction, account, kind, &collection, record).await?;
+    }
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Takes a record out of the trash.
 pub(crate) async fn restore(
     State(state): State<AppState>,
     account: Member,
     Path((collection, record)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
-    let mut transaction = state.pool.begin().await?;
-    let collection = Access::to_write(&mut transaction, &account, collection).await?;
-    let result = sqlx::query(
-        "UPDATE records SET deleted_at = NULL
-         WHERE id = $1 AND collection_id = $2 AND deleted_at IS NOT NULL",
-    )
-    .bind(record)
-    .bind(collection.id())
-    .execute(&mut *transaction)
-    .await?;
-    changed(&result)?;
-    log(
-        &mut transaction,
-        &account,
-        Kind::RecordRestored,
-        &collection,
-        record,
-    )
-    .await?;
-    transaction.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    empty_trash(&state, &account, collection, vec![record], Trashed::Restore).await
+}
+
+pub(crate) async fn restore_several(
+    State(state): State<AppState>,
+    account: Member,
+    Path(collection): Path<Uuid>,
+    Json(body): Json<TrashedRecords>,
+) -> Result<StatusCode, ApiError> {
+    empty_trash(&state, &account, collection, body.records, Trashed::Restore).await
 }
 
 /// Erases a record that is in the trash, with its history.
@@ -386,26 +468,16 @@ pub(crate) async fn erase(
     account: Member,
     Path((collection, record)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, ApiError> {
-    let mut transaction = state.pool.begin().await?;
-    let collection = Access::to_write(&mut transaction, &account, collection).await?;
-    let result = sqlx::query(
-        "DELETE FROM records WHERE id = $1 AND collection_id = $2 AND deleted_at IS NOT NULL",
-    )
-    .bind(record)
-    .bind(collection.id())
-    .execute(&mut *transaction)
-    .await?;
-    changed(&result)?;
-    log(
-        &mut transaction,
-        &account,
-        Kind::RecordErased,
-        &collection,
-        record,
-    )
-    .await?;
-    transaction.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    empty_trash(&state, &account, collection, vec![record], Trashed::Erase).await
+}
+
+pub(crate) async fn erase_several(
+    State(state): State<AppState>,
+    account: Member,
+    Path(collection): Path<Uuid>,
+    Json(body): Json<TrashedRecords>,
+) -> Result<StatusCode, ApiError> {
+    empty_trash(&state, &account, collection, body.records, Trashed::Erase).await
 }
 
 /// Moves a record to the trash.

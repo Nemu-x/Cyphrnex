@@ -1,6 +1,8 @@
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 
+use uuid::Uuid;
+
 use crate::TotpConfig;
 
 /// The record types a vault can hold.
@@ -53,6 +55,21 @@ pub struct Field {
     pub kind: FieldKind,
 }
 
+/// A file that belongs to a record. Its content is stored on its own, see ADR 0018.
+#[derive(Debug, Clone)]
+pub struct Attachment {
+    /// Names the encrypted file on the server.
+    pub id: Uuid,
+    /// Name of the file.
+    pub name: String,
+    /// Length of the content in bytes.
+    pub size: u64,
+    /// SHA-256 hash of the encrypted file.
+    pub hash: [u8; 32],
+    /// The `AGE-SECRET-KEY-1…` that opens this file and no other.
+    pub key: SecretString,
+}
+
 /// A decrypted vault record.
 #[derive(Debug, Clone)]
 pub struct Item {
@@ -72,4 +89,6 @@ pub struct Item {
     pub favorite: bool,
     /// Free-form notes.
     pub notes: Option<SecretString>,
+    /// Files.
+    pub attachments: Vec<Attachment>,
 }

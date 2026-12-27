@@ -19,6 +19,10 @@ export function Export({ vault }: { vault: OpenVault }) {
   const [status, setStatus] = useState<'working' | 'done' | null>(null);
   const [saved, setSaved] = useState(0);
   const platform = usePlatform();
+  const left = vault
+    .records()
+    .filter((r) => r.deletedAt === null && chosen.includes(r.collection))
+    .reduce((sum, { attachments }) => sum + attachments.length, 0);
 
   async function save() {
     setError('');
@@ -64,6 +68,11 @@ export function Export({ vault }: { vault: OpenVault }) {
       }}
     >
       <p className="hint">{t('export.hint')}</p>
+      {left > 0 && (
+        <p className="error" role="status">
+          {t('export.files', { count: left })}
+        </p>
+      )}
       {collections.length > 1 && (
         <fieldset>
           <legend>{t('organization.collections')}</legend>
@@ -72,6 +81,7 @@ export function Export({ vault }: { vault: OpenVault }) {
               <input
                 type="checkbox"
                 checked={chosen.includes(item.id)}
+                disabled={!item.exports}
                 onChange={(event) => {
                   setChosen(
                     event.target.checked
@@ -83,6 +93,9 @@ export function Export({ vault }: { vault: OpenVault }) {
               {full(item)}
             </label>
           ))}
+          {collections.some((known) => !known.exports) && (
+            <p className="hint">{t('export.refused')}</p>
+          )}
         </fieldset>
       )}
       <SecretInput

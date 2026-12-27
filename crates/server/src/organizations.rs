@@ -12,7 +12,7 @@ use cyphrnex_protocol::{
     AcceptInvitation, AccessChange, AccessReason, ChangeMember, CollectionEntry, CollectionGrant,
     ConfirmMember, CreateOrganization, Grant, Group, InvitationDetails, InviteMember, KeyFor,
     MemberEntry, MemberInvitation, OpenInvitation, OrganizationDetails, Rename, Role,
-    normalize_email,
+    SetExportRule, normalize_email,
 };
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row, postgres::PgRow};
@@ -21,8 +21,8 @@ use uuid::Uuid;
 use crate::{
     AppState,
     access::{
-        Administrator, Approval, Change, Member, Membership, Seen, lock_organization, role_from,
-        role_name,
+        Administrator, Approval, Change, Member, Membership, Seen, export_rule_name,
+        lock_organization, role_from, role_name,
     },
     error::ApiError,
     events::{Event, Kind},
@@ -144,6 +144,34 @@ pub(crate) async fn rename(
     Event::by(member.id, Kind::OrganizationRenamed)
         .organization(organization)
         .name(name)
+        .record(&mut transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Needs the master password: loosening the rule would outlast a stolen session.
+pub(crate) async fn set_export_rule(
+    State(state): State<AppState>,
+    member: Member,
+    _: ConfirmedAccount,
+    Path(organization): Path<Uuid>,
+    Json(body): Json<SetExportRule>,
+) -> Result<StatusCode, ApiError> {
+    let rule = export_rule_name(body.rule);
+    let mut transaction = state.pool.begin().await?;
+    lock_organization(&mut transaction, organization).await?;
+    Membership::load(&mut transaction, &member, organization)
+        .await?
+        .administers()?;
+    sqlx::query("UPDATE organizations SET export_rule = $2 WHERE id = $1")
+        .bind(organization)
+        .bind(rule)
+        .execute(&mut *transaction)
+        .await?;
+    Event::by(member.id, Kind::ExportRuleChanged)
+        .organization(organization)
+        .detail(rule)
         .record(&mut transaction)
         .await?;
     transaction.commit().await?;

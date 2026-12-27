@@ -1,0 +1,68 @@
+# Implementation status
+
+Checked against source, database schema, requests and tests on 2026-12-27, for the branch of 0.8. The [roadmap](ROADMAP.md) says what comes next, [testing](TESTING.md) how things are tested.
+
+**Nothing here was reviewed or tested by anyone outside the project.** The column *Outside* names systems of others that a feature was tried with.
+
+- **Automatic**: tests that run with `node scripts/check.mjs`
+- **By hand**: tried once by a person or in a single run, not repeated
+- **Outside**: a real product or service of somebody else
+
+## Works and is tested
+
+| Feature | Automatic | By hand | Outside |
+| --- | --- | --- | --- |
+| Sign-in with master password (OPAQUE), sessions, limits for guessing | yes | yes | |
+| Recovery code, change of password | yes | | |
+| Authenticator apps, backup codes | yes | | No real app |
+| Passkeys | Virtual ones in Chromium | | No real key or phone |
+| Records, earlier versions, trash, security report, generator | yes | yes | |
+| Changing, moving, erasing several records at once | yes | | |
+| Search language, filters, own templates | yes | | |
+| Files of records: encrypted, up to 25 MiB, with quotas. **Not part of exports** | yes | | Exchanged with the program `age` |
+| Organizations, groups, nested collections, replacement of keys | yes | | |
+| Rule for exports of an organization | yes. Clients follow it, the server cannot enforce it | | |
+| Event logs with filter and export | yes | | |
+| OpenID Connect | Synthetic provider, also a lying one | Settings and the way to the sign-in page of Microsoft | Public description of Entra ID. **No real sign-in** |
+| LDAP and Active Directory | OpenLDAP with attributes of Active Directory | | **No Active Directory** |
+| Encrypted export | yes | yes | Opened with the program `age` |
+| Import from Psono, Bitwarden, KeePass, CSV, Google Authenticator | Synthetic files | | **No file written by the real programs** |
+| Certificates: own ones, ACME over HTTP or Cloudflare | Pebble and a stand-in for Cloudflare | | **Neither Let's Encrypt nor Cloudflare** |
+| Email, also a warning before a certificate expires | Synthetic server | | **No real mail server** |
+| Health, readiness, figures for monitoring | yes | | Format accepted by `promtool` of Prometheus 3.8 |
+| Backup and restore | yes | | |
+| Web vault, installable, opens offline | Chromium | Firefox, version 0.1 | No phones, no Safari |
+| Extension in Chrome | yes, except the permission dialog | | |
+| Desktop on Windows and Linux | yes, with [gaps](operations/desktop.md) | | |
+| Images for AMD64 | yes | | ARM64 only started once |
+
+## Written, but not verified
+
+| Feature | What is missing |
+| --- | --- |
+| Extension in Firefox | Loaded by hand once. Filling in and saving never ran there |
+| Extension in Edge | Never loaded |
+| Desktop on macOS | Never built |
+| Installer for Windows, `.rpm` | Built, never installed |
+| Workflows for checks and releases on GitHub | Never ran, because of the billing |
+
+## Incomplete or missing
+
+| Feature | State |
+| --- | --- |
+| **Organization recovery** | **Designed in [cryptography](architecture/cryptography.md#recovery), not implemented.** Whoever loses master password and recovery code loses the personal vault. No administrator can help |
+| Replacing the account key after a leaked password | Missing, see [roadmap](ROADMAP.md#notes-on-03) |
+| Deleting accounts by administrators | Missing. Accounts can be disabled |
+| Shares and rights from Psono | A library computes effective rights, but nothing reads them from a real installation |
+| Groups of a directory as groups or roles here | Missing on purpose, see [ADR 0011](adr/0011-directories.md) |
+| Uploading certificates in the administration | Missing. Files are placed in a folder |
+| Forms with several steps in the extension | Username, password and code are each filled after a click. The extension does not continue by itself, because it only gets access to a page after a click |
+| Locking the desktop application together with the system | Missing |
+| SAML, Safari, native mobile applications | After the first beta |
+
+## Checks of this review
+
+- No placeholders, unfinished functions or stand-ins in shipped code. Stand-ins for the server exist only in tests.
+- Every address of the server asks for a session except 16 that work before signing in, and the figures for monitoring, which have a token of their own. A test reads the list from the source, so a new address cannot be forgotten (`routes.rs` in `crates/e2e/tests/e2e`). It also covers people who are no administrators and those who still lack a required second factor.
+- Every request for organizations and collections is tried with every role, see the [matrix](architecture/authorization-model.md#who-may-do-what).
+- The security architecture said that OpenID Connect and LDAP did not exist. Corrected. That organization recovery is missing stood in one sentence of the cryptographic design only, and is now said wherever it matters.

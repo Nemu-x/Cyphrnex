@@ -5,10 +5,12 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod attachments;
 mod attempts;
 mod audit_04;
 mod authorization;
 mod basics;
+mod bulk;
 mod company;
 mod connection;
 mod directory;
@@ -17,8 +19,10 @@ mod history;
 mod hostile_members;
 mod import;
 mod mail;
+mod metrics;
 mod password;
 mod review;
+mod routes;
 mod teams;
 mod upgrade;
 
@@ -65,6 +69,7 @@ pub(crate) fn config(secret_file: PathBuf) -> Config {
         tls: None,
         backups: None,
         backup_hours: Some(24),
+        metrics_token: None,
     }
 }
 

@@ -4,7 +4,19 @@ use uuid::Uuid;
 
 use crate::{Bytes, password::KdfParams};
 
-/// How many records one request may add or move to the trash.
+/// Files of one record.
+pub const MAX_ATTACHMENTS: usize = 20;
+
+/// Largest file that administrators can allow, in MiB.
+pub const MAX_ATTACHMENT_MIB: u32 = 25;
+
+/// Length of an encrypted file: a header, and 16 bytes for each 64 KiB.
+#[must_use]
+pub const fn encrypted_length(size: u64) -> u64 {
+    size.saturating_add(size / 4096).saturating_add(1024)
+}
+
+/// How many records one request may add, change, move or delete.
 pub const MAX_BATCH: usize = 100;
 
 /// Trims and lowercases an email address, or returns `None` if it cannot be one.
@@ -42,6 +54,19 @@ pub enum Role {
     Administrator,
     /// Manages everything, including other owners.
     Owner,
+}
+
+/// Who may export records of an organization. Clients follow it. The server cannot enforce
+/// it, because whoever reads a record can also copy it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExportRule {
+    /// Everyone, what they can read.
+    Everyone,
+    /// People who manage access to a collection, for that one.
+    Managers,
+    /// Nobody.
+    Nobody,
 }
 
 /// A text that is never shown when debugging, and erased from memory after use.
@@ -409,6 +434,10 @@ messages! {
         event_days: u32,
         /// Whether everyone except administrators must also sign in at the company.
         company_sign_in_required: bool,
+        /// Largest file in MiB. No files at all with 0.
+        attachment_mib: u32,
+        /// Space for the files of each collection in MiB.
+        attachment_space_mib: u32,
     }
 
     /// Facts about the installation.
@@ -679,6 +708,8 @@ messages! {
         name: String,
         /// Role of this account.
         role: Role,
+        /// Who may export.
+        export_rule: ExportRule,
         /// Public key of the organization, encrypted by this account when it joined.
         pin: Bytes,
         /// Whose keys are whose, also of former members.
@@ -1098,17 +1129,44 @@ messages! {
         copy: SaveRecord,
     }
 
-    /// Adds several new records to a collection: all of them, or none.
+    /// Moves several records of a collection into another one: all of them, or none.
+    MoveRecords {
+        /// At most [`MAX_BATCH`], all with the same target.
+        moves: Vec<MoveOne>,
+    }
+
+    /// One of several records to move.
+    MoveOne {
+        /// The original.
+        original: Uuid,
+        /// Where it goes.
+        to: MoveRecord,
+    }
+
+    /// Names several records of a collection that are in the trash.
+    TrashedRecords {
+        /// At most [`MAX_BATCH`].
+        records: Vec<Uuid>,
+    }
+
+    /// Changes who may export records of an organization.
+    SetExportRule {
+        /// The new rule.
+        rule: ExportRule,
+    }
+
+    /// Stores several records of a collection: all of them, or none. Either all are new, or
+    /// all are changed.
     AddRecords {
         /// At most [`MAX_BATCH`].
         records: Vec<AddRecord>,
     }
 
-    /// One of several new records.
+    /// One of several records to store.
     AddRecord {
         /// Its identifier.
         record: Uuid,
-        /// The first revision.
+        /// The first revision, or the next one of a changed record.
         body: SaveRecord,
     }
 
@@ -1161,6 +1219,15 @@ messages! {
         /// One more than the stored revision, or 1 for a new record.
         revision: u64,
         /// Encrypted and signed content.
+        data: Bytes,
+        /// Encrypted files that this revision uses. The content names them as well.
+        #[serde(default)]
+        attachments: Vec<Uuid>,
+    }
+
+    /// An encrypted file, see ADR 0018.
+    AttachmentData {
+        /// In the format of `age`.
         data: Bytes,
     }
 }

@@ -3,6 +3,7 @@
 
 use std::{fs, sync::PoisonError, time::Duration};
 
+use percent_encoding::percent_decode_str;
 use serde::Serialize;
 use tauri::{
     AppHandle, State,
@@ -116,7 +117,7 @@ pub(crate) async fn save_file(
         .headers()
         .get("x-name")
         .and_then(|name| name.to_str().ok())
-        .map(file_name)
+        .map(|name| file_name(&percent_decode_str(name).decode_utf8_lossy()))
         .unwrap_or_default();
     let content = Zeroizing::new(content.clone());
     let chosen = tauri::async_runtime::spawn_blocking(move || {
@@ -138,10 +139,12 @@ pub(crate) async fn save_file(
 fn file_name(name: &str) -> String {
     let safe: String = name
         .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-        .take(100)
+        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ' | '(' | ')'))
         .collect();
-    safe.trim_start_matches('.').to_owned()
+    let safe = safe.trim_matches(['.', ' ']);
+    let length = safe.chars().count();
+    // The ending says what kind of file it is.
+    safe.chars().skip(length.saturating_sub(150)).collect()
 }
 
 /// Opens the chosen server in the browser. The window cannot name another address.
@@ -200,6 +203,8 @@ mod tests {
             ("../../.ssh/authorized_keys", "sshauthorized_keys"),
             ("C:\\Windows\\x.dll", "CWindowsx.dll"),
             ("..", ""),
+            ("Ключ сервера (1).pem", "Ключ сервера (1).pem"),
+            ("a\u{202e}fdp.exe", "afdp.exe"),
         ] {
             let safe = file_name(name);
             assert!(!safe.contains(['/', '\\', ':']) && !safe.starts_with('.'));

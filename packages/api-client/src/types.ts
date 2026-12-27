@@ -17,6 +17,14 @@ export const recordKinds = [
 export type RecordKind = (typeof recordKinds)[number];
 
 /** Everything a list may show. Concealed values are absent. */
+/** A file of a record, without its content. */
+export interface Attachment {
+  id: string;
+  name: string;
+  /** In bytes. */
+  size: number;
+}
+
 export interface RecordSummary {
   id: string;
   /** Which state of the record this is. */
@@ -30,6 +38,7 @@ export interface RecordSummary {
   fields: { name: string; concealed: boolean; value: string | null }[];
   otps: { issuer: string; account: string; period: number }[];
   hasNotes: boolean;
+  attachments: Attachment[];
   /** Seconds since 1970, as claimed by the server. */
   updatedAt: number;
   /** Set while the record is in the trash. */
@@ -43,6 +52,7 @@ export interface RecordHistory {
   rejected: number;
   revealField(revision: number, index: number): string;
   revealNotes(revision: number): string;
+  openFile(revision: number, file: string): Promise<Blob>;
   /** Saves an earlier revision as the new current one. */
   restore(revision: number): Promise<void>;
   close(): void;
@@ -78,6 +88,13 @@ export interface PassphraseRules {
   number: boolean;
 }
 
+/** One change of several records. Everything else about them stays. */
+export interface BulkChange {
+  favorite?: boolean;
+  addTags?: string[];
+  removeTags?: string[];
+}
+
 /** `keep` refers to a position in the stored record whose value stays unchanged. */
 export interface RecordDraft {
   id: string | null;
@@ -94,6 +111,8 @@ export interface RecordDraft {
   otps: { keep?: number; secret?: string; issuer?: string; account?: string }[];
   /** Null keeps the stored notes. */
   notes: string | null;
+  /** Stored files to keep. Without it, all of them. */
+  keepFiles?: string[];
 }
 
 export interface OtpCode {
@@ -128,6 +147,10 @@ export interface Policies {
   eventDays: number;
   /** Everyone except administrators must also sign in at the company. */
   companySignInRequired: boolean;
+  /** Largest file in MiB. No files at all with 0. */
+  attachmentMib: number;
+  /** Space for the files of each collection in MiB. */
+  attachmentSpaceMib: number;
 }
 
 /** How to find people in a directory (LDAP, Active Directory). */
@@ -206,14 +229,21 @@ export interface CollectionSummary {
   writes: boolean;
   /** Whether access can be managed. */
   shares: boolean;
+  /** Whether the organization allows to export the records. */
+  exports: boolean;
   /** Someone who lost access still knows the key. Only known to those who share. */
   outdated: boolean;
 }
+
+/** Who may export records of an organization. */
+export const exportRules = ['everyone', 'managers', 'nobody'] as const;
+export type ExportRule = (typeof exportRules)[number];
 
 export interface OrganizationSummary {
   id: string;
   name: string;
   role: Role;
+  exportRule: ExportRule;
   /** Collections whose key somebody still has to hand over. */
   waiting: number;
   /** Everyone whose keys were certified, also former members. */
@@ -319,6 +349,8 @@ export interface Organization {
   details(): Promise<OrganizationDetails>;
   events: LoadEvents;
   rename(name: string): Promise<void>;
+  /** Needs the master password again. */
+  setExportRule(rule: ExportRule): Promise<void>;
   /** Deletes all collections and records. Needs the master password again. */
   remove(): Promise<void>;
   /** Returns the link for the invited person. It cannot be shown again. */
@@ -562,11 +594,21 @@ export interface OpenVault {
   otpCode(record: string, index: number, now: number): OtpCode;
   /** Also hands keys to people who are waiting for them. */
   reload(): Promise<void>;
-  save(draft: RecordDraft): Promise<string>;
+  /** Encrypts and uploads new files first. */
+  save(draft: RecordDraft, newFiles?: File[]): Promise<string>;
+  /** Fetches, verifies and decrypts a file. */
+  openFile(record: string, file: string): Promise<Blob>;
   /** Moves a record to the trash. */
   remove(record: string): Promise<void>;
   /** Moves several records to the trash. */
   removeSeveral(records: string[]): Promise<void>;
+  /** Takes several records out of the trash. */
+  restoreSeveral(records: string[]): Promise<void>;
+  /** Deletes several records in the trash for good. */
+  eraseSeveral(records: string[]): Promise<void>;
+  changeSeveral(records: string[], change: BulkChange): Promise<void>;
+  /** Copies several records into another collection. The originals go to the trash. */
+  moveSeveral(records: string[], collection: string): Promise<void>;
   /** Reads a file of another program, or an export, which needs its passphrase. */
   openImport(file: Blob, passphrase?: string): Promise<ImportFile>;
   /** Reads the texts of QR codes with authenticators. */

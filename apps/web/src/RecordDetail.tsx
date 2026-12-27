@@ -9,6 +9,7 @@ import { useTranslation } from '@cyphrnex/i18n';
 import { IconButton } from '@cyphrnex/ui';
 import { RecordFields, useCollectionNames } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
+import { Files } from './Files.tsx';
 import { History } from './History.tsx';
 import { OtpTransfer } from './OtpTransfer.tsx';
 import { useFormat } from './useFormat.ts';
@@ -129,6 +130,7 @@ export function RecordDetail({ vault, record, onBack, onEdit, onChanged, onRemov
       </p>
       {!canWrite && <p className="hint">{t('vault.readOnly')}</p>}
       <RecordFields vault={vault} record={record} />
+      <Files record={record} open={(file) => vault.openFile(record.id, file)} />
       <p className="hint">{t('vault.changed', { time: date(record.updatedAt) })}</p>
       {deletedAt === null &&
         (showingHistory ? (

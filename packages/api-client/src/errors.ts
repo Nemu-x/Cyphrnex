@@ -46,6 +46,7 @@ export const errorCodes = [
   'registrationClosed',
   'repeatedParameter',
   'secondFactorRequired',
+  'storageFull',
   'tooLarge',
   'tooManyAttempts',
   'unauthenticated',

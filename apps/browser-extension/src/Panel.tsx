@@ -4,6 +4,7 @@ import { Icon, IconButton } from '@cyphrnex/ui';
 import {
   activeRecords,
   filterRecords,
+  isTemplate,
   SearchField,
   subtitleOf,
   templates,
@@ -57,7 +58,9 @@ export function Panel({ vault, onLock }: Props) {
   useAutoLock(onLock, Math.min(LOCK_MINUTES, vault.policies.maxLockMinutes));
 
   const visible = filterRecords(records, { by: 'all' }, query);
-  const matches = page ? records.filter((record) => belongsTo(record, page.origin)) : [];
+  const matches = page
+    ? records.filter((record) => !isTemplate(record) && belongsTo(record, page.origin))
+    : [];
   const selected = records.find((record) => record.id === selectedId);
   const writable = new Set(
     vault

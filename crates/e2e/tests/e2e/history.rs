@@ -82,6 +82,8 @@ async fn earlier_revisions_can_be_read_and_restored(pool: PgPool) {
         history_limit,
         event_days: 365,
         company_sign_in_required: false,
+        attachment_mib: 10,
+        attachment_space_mib: 1024,
     };
     let revisions = || async {
         let history: History = alice.call(Method::GET, &path, &()).await.json();

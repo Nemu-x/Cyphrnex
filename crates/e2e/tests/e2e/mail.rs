@@ -14,7 +14,11 @@ use axum::{
     http::{Method, StatusCode},
 };
 use cyphrnex_client::protocol::{Invitation, MailState};
-use cyphrnex_server::{AppState, mail::send_notices, router};
+use cyphrnex_server::{
+    AppState,
+    mail::{send_notices, warn_about_certificate},
+    router,
+};
 use data_encoding::BASE64;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -403,4 +407,43 @@ async fn people_hear_about_changes_to_their_account(pool: PgPool) {
     done(&setting.admin.change(account, false, true).await);
     setting.send_notices().await;
     assert!(setting.post.take().is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn administrators_hear_about_an_expiring_certificate(pool: PgPool) {
+    const SOON: i64 = 4_102_444_800; // 2100-01-01
+    let setting = Setting::new(pool, true).await;
+    let alice = Browser::new(&setting.app);
+    alice.register("alice@example.com", PASSWORD).await;
+    let warn = async |expires_at, urgency| {
+        warn_about_certificate(&setting.state, expires_at, urgency)
+            .await
+            .unwrap();
+        setting.post.take()
+    };
+    // Without a mail server nothing happens, and nothing counts as sent.
+    assert!(warn(SOON, 1).await.is_empty());
+    done(&setting.configure(json!({}), Some(MAIL_PASSWORD)).await);
+    setting.post.take();
+
+    // The mail server is away for a while.
+    setting.post.is_busy.store(true, Ordering::Relaxed);
+    assert!(warn(SOON, 1).await.is_empty());
+    assert!(setting.mail().await.failed);
+    setting.post.is_busy.store(false, Ordering::Relaxed);
+
+    // Only administrators, and once.
+    let [message] = warn(SOON, 1).await.try_into().unwrap();
+    assert!(message.contains(&format!("To: {ADMIN}")), "{message}");
+    assert!(message.contains("expires soon"), "{message}");
+    assert!(message.contains("2100-01-01 00:00 UTC"), "{message}");
+    assert!(!message.contains("http"), "no links: {message}");
+    assert!(warn(SOON, 1).await.is_empty());
+
+    // It becomes more urgent, or there is another certificate.
+    assert_eq!(warn(SOON, 2).await.len(), 1);
+    let [message] = warn(SOON, 3).await.try_into().unwrap();
+    assert!(message.contains("has expired"), "{message}");
+    assert!(warn(SOON, 3).await.is_empty());
+    assert_eq!(warn(SOON + 1, 1).await.len(), 1);
 }

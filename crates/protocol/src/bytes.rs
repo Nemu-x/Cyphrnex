@@ -17,9 +17,19 @@ impl AsRef<[u8]> for Bytes {
     }
 }
 
+/// In parts, because the library refuses more than 8 MiB at once where addresses have 32 bits,
+/// as in a browser. Parts of three bytes join without a trace.
+fn encode(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for part in bytes.chunks(3 << 20) {
+        BASE64URL_NOPAD.encode_append(part, &mut text);
+    }
+    text
+}
+
 impl Serialize for Bytes {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&BASE64URL_NOPAD.encode(&self.0))
+        serializer.serialize_str(&encode(&self.0))
     }
 }
 
@@ -31,5 +41,18 @@ impl<'de> Deserialize<'de> for Bytes {
             .map(Self)
             // The message must not repeat the input.
             .map_err(|_| D::Error::custom("invalid base64url"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parts_join_without_a_trace() {
+        for length in [0, 1, (3 << 20) - 1, 3 << 20, (3 << 20) + 1, (6 << 20) + 2] {
+            let bytes: Vec<u8> = (0..length).map(|n: u32| n.to_le_bytes()[1]).collect();
+            assert!(encode(&bytes) == BASE64URL_NOPAD.encode(&bytes), "{length}");
+        }
     }
 }

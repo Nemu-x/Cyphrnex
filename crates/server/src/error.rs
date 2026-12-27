@@ -45,6 +45,10 @@ pub(crate) enum ApiError {
     /// Records or collections would be lost.
     NotEmpty,
     Conflict,
+    /// Larger than the rules allow.
+    FileTooLarge,
+    /// The files of a collection have no more space.
+    StorageFull,
     TooManyAttempts,
     Internal,
 }
@@ -71,6 +75,8 @@ impl ApiError {
             Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             Self::LastOwner => (StatusCode::CONFLICT, "lastOwner"),
             Self::LastManager => (StatusCode::CONFLICT, "lastManager"),
+            Self::FileTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "fileTooLarge"),
+            Self::StorageFull => (StatusCode::CONFLICT, "storageFull"),
             Self::NotEmpty => (StatusCode::CONFLICT, "notEmpty"),
             Self::LastAdministrator => (StatusCode::CONFLICT, "lastAdministrator"),
             Self::Conflict => (StatusCode::CONFLICT, "conflict"),

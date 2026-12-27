@@ -136,6 +136,14 @@ export const en = {
     good: 'Strength: good',
     strong: 'Strength: strong',
   },
+  files: {
+    title: 'Files',
+    add: 'Add files',
+    hint: 'Encrypted on this device, up to {{limit}} MB each. The server sees neither names nor contents.',
+    tooLarge: 'Larger than {{limit}} MB and not added: {{names}}',
+    download: 'Save {{name}}',
+    remove: 'Remove {{name}}',
+  },
   history: {
     show: 'Show earlier versions',
     title: 'Earlier versions',
@@ -217,6 +225,44 @@ export const en = {
     rejected_other:
       '{{count}} items could not be verified and are hidden. The server returned modified or outdated data.',
   },
+  search: {
+    filter: 'Filter and sort',
+    order: 'Order',
+    name: 'By name',
+    newest: 'Last changed first',
+    oldest: 'Longest unchanged first',
+    withCode: 'With one-time codes',
+    withFile: 'With files',
+    withoutCode: 'Without one-time codes',
+    withNotes: 'With notes',
+    old: 'Not changed for a year',
+    hint: 'In the search field, all words have to match. Also possible: "exact words", tag:work, user:alice, url:example, title:mail, type:server, is:favorite, older:90 (days). A minus excludes: -tag:work.',
+  },
+  bulk: {
+    start: 'Select several',
+    end: 'End selection',
+    all: 'Select all shown',
+    title: 'Selected records',
+    count_one: '{{count}} record selected',
+    count_other: '{{count}} records selected',
+    trash: 'Move to trash',
+    move: 'Move…',
+    tag: 'Tags…',
+    favorite: 'Mark as favorite',
+    unfavorite: 'Remove from favorites',
+    addTag: 'Add this tag',
+    removeTag: 'Remove a tag',
+    apply: 'Apply',
+    eraseQuestion_one: 'Delete {{count}} record and its earlier versions? This cannot be undone.',
+    eraseQuestion_other:
+      'Delete {{count}} records and their earlier versions? This cannot be undone.',
+    failed: '{{reason}} Some of the records may have been changed already.',
+  },
+  exportRule: {
+    everyone: 'Everyone, what they can read',
+    managers: 'Only people who manage access to a collection',
+    nobody: 'Nobody',
+  },
   kind: {
     websiteLogin: 'Website logins',
     applicationLogin: 'Application logins',
@@ -265,6 +311,10 @@ export const en = {
     title: 'Title',
     urls: 'Websites, one per line',
     tags: 'Tags, separated by commas',
+    template: 'Your template',
+    noTemplate: 'None',
+    templateHint:
+      'A record with the tag “template” is offered as a template for new records. Concealed values are not copied from it.',
     unchanged: 'Unchanged',
     fieldName: 'Field name',
     fieldValue: 'Value',
@@ -361,6 +411,8 @@ export const en = {
     trashDays: 'Days until records in the trash are deleted for good',
     historyLimit: 'Earlier versions kept for each record',
     eventDays: 'Days until events are deleted from the log',
+    attachmentMib: 'Largest file of a record in MB. 0 allows no files',
+    attachmentSpaceMib: 'Space for the files of each vault and collection, in MB',
     companySignInRequired:
       'Require the company account in addition to the master password. Administrators can always sign in without it, so that they can repair the connection.',
     rulesSaved: 'Saved. The rules apply at the next sign-in.',
@@ -432,6 +484,10 @@ export const en = {
     manageAccess: 'Manage',
     noShareRight:
       'You see who has access, but only people who manage this collection can change it.',
+    exportRule: 'Who may export records',
+    exportSubmit: 'Save rule',
+    exportHint:
+      'Applies to encrypted exports in Cyphrnex. It does not stop anyone from copying what they can read.',
     renameSubmit: 'Rename',
     access: 'Access',
     grantee: 'Person or group',
@@ -564,6 +620,7 @@ export const en = {
     organizationCreated: 'Organization created',
     organizationDeleted: 'Organization deleted',
     organizationRenamed: 'Organization renamed',
+    exportRuleChanged: 'Rule for exports changed',
     memberInvited: 'Member invited',
     memberInvitationWithdrawn: 'Invitation withdrawn',
     invitationAccepted: 'Invitation accepted',
@@ -790,10 +847,14 @@ export const en = {
     incomplete_one: '{{count}} record could not be verified and is not in the file.',
     incomplete_other: '{{count}} records could not be verified and are not in the file.',
     title: 'Encrypted export',
+    files_one: '{{count}} file is not part of the export. Save it from its record.',
+    files_other: '{{count}} files are not part of the export. Save them from their records.',
     hint: 'Saves all records in one file, encrypted with a passphrase. You can import it on any Cyphrnex server, and open it with the free program age. Records in the trash and earlier versions are not included.',
     passphrase: 'Passphrase for the file',
     passphraseHint:
       'Choose one that you use nowhere else, for example several random words. Without it nobody can open the file.',
+    refused:
+      'An organization does not allow you to export the collections that cannot be selected.',
     repeat: 'Repeat the passphrase',
     passphrasesDiffer: 'The two passphrases differ.',
     passphraseWeak: 'This passphrase is easy to guess. Use several random words.',
@@ -808,6 +869,8 @@ export const en = {
     encryptedFile:
       'This file is encrypted by the other program. Export it there without encryption, or as described above.',
     fileTooLarge: 'The file is too large or contains too much.',
+    storageFull:
+      'There is no more space for files here. Delete some, or ask an administrator for more. Files that were deleted for good free their space within a day.',
     passphraseNeeded: 'This file needs its passphrase.',
     unknownFormat: 'The format of this file is not supported.',
     wrongPassphrase: 'The passphrase is wrong, or the file is damaged.',

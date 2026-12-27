@@ -65,7 +65,7 @@ pub(crate) async fn state(
         })
 }
 
-async fn read(backups: &Backups, now: SystemTime) -> io::Result<BackupState> {
+pub(crate) async fn read(backups: &Backups, now: SystemTime) -> io::Result<BackupState> {
     let mut state = BackupState {
         enabled: true,
         latest_at: None,

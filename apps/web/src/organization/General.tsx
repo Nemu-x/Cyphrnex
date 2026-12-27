@@ -1,3 +1,4 @@
+import { exportRules } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { useId, useState } from 'react';
 import { useConfirmed } from '../useConfirmed.tsx';
@@ -8,6 +9,7 @@ export function General({ vault, organization, server, onChanged }: SectionProps
   const { t } = useTranslation();
   const id = useId();
   const [name, setName] = useState(organization.name);
+  const [rule, setRule] = useState(organization.exportRule);
   const [asking, setAsking] = useState<'leave' | 'remove' | null>(null);
   const { run, busy, status } = useConfirmed(vault.security);
   const administers = organization.role === 'administrator' || organization.role === 'owner';
@@ -46,6 +48,41 @@ export function General({ vault, organization, server, onChanged }: SectionProps
           </div>
           <button type="submit" className="secondary" disabled={busy}>
             {t('organization.renameSubmit')}
+          </button>
+        </form>
+      )}
+      {administers && (
+        <form
+          className="form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            perform(() => server.setExportRule(rule));
+          }}
+        >
+          <div className="form-field">
+            <label htmlFor={`${id}-export`}>{t('organization.exportRule')}</label>
+            <select
+              id={`${id}-export`}
+              value={rule}
+              onChange={(event) => {
+                const next = exportRules.find((known) => known === event.target.value);
+                if (next) setRule(next);
+              }}
+            >
+              {exportRules.map((known) => (
+                <option key={known} value={known}>
+                  {t(`exportRule.${known}`)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <p className="hint">{t('organization.exportHint')}</p>
+          <button
+            type="submit"
+            className="secondary"
+            disabled={busy || rule === organization.exportRule}
+          >
+            {t('organization.exportSubmit')}
           </button>
         </form>
       )}

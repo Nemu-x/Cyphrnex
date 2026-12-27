@@ -8,6 +8,7 @@ export { isMultiline, templates } from './kinds.ts';
 export { OtpRow } from './OtpRow.tsx';
 export { RecordFields } from './RecordFields.tsx';
 export { SecondFactorForm } from './SecondFactorForm.tsx';
+export { splitQuery, toggleTerm } from './search.ts';
 export { SearchField } from './SearchField.tsx';
 export { SecretInput } from './SecretInput.tsx';
 export { UnlockForm } from './UnlockForm.tsx';

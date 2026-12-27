@@ -1,15 +1,15 @@
 # Roadmap
 
-Updated 2026-12-27. Everything is experimental. **Do not store real secrets.**
+Updated 2026-12-27. Everything is experimental. **Do not store real secrets.** What was tested how: [implementation status](STATUS.md).
 
 ## What works today
 
 | Area | State |
 | --- | --- |
-| Accounts | OPAQUE sign-in, recovery code, change of password and code, list of sessions. No deletion of accounts by administrators |
+| Accounts | OPAQUE sign-in, recovery code, change of password and code, list of sessions. **No recovery through the organization**, no deletion of accounts by administrators |
 | Second factors | Authenticator apps, passkeys, backup codes. Required for administrators, optionally for everyone. Reset by administrators |
 | Administration | First administrator at the first start, invitations, disabling accounts, rules, state of the backups, commands for emergencies |
-| Personal vault | Twelve record types with own fields, notes, tags, websites and one-time codes. Earlier versions, trash, generator, security report. **No attachments** |
+| Personal vault | Twelve record types with own fields, notes, tags, websites and one-time codes. Earlier versions, trash, generator, security report, own templates, search with filters, changes of several records at once. Encrypted files, which exports do not contain |
 | Import and export | Psono, Bitwarden, KeePass (XML), CSV, QR codes and own exports, with preview, comparison, verification and undo. Export encrypted with a passphrase. **Importers tested with synthetic files only.** Shares and rights of Psono are not carried over |
 | Company accounts | OpenID Connect or a directory (LDAP, Active Directory) in addition to the master password, optionally required, optionally with creation of accounts. Disables accounts of people who left the directory. **Tested with a synthetic provider and OpenLDAP only** |
 | Teams | Organizations with roles, invitations by link, groups, nested collections with inherited or own lists, inspection of access with reasons, preview before anyone gains access, automatic handover and replacement of keys, moving records, event log with filter and export |
@@ -38,12 +38,21 @@ Each milestone ends with something that can be started and tried locally in Dock
 | **0.5 Migration** | Psono with dry run and comparison of rights, Bitwarden, CSV, KeePass, encrypted export. Camera and several QR codes at once, showing a QR code again | Done, except reading shares and rights from Psono, which needs [details](#decisions-needed) |
 | **0.6 Clients** | Extension saves and updates logins, generates passwords, is ready for the stores. Stricter web app | Done. Nothing submitted to a store |
 | **0.7 Desktop** | Windows, macOS, Linux with Tauri | Done for Windows and Linux. macOS needs a Mac or paid minutes, see [decisions](#decisions-needed) |
-| **0.8 Completeness** | Encrypted attachments, bulk changes, templates, export rules, search. Designs for sending, emergency access, stored passkeys, command line, SCIM and webhooks | |
+| **0.8 Completeness** | Encrypted attachments, bulk changes, templates, export rules, search. Designs for sending, emergency access, stored passkeys, command line, SCIM and webhooks | Done, except the designs, which moved behind 0.9 |
 | **0.9 Hardening** | Complete review, clean-room run of all functions, [release readiness](RELEASE-READINESS.md) | |
 | **1.0.0-beta.1** | First public release, only with the approval of the owner | |
 | **1.0** | After an external cryptographic review and security audit | |
 
 Safari and native mobile applications follow later. Phones use the installable web app.
+
+## Notes on 0.8
+
+- Changes of several records are encrypted on the device and stored in batches of up to 100, each completely or not at all.
+- Templates of people are ordinary records with the tag `template` or `шаблон`. They are encrypted and shared like any other record, and concealed values are never copied from them.
+- Files: [ADR 0018](adr/0018-attachments.md). Encrypted on the device, stored in PostgreSQL and part of every backup. Administrators limit the size of a file and the space of each vault and collection.
+- The [internal review](architecture/audit-0.8.md) found nothing of high severity. Two findings of medium severity were fixed before the merge.
+- Search runs on the device. Words like `tag:`, `has:` or `older:` are explained next to the filter.
+- An organization can limit exports to people who manage a collection, or forbid them. Its [limits](architecture/authorization-model.md#who-may-do-what) are explained in the interface.
 
 ## Notes on 0.7
 
@@ -64,7 +73,7 @@ Safari and native mobile applications follow later. Phones use the installable w
 
 - Decisions: [ADR 0015](adr/0015-import-and-export.md). Instructions: [import and export](migration/README.md).
 - **Not included: shares and rights of Psono.** Its export does not contain them. People choose a collection for each folder instead, so access is never widened silently, see [Psono](migration/psono.md#moving-a-team-today).
-- Not included: attachments (0.8), passkeys of other programs, `.kdbx` files, dates of creation and change.
+- Not included: files, passkeys of other programs, `.kdbx` files, dates of creation and change.
 - New requests add up to 100 records at once or move them to the trash. Bulk changes in 0.8 will use them.
 
 ## Notes on 0.4
@@ -98,6 +107,7 @@ Safari and native mobile applications follow later. Phones use the installable w
 
 | Decision | Blocks |
 | --- | --- |
+| Whether organization recovery belongs in the first beta | Help for people who lost both password and recovery code |
 | Fix the billing of GitHub Actions, or publish the repository | Automatic checks, the release workflow |
 | Publish the repository or buy GitHub Pro | Enforcing the [branch rules](operations/releases.md#branch-rules), free verifiable build attestations |
 | A Mac with Xcode, or approval for paid minutes on GitHub | Building and testing the desktop application for macOS |

@@ -1,6 +1,6 @@
 import { drawQrCode, Import, type Vault } from '@cyphrnex/client-core';
 import { CodedError, errorCode } from './errors.ts';
-import { nextFrame, type Request, type Send } from './send.ts';
+import { nextFrame, type Send } from './send.ts';
 import type {
   ImportChoice,
   ImportFile,
@@ -179,17 +179,6 @@ export function createTransfer(vault: Vault, send: Send, reload: () => Promise<v
     openCodes(texts: string[]): ImportFile {
       checkLock();
       return wrap(Import.fromCodes(JSON.stringify(texts)));
-    },
-
-    async removeSeveral(records: string[]) {
-      const requests = JSON.parse(vault.trashRequests(JSON.stringify(records))) as Request[];
-      for (const { method, path, body } of requests) {
-        await send(method, path, JSON.stringify(body));
-        checkLock();
-        for (const { record } of (body as { records: { record: string }[] }).records) {
-          vault.markDeleted(record, Date.now());
-        }
-      }
     },
 
     async exportRecords(collections: string[], passphrase: string): Promise<Blob> {

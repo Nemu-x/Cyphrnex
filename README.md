@@ -25,7 +25,7 @@ Then open <http://localhost:8088> and create the administrator with the setup co
 
 ## Documentation
 
-- [Roadmap and current state](docs/ROADMAP.md)
+- [Roadmap and current state](docs/ROADMAP.md), [implementation status](docs/STATUS.md)
 - [Product specification](docs/PRODUCT-SPEC.md)
 - [Architecture](docs/ARCHITECTURE.md), [testing](docs/TESTING.md), [release readiness](docs/RELEASE-READINESS.md)
 - [Architecture decisions](docs/adr/README.md)

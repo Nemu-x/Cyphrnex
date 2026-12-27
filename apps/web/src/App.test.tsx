@@ -624,7 +624,7 @@ describe('vault', () => {
       expect(document.activeElement).toBe(screen.getByRole('searchbox'));
     });
     // Add record, refresh, first record.
-    for (let stop = 0; stop < 3; stop++) await user.tab();
+    for (let stop = 0; stop < 5; stop++) await user.tab();
     await user.keyboard('{ArrowDown}{Enter}');
     expect(screen.getByRole('heading', { level: 1, name: 'Grafana' })).toBeTruthy();
   });
