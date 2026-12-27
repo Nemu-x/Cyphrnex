@@ -31,6 +31,7 @@ type Details = Record<string, OrganizationDetails | null>;
 const SAME = '[]';
 /** An older file with the rights probably misses changes. In seconds. */
 const OLD = 7 * 24 * 60 * 60;
+const isOutdated = (created: number) => Date.now() / 1000 - created > OLD;
 
 async function detailsOf(vault: OpenVault): Promise<Details> {
   const loading = vault.organizations().map(async ({ id }) => {
@@ -97,7 +98,7 @@ export function useSourceAccess({ vault, file, targets, onTarget, onChanged }: O
           peopleOf(found).map((name) => [name, byEmail.get(name.toLowerCase()) ?? '']),
         ),
       );
-      setIsOld(Date.now() / 1000 - found.created > OLD);
+      setIsOld(isOutdated(found.created));
       setAccess(found);
     } catch (cause) {
       setError(errorCode(cause));

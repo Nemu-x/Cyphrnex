@@ -24,7 +24,7 @@ export function createSender({ server = '', client, transport }: Options) {
   const request = transport ?? ((url: string, init: RequestInit) => fetch(url, init));
   let token: string | undefined;
   let account: string | undefined;
-  const send: Send = async (method, path, body) => {
+  const once = async (method: string, path: string, body?: string) => {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['content-type'] = 'application/json';
     if (client) headers['x-cyphrnex-client'] = client;
@@ -49,6 +49,16 @@ export function createSender({ server = '', client, transport }: Options) {
     }
     // The server replaces the token whenever the session gains rights.
     if (client) token = response.headers.get('x-cyphrnex-token') ?? token;
+    return { response, text };
+  };
+  const send: Send = async (method, path, body) => {
+    let { response, text } = await once(method, path, body);
+    // Handing over the keys of a large organization needs many requests at once.
+    for (const seconds of [1, 2, 4, 8]) {
+      if (!isLimited(response, text)) break;
+      await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+      ({ response, text } = await once(method, path, body));
+    }
     if (!response.ok) throw new CodedError(serverError(response.status, text));
     return text;
   };
@@ -61,6 +71,14 @@ export function createSender({ server = '', client, transport }: Options) {
       account = value;
     },
   };
+}
+
+/**
+ * Whether Nginx refused the request because of their number. The API never saw it, so it can
+ * be repeated. The API itself answers with JSON, and what it refuses stays refused.
+ */
+function isLimited({ status }: Response, text: string) {
+  return status === 429 && !text.startsWith('{');
 }
 
 function serverError(status: number, text: string) {
