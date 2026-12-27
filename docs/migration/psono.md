@@ -2,7 +2,9 @@
 
 Based on psono-client `631d36e` and psono-server `72cb250` (November and December 2026). Older deployments may differ. Psono stays untouched and in operation until the result has been verified.
 
-Only the public Community sources were reviewed. The Enterprise server is not public, so its rights calculation and its LDAP- or SSO-managed groups must be verified against a test installation with synthetic data before any migration.
+On 2026-12-27, an own test installation of the Community Edition (server 7.6.0, client 4.9.9, the revision above) wrote [an export](../../crates/migration/tests/fixtures/psono-real-4.9.9.json) with synthetic records of eight kinds. All arrive completely. The calculation of rights below gave the same result as the real server in 25,000 random cases, except 156 where several groups contradict each other: there it never gives more. 600 of them are part of the automatic tests.
+
+Only the Community Edition was reviewed and tried. The Enterprise server is not public, so its rights calculation and its LDAP- or SSO-managed groups must be verified against a test installation with synthetic data before any migration.
 
 ## What a Psono export contains
 
@@ -15,6 +17,9 @@ Only the public Community sources were reviewed. The Enterprise server is not pu
 | **Share ids, rights, users, groups** | **No.** The exporter deletes them deliberately |
 | Files and attachments | Only in the ZIP variant, otherwise as references |
 | Records in the trash | Optional |
+| Id of each record (`secret_id`) | Yes |
+
+With a password entered for the export, Psono encrypts the file. Cyphrnex recognizes it and asks for one without.
 
 Consequences:
 

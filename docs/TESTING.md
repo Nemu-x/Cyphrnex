@@ -51,7 +51,7 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Desktop on macOS | Its code passes compiler and lints for macOS. **Never built or started** |
 | Safari, iOS, Android | **Not tested** |
 | Identity providers | Synthetic OpenID Connect provider and OpenLDAP. Entra ID, Active Directory, Keycloak, Google: **not tested** |
-| Files of other programs | Synthetic ones after public descriptions. Files written by the real programs: **not tested** |
+| Files of other programs | Psono (Community Edition): written by the real program. All others: synthetic ones after public descriptions, **not tested** with files of the real programs |
 | Camera | Simulated one in Chromium. Real cameras, phones, Firefox: **not tested** |
 | Mail servers | Synthetic one only. Microsoft 365, Exchange, Postfix: **not tested** |
 | Passkeys | Virtual authenticator only. Real security keys and phones: **not tested** |

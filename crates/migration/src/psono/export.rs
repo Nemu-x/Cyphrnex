@@ -17,9 +17,12 @@ const IGNORED: &[&str] = &[
     "auto_submit",
     "create_date",
     "description",
+    // The place in the tree says the same.
+    "folder_path",
     "id",
     "name",
     "password_hash",
+    "password_modification_datetime",
     "read_count",
     "secret_id",
     "type",

@@ -32,7 +32,8 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | OpenID Connect | Synthetic provider, also a lying one | Settings and the way to the sign-in page of Microsoft | Public description of Entra ID. **No real sign-in** |
 | LDAP and Active Directory | OpenLDAP with attributes of Active Directory | | **No Active Directory** |
 | Encrypted export | yes | yes | Opened with the program `age` |
-| Import from Psono, Bitwarden, KeePass, CSV, Google Authenticator | Synthetic files | | **No file written by the real programs** |
+| Import from Psono | An export written by Psono itself (Community Edition), and its rights compared with the real server | | **No Enterprise Edition** |
+| Import from Bitwarden, KeePass, CSV, Google Authenticator | Synthetic files | | **No file written by the real programs** |
 | Certificates: own ones as files or in the administration, requests for an authority, ACME over HTTP or Cloudflare | An authority made with OpenSSL, Pebble and a stand-in for Cloudflare | | **Neither Let's Encrypt nor Cloudflare** |
 | Email, also a warning before a certificate expires, also as an application for Microsoft 365 | Synthetic server and provider | | **No real mail server, no Microsoft 365** |
 | Health, readiness, figures for monitoring | yes | | Format accepted by `promtool` of Prometheus 3.8 |
