@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- Import from Psono with folders and rights: who had access is shown for each folder and compared with the chosen collection, and a new collection can get the same access, with a [guide](docs/migration/psono.md#moving-a-team)
 - Email through Microsoft 365 as an application, because Microsoft is ending passwords for SMTP, with [instructions](docs/operations/microsoft-365-mail.md)
 - Certificates can be checked and replaced in the administration, without interruption and with return to the previous one. Requests for an authority, whose key stays on the server
 - [Instructions](docs/operations/closed-network.md) for networks without internet. The bundle for servers now contains PostgreSQL as well

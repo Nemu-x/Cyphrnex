@@ -130,12 +130,14 @@ pub struct PlannedItem {
     pub folder: Vec<String>,
     /// The converted record.
     pub item: Item,
+    /// How the other program identifies it, if the export says so. Not stored.
+    pub source_id: Option<String>,
 }
 
 /// The result of a dry run.
 ///
-/// Exports do not contain who had access, so a plan can never recreate it. Records land
-/// where the person who imports them decides.
+/// Exports do not contain who had access. Records land where the person who imports them
+/// decides. For Psono, [`crate::psono::Access`] tells who had it.
 #[derive(Debug, Clone)]
 pub struct Plan {
     /// Where it comes from.
@@ -204,6 +206,7 @@ impl Plan {
                 self.items.push(PlannedItem {
                     folder: folder.to_vec(),
                     item,
+                    source_id: None,
                 });
             }
             _ => self.blocked += 1,

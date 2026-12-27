@@ -8,6 +8,7 @@ import type {
   ImportState,
   ImportView,
   QrDrawing,
+  SourceAccess,
 } from './types.ts';
 
 /** The server accepts at most 100 records and 1 MB in one request. */
@@ -147,6 +148,13 @@ export function createTransfer(vault: Vault, send: Send, reload: () => Promise<v
     return {
       view,
       compare,
+      async access(file) {
+        if (file.size > MAX_FILE_BYTES) throw new CodedError('fileTooLarge');
+        const content = new Uint8Array(await file.arrayBuffer());
+        checkLock();
+        if (isClosed) throw new CodedError('unknownFormat');
+        return JSON.parse(source.access(content, Date.now())) as SourceAccess;
+      },
       async run(choice, onProgress) {
         running++;
         try {

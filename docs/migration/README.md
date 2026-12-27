@@ -8,7 +8,7 @@ Open **Import and export** in the web vault. Everything is read and encrypted on
 
 | Source | File | Not included |
 | --- | --- | --- |
-| Psono | JSON export | Shares and rights, files, passkeys |
+| Psono | JSON export, and optionally [the rights](psono.md#reading-the-rights) | Groups, files, passkeys |
 | Bitwarden, Vaultwarden | **Unencrypted** JSON, of a person or an organization | Attachments, passkeys, earlier passwords, rules for matching addresses |
 | KeePass, KeePassXC | XML (KeePass 2). A `.kdbx` file cannot be read directly | Attachments, earlier versions, the recycle bin |
 | Browsers, other programs | CSV with names of columns in the first line, such as `name,url,username,password,totp,notes` | Depends on the program |

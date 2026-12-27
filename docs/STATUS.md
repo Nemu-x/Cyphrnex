@@ -32,7 +32,7 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | OpenID Connect | Synthetic provider, also a lying one | Settings and the way to the sign-in page of Microsoft | Public description of Entra ID. **No real sign-in** |
 | LDAP and Active Directory | OpenLDAP with attributes of Active Directory | | **No Active Directory** |
 | Encrypted export | yes | yes | Opened with the program `age` |
-| Import from Psono | An export written by Psono itself (Community Edition), and its rights compared with the real server | | **No Enterprise Edition** |
+| Import from Psono, also with folders and who has access | An export and rights of a real server (Community Edition), compared with what it allows | | **No Enterprise Edition** |
 | Import from Bitwarden, KeePass, CSV, Google Authenticator | Synthetic files | | **No file written by the real programs** |
 | Certificates: own ones as files or in the administration, requests for an authority, ACME over HTTP or Cloudflare | An authority made with OpenSSL, Pebble and a stand-in for Cloudflare | | **Neither Let's Encrypt nor Cloudflare** |
 | Email, also a warning before a certificate expires, also as an application for Microsoft 365 | Synthetic server and provider | | **No real mail server, no Microsoft 365** |
@@ -57,7 +57,7 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 
 | Feature | State |
 | --- | --- |
-| Shares and rights from Psono | A library computes effective rights, but nothing reads them from a real installation |
+| Groups of Psono, files, links for people without an account | Groups are listed, not created. People get their rights directly. The others stay behind, see [migration](migration/psono.md#reading-the-rights) |
 | Groups of a directory as groups or roles here | Missing on purpose, see [ADR 0011](adr/0011-directories.md) |
 | Profile of the server during the first setup | It is chosen under **Admin → Rules**, not on the first page |
 | Recovery of a personal vault by a person of trust | Missing on purpose until it has a design. Only the recovery code helps |
@@ -80,7 +80,7 @@ The plan of 2026-12-27 names four priorities. *Done* means written, tested autom
 | 1 | Certificates in the administration | Done, [decision](adr/0012-certificates.md#amendment-certificates-in-the-administration) |
 | 1 | Networks without internet | Done, [guide](operations/closed-network.md). The bundle starts on a server without any network |
 | 1 | Backup and restore, event logs, monitoring | Done |
-| 1 | Psono with folders and rights | Folders: done. Rights: missing, needs a test installation |
+| 1 | Psono with folders and rights | Done for the Community Edition, [guide](migration/psono.md#moving-a-team). Enterprise Edition: never tried, needs a licence |
 | 1 | Microsoft 365 | Instructions for [signing in](operations/company-sign-in.md#microsoft-365-entra-id) and [email](operations/microsoft-365-mail.md) done. Trying them for real: needs the owner |
 | 2 | Chrome | Done, except the permission dialog |
 | 2 | Firefox | Written, **not tested** |

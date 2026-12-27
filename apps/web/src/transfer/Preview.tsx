@@ -9,6 +9,7 @@ import {
 import { useTranslation } from '@cyphrnex/i18n';
 import { useCollectionNames } from '@cyphrnex/vault-ui';
 import { useId, useMemo, useState } from 'react';
+import { useSourceAccess } from './useSourceAccess.tsx';
 
 interface Props {
   vault: OpenVault;
@@ -34,6 +35,10 @@ export function Preview({ vault, file, onChanged, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorCode | null>(null);
   const [showsEntries, setShowsEntries] = useState(false);
+  const setTarget = (folder: number, collection: string | null) => {
+    setTargets((old) => old.map((known, at) => (at === folder ? collection : known)));
+  };
+  const access = useSourceAccess({ vault, file, targets, onTarget: setTarget, onChanged });
   const states = useMemo(() => file.compare(targets), [file, targets]);
   const count = (state: (typeof states)[number]) =>
     states.filter((known) => known === state).length;
@@ -120,6 +125,9 @@ export function Preview({ vault, file, onChanged, onClose }: Props) {
     );
   }
 
+  // A form of its own, which must not be inside of the other one.
+  if (access.confirmed.isWaiting) return access.confirmed.status;
+
   const blocking = view.issues.filter((issue) => issue.blocking);
   const warnings = view.issues.filter((issue) => !issue.blocking);
   return (
@@ -138,6 +146,7 @@ export function Preview({ vault, file, onChanged, onClose }: Props) {
       </p>
       <Issues title={t('import.blocked', { count: view.blocked })} issues={blocking} open />
       <Issues title={t('import.warnings', { count: warnings.length })} issues={warnings} />
+      {access.section}
       {view.folders.map(({ path, count: records }, index) => (
         <div key={nameOf(path)} className="form-field">
           <label htmlFor={`${id}-${String(index)}`}>
@@ -147,9 +156,7 @@ export function Preview({ vault, file, onChanged, onClose }: Props) {
             id={`${id}-${String(index)}`}
             value={targets[index] ?? ''}
             onChange={(event) => {
-              setTargets(
-                targets.map((old, at) => (at === index ? event.target.value || null : old)),
-              );
+              setTarget(index, event.target.value || null);
             }}
           >
             {writable.map((collection) => (
@@ -159,6 +166,7 @@ export function Preview({ vault, file, onChanged, onClose }: Props) {
             ))}
             <option value="">{t('import.skip')}</option>
           </select>
+          {access.ofFolder(index)}
         </div>
       ))}
       {shared.length > 0 && (
@@ -166,6 +174,8 @@ export function Preview({ vault, file, onChanged, onClose }: Props) {
           {t('import.shared', { names: shared.map(full).join(', ') })}
         </p>
       )}
+      {access.confirmed.status}
+      {access.question}
       <ul className="import-states" aria-label={t('import.comparison')}>
         {(['new', 'similar', 'present', 'repeated', 'skipped'] as const).map(
           (state) =>
@@ -226,7 +236,7 @@ export function Preview({ vault, file, onChanged, onClose }: Props) {
         {error && t(`error.${error}`)}
       </p>
       <div className="form-actions">
-        <button type="submit" className="primary" disabled={total === 0}>
+        <button type="submit" className="primary" disabled={total === 0 || access.needsAnswer}>
           {t('import.run', { count: total })}
         </button>
         <button type="button" className="secondary" onClick={onClose}>

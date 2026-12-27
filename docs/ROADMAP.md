@@ -10,7 +10,7 @@ Updated 2026-12-27. Everything is experimental. **Do not store real secrets.** W
 | Second factors | Authenticator apps, passkeys, backup codes. Required for administrators, optionally for everyone. Reset by administrators |
 | Administration | First administrator at the first start, invitations, disabling accounts, rules, state of the backups, commands for emergencies |
 | Personal vault | Twelve record types with own fields, notes, tags, websites and one-time codes. Earlier versions, trash, generator with one click, security report, own templates, search with filters, changes of several records at once. Encrypted files, which exports do not contain |
-| Import and export | Psono, Bitwarden, KeePass (XML), CSV, QR codes and own exports, with preview, comparison, verification and undo. Export encrypted with a passphrase. **Importers tested with synthetic files only.** Shares and rights of Psono are not carried over |
+| Import and export | Psono, Bitwarden, KeePass (XML), CSV, QR codes and own exports, with preview, comparison, verification and undo. Export encrypted with a passphrase. **Importers tested with synthetic files only**, for Psono written by the real program. Folders of Psono keep who has access |
 | Company accounts | OpenID Connect or a directory (LDAP, Active Directory) in addition to the master password, optionally required, optionally with creation of accounts. Disables accounts of people who left the directory. **Tested with a synthetic provider and OpenLDAP only** |
 | Teams | Organizations with roles, invitations by link, groups, nested collections with inherited or own lists, inspection of access with reasons, preview before anyone gains access, automatic handover and replacement of keys, moving records, event log with filter and export |
 | Ownership | Personal vaults, workspaces that belong to the organization, shared collections. Trustees open single collections of the organization with approvals and a time limit, never personal vaults. Offboarding, and an overview of secrets that former members may know |
@@ -21,7 +21,6 @@ Updated 2026-12-27. Everything is experimental. **Do not store real secrets.** W
 | Docker | One image with Nginx for AMD64 and ARM64, plus PostgreSQL. Encrypted scheduled backups with tested restore. Own certificate, one from an authority with ACME, or none behind a proxy |
 | Email | Invitations and notices through your own mail server. **Tested with a synthetic one only** |
 | Releases | Workflow for image, extension archives, deployment files and checksums. **Never run** |
-| Effective rights of Psono | Rust library without a data source |
 | SAML, Safari | Not started, after the first beta |
 
 The encryption is **not externally reviewed**. Test coverage and untested platforms: [testing](TESTING.md). Known weaknesses: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md), [review of 0.4](architecture/audit-0.4.md), [review of 0.5](architecture/audit-0.5.md), [review of 0.6](architecture/audit-0.6.md), [review of 0.7](architecture/audit-0.7.md), [review of 0.8](architecture/audit-0.8.md), [review of 0.9](architecture/audit-0.9.md).
@@ -36,7 +35,7 @@ Each milestone ends with something that can be started and tried locally in Dock
 | **0.2 Account security** | Second factors, password change, sessions, rules, generator, history, trash, report, backups | Done |
 | **0.3 Teams** | Organizations, collections, groups, rights and their inspection, key rotation, event log, isolation tests | Done |
 | **0.4 Company sign-in** | OpenID Connect, Entra ID, LDAP and Active Directory, then SAML 2.0. Identity providers and email in the administration. Certificates through ACME | Done. SAML comes [after the first beta](adr/0014-saml.md) |
-| **0.5 Migration** | Psono with dry run and comparison of rights, Bitwarden, CSV, KeePass, encrypted export. Camera and several QR codes at once, showing a QR code again | Done, except reading shares and rights from Psono, which needs [details](#decisions-needed) |
+| **0.5 Migration** | Psono with dry run and comparison of rights, Bitwarden, CSV, KeePass, encrypted export. Camera and several QR codes at once, showing a QR code again | Done |
 | **0.6 Clients** | Extension saves and updates logins, generates passwords, is ready for the stores. Stricter web app | Done. Nothing submitted to a store |
 | **0.7 Desktop** | Windows, macOS, Linux with Tauri | Done for Windows and Linux. macOS needs a Mac or paid minutes, see [decisions](#decisions-needed) |
 | **0.8 Completeness** | Encrypted attachments, bulk changes, templates, export rules, search. Designs for sending, emergency access, stored passkeys, command line, SCIM and webhooks | Done, except the designs, which moved behind 0.9 |
@@ -84,7 +83,7 @@ Not complete. Done so far:
 ## Notes on 0.5
 
 - Decisions: [ADR 0015](adr/0015-import-and-export.md). Instructions: [import and export](migration/README.md).
-- **Not included: shares and rights of Psono.** Its export does not contain them. People choose a collection for each folder instead, so access is never widened silently, see [Psono](migration/psono.md#moving-a-team-today).
+- Shares and rights of Psono: added on 2026-12-27. A query reads them from its database, and the import compares them with the chosen collection, see [Psono](migration/psono.md#reading-the-rights).
 - Not included: files, passkeys of other programs, `.kdbx` files, dates of creation and change.
 - New requests add up to 100 records at once or move them to the trash. Bulk changes in 0.8 will use them.
 
@@ -126,4 +125,4 @@ Not complete. Done so far:
 | Access to a Mac with Xcode, and an Apple Developer membership (paid yearly) | Building, testing and distributing the Safari extension |
 | Sign the extension at Mozilla and publish it in the stores | Installing it permanently in Firefox, and simply everywhere else |
 | Who performs the external cryptographic review | Storing real secrets |
-| Psono version, edition and size, and a test installation without real data, see [migration](migration/psono.md) | Reading shares and rights from Psono |
+| A test installation of Psono Enterprise, or its version, see [migration](migration/psono.md) | Knowing whether its rights are stored in the same way |

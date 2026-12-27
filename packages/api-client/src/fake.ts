@@ -8,6 +8,7 @@ import type {
   Finding,
   ImportFile,
   ImportIssue,
+  ImportSource,
   ImportState,
   InvitationDetails,
   OpenVault,
@@ -18,6 +19,7 @@ import type {
   RecordDraft,
   RecordSummary,
   SecurityOverview,
+  SourceAccess,
 } from './types.ts';
 
 interface Content extends Omit<
@@ -175,6 +177,9 @@ export interface FakeImport {
   issues?: ImportIssue[];
   /** Titles of records that the server loses. */
   lost?: string[];
+  source?: ImportSource;
+  /** The content of every file with rights. */
+  access?: SourceAccess;
 }
 
 interface FakeOptions {
@@ -262,7 +267,13 @@ export function createFakeVault(
 
   for (const draft of drafts) store({ ...draft, id: null });
 
-  function openFake({ folders, issues = [], lost = [] }: FakeImport): ImportFile {
+  function openFake({
+    folders,
+    issues = [],
+    lost = [],
+    source = 'bitwarden',
+    access,
+  }: FakeImport): ImportFile {
     const entries = folders.flatMap(({ records }, folder) =>
       records.map((record) => ({ folder, record })),
     );
@@ -278,7 +289,7 @@ export function createFakeVault(
       });
     return {
       view: {
-        source: 'bitwarden',
+        source,
         folders: folders.map(({ path, records }) => ({ path, count: records.length })),
         entries: entries.map(({ folder, record: { kind, title, fields, otps } }) => ({
           folder,
@@ -291,6 +302,11 @@ export function createFakeVault(
         issues,
       },
       compare,
+      async access() {
+        await Promise.resolve();
+        if (!access) throw new CodedError('unknownFormat');
+        return access;
+      },
       async run({ targets, similar }, onProgress) {
         const states = compare(targets);
         const wanted = entries.filter(
