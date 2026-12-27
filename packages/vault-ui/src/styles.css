@@ -312,7 +312,9 @@ button:disabled {
   cursor: default;
 }
 .link {
+  min-width: 24px;
   padding: 6px 0;
+  text-align: start;
 }
 .link,
 a {
