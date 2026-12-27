@@ -38,8 +38,8 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | Email, also a warning before a certificate expires, also as an application for Microsoft 365 | Synthetic server and provider | | **No real mail server, no Microsoft 365** |
 | Health, readiness, figures for monitoring | yes | | Format accepted by `promtool` of Prometheus 3.8 |
 | Backup and restore | yes | | |
-| Web vault, installable, opens offline | Chromium | Firefox, version 0.1 | No phones, no Safari |
-| Extension in Chrome | yes, except the permission dialog | | |
+| Web vault, installable, opens offline | Chromium. Firefox: signing in and records | | No phones, no Safari |
+| Extension in Chrome, Edge and Firefox | yes. The permission dialog only in Firefox | | |
 | Desktop on Windows and Linux | yes, with [gaps](operations/desktop.md) | | |
 | Images for AMD64 | yes | | ARM64 only started once |
 
@@ -47,8 +47,6 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 
 | Feature | What is missing |
 | --- | --- |
-| Extension in Firefox | Loaded by hand once. Filling in and saving never ran there |
-| Extension in Edge | Never loaded |
 | Desktop on macOS | Never built |
 | Installer for Windows, `.rpm` | Built, never installed |
 | Workflows for checks and releases on GitHub | Never ran, because of the billing |
@@ -79,7 +77,7 @@ The plan of 2026-12-27 names four priorities. *Done* means written, tested autom
 | 1 | Psono with folders and rights | Done for the Community Edition, [guide](migration/psono.md#moving-a-team). Enterprise Edition: never tried, needs a licence |
 | 1 | Microsoft 365 | Instructions for [signing in](operations/company-sign-in.md#microsoft-365-entra-id) and [email](operations/microsoft-365-mail.md) done. Trying them for real: needs the owner |
 | 2 | Chrome | Done, except the permission dialog |
-| 2 | Firefox | Written, **not tested** |
+| 2 | Firefox and Edge | Done, on Windows |
 | 2 | Desktop: locking together with Windows | Done. Tested with the message that Windows sends, not by locking a computer |
 | 2 | Vulnerability in `zbus` | Done: the program does not use it any more |
 | 2 | Installable web app on real phones | **Not tested** |

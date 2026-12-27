@@ -43,9 +43,9 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | --- | --- |
 | Web vault in Chromium | Tested automatically on Windows. CI is meant for Linux |
 | Extension in Chrome | Tested automatically: filling in, saving, updating, generator, unlocking, connection code. Not the permission dialog and the toolbar click |
-| Extension in Firefox | Loaded and unlocked by hand in 0.1. Passes the linter of Mozilla without errors. Filling in and saving: **not tested** |
-| Extension in Edge | Built, **not tested** |
-| Web vault in Firefox | Opened by hand in 0.1, no automatic tests |
+| Extension in Firefox | Automatic, on 2026-12-27 with Firefox 162 on Windows: the build without changes, the question whether it may contact the server, the icon, filling in, saving, locking. Passes the linter of Mozilla without errors |
+| Extension in Edge | The same automatic test as in Chrome, on 2026-12-27 |
+| Web vault in Firefox | Automatic: registration, second factor, saving, reloading, opening a record. Everything else: **not tested** |
 | Desktop on Windows 11 | Tested automatically. The installer was built, **not installed**. Copying, the menu of the tray, saving files and the camera: **not tested** |
 | Desktop on Linux | The `.deb` tested automatically in a container with Ubuntu 22.04 and X11, with copying and clearing. The `.rpm`, Wayland, tray, saving files and camera: **not tested** |
 | Desktop on macOS | Its code passes compiler and lints for macOS. **Never built or started** |

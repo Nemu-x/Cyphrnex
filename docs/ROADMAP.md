@@ -16,7 +16,7 @@ Updated 2026-12-27. Everything is experimental. **Do not store real secrets.** W
 | Ownership | Personal vaults, workspaces that belong to the organization, shared collections. Trustees open single collections of the organization with approvals and a time limit, never personal vaults. Offboarding, and an overview of secrets that former members may know |
 | Authenticator | Codes, countdown, search, adding by secret, link, picture or camera, also exports of Google Authenticator. Shows the QR code of a record again after the master password |
 | Web interface | Four themes, English and Russian, phone layout, installable. Automatic locking. Opens offline, but the vault itself needs the server |
-| Browser extension | Chrome, Edge, Firefox: search, copy, codes, filling in on request, saving and updating logins, generator. Connects with a code from the web vault where a passkey or company account is needed. Not in any store. **Firefox and Edge hardly tested** |
+| Browser extension | Chrome, Edge, Firefox: search, copy, codes, filling in on request, saving and updating logins, generator. Connects with a code from the web vault where a passkey or company account is needed. Tested in all three. Not in any store |
 | Desktop application | Windows and Linux: everything of the web vault except company sign-in and passkeys, tray icon, shortcuts. Its code does not come from the server. Private builds without signatures. **macOS prepared, never built** |
 | Docker | One image with Nginx for AMD64 and ARM64, plus PostgreSQL. Encrypted scheduled backups with tested restore. Own certificate, one from an authority with ACME, or none behind a proxy |
 | Email | Invitations and notices through your own mail server. **Tested with a synthetic one only** |
