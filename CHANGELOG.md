@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 - Files in records, encrypted on the device, up to 25 MB each. Administrators set limits or switch them off
 - A bundle for servers without a public release, and [instructions](docs/operations/production.md) from a trial to a server
 - PostgreSQL 18.7
+- The key for backups is accepted with the notes around it
 - Search with words like `tag:work`, `has:code` or `-is:favorite`, filters and sorting
 - Own templates: records with the tag `template`
 - Rule of an organization about who may export its records

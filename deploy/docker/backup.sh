@@ -78,7 +78,9 @@ unlock() {
   [ -r "$file" ] || fail "$1 does not exist"
   work=$(mktemp -d)
   trap 'rm -f "${work:?}/key" "${work:?}/secret"; rmdir "${work:?}"' EXIT
-  cat > "$work/key"
+  # People keep the whole output of age-keygen, with notes that age does not accept, and
+  # sometimes with line endings of Windows.
+  tr -d '\r' | grep -o 'AGE-[0-9A-Z-]*' > "$work/key" || fail "the input contains no private key"
 }
 
 # Splits the stream: writes the secret to a file in memory and the dump to the output.
@@ -119,6 +121,8 @@ restore() {
 schedule() {
   hours=${CYPHRNEX_BACKUP_HOURS:-24}
   case "$hours" in '' | 0* | *[!0-9]*) fail "CYPHRNEX_BACKUP_HOURS must be a number above 0" ;; esac
+  # A new installation has neither its secret nor its tables before that.
+  until wget -q -O /dev/null http://127.0.0.1:8081/api/health/ready; do sleep 1; done
   while true; do
     if [ -z "$(find "$directory" -maxdepth 1 -name "cyphrnex-*$suffix" -mmin "-$((hours * 60))")" ]; then
       # In a new shell, because `set -e` has no effect inside a condition.

@@ -55,6 +55,25 @@ test('a backup restores into a new installation', { timeout: 180_000 }, async (t
     compose(source, ['exec', '--no-TTY', 'cyphrnex', 'sh', '-c', script]);
   let name;
 
+  const scheduled = { ...environment, CYPHRNEX_BACKUP_RECIPIENT: key.recipient };
+  const targetShell = (command) =>
+    compose(target, ['exec', '--no-TTY', 'cyphrnex', 'sh', '-c', command], {
+      environment: scheduled,
+    });
+  const firstBackup = async () => {
+    for (let attempt = 0; !/\.age$/m.test(targetShell('ls /backups')); attempt++) {
+      assert.ok(attempt < 30, 'the schedule creates a backup');
+      await setTimeout(1000);
+    }
+  };
+
+  await t.test('a new installation can have backups from the start', async () => {
+    compose(target, ['up', '--detach', '--wait'], { environment: scheduled });
+    await firstBackup();
+    assert.doesNotMatch(targetShell('ls /backups'), /failed/);
+    remove();
+  });
+
   await t.test('create, verify and keep the newest', async () => {
     assert.throws(() => backup(['create'], '', ''), /always encrypted/);
     assert.throws(() => backup(['create'], '', 'age1invalid'), /recipient/);
@@ -74,6 +93,10 @@ test('a backup restores into a new installation', { timeout: 180_000 }, async (t
     assert.doesNotMatch(inContainer('ls /backups'), /failed|partial/);
     inContainer(`cd /backups && sha256sum -c ${name}.sha256`);
     assert.match(backup(['verify', name], key.text), /is complete/);
+    // What `docker run … age-keygen` shows, saved on Windows.
+    const noted = `Public key: ${key.recipient}\n${key.text}`.replaceAll('\n', '\r\n');
+    assert.match(backup(['verify', name], noted), /is complete/);
+    assert.throws(() => backup(['verify', name], key.recipient), /no private key/);
   });
 
   await t.test('refuse other keys and damaged files', () => {
@@ -113,7 +136,6 @@ test('a backup restores into a new installation', { timeout: 180_000 }, async (t
     assert.match(compose(target, restore, { environment, input: key.text }), /restored/);
     assert.throws(() => compose(target, restore, { environment, input: key.text }), /in use/);
 
-    const scheduled = { ...environment, CYPHRNEX_BACKUP_RECIPIENT: key.recipient };
     compose(target, ['up', '--detach', '--wait'], { environment: scheduled });
     await page.goto(environment.CYPHRNEX_ORIGIN);
     await signIn(page, email);
@@ -122,15 +144,8 @@ test('a backup restores into a new installation', { timeout: 180_000 }, async (t
     await page.getByText(secret).waitFor();
 
     // The copied backup is recent. Without it, the schedule creates one at the start.
-    const targetShell = (command) =>
-      compose(target, ['exec', '--no-TTY', 'cyphrnex', 'sh', '-c', command], {
-        environment: scheduled,
-      });
     targetShell(`rm /backups/${name}`);
     compose(target, ['restart', 'cyphrnex'], { environment: scheduled });
-    for (let attempt = 0; !/\.age$/m.test(targetShell('ls /backups')); attempt++) {
-      assert.ok(attempt < 30, 'the schedule creates a backup');
-      await setTimeout(1000);
-    }
+    await firstBackup();
   });
 });
