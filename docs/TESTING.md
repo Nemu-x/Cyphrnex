@@ -21,6 +21,7 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Company accounts | An OpenID Connect provider that also lies: wrong signature, issuer, audience, nonce, address, reused and foreign answers, stolen password | `crates/e2e/tests/e2e/company.rs` |
 | Directories | A real OpenLDAP with attributes of Active Directory: names, disabled and ambiguous people, people who leave, a broken directory, wrong certificates | `crates/e2e/tests/e2e/directory.rs` |
 | Addresses | Every address of the server, read from its source: without a session, without rights, without a required second factor | `crates/e2e/tests/e2e/routes.rs` |
+| Monitoring | Closed without a setting, wrong tokens, nothing about people | `crates/e2e/tests/e2e/metrics.rs` |
 | Several records at once | Completely or not at all, outdated ones, readers, the rule for exports | `crates/e2e/tests/e2e/bulk.rs` |
 | Upgrade | An older database with data is migrated | `crates/e2e/tests/e2e/upgrade.rs` |
 | Connection codes | Used twice, expired, foreign, without the password, after the end of the session, no endless chain | `crates/e2e/tests/e2e/connection.rs` |
@@ -55,6 +56,7 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 ## Done once by hand
 
 - 2026-12-27: the public description of a real Entra ID tenant was accepted, and the browser arrived at the sign-in page of Microsoft with the expected parameters. **Signing in there was not part of this**: it needs a registered application.
+- 2026-12-27: files of records were exchanged with the program `age` 1.3.2 in both directions. One direction is an automatic test, the other is `OUTPUT=folder cargo test -p cyphrnex-client --lib attachment -- --ignored`, then `age --decrypt --identity key file.age`.
 - 2026-12-27: an export with 231 synthetic records was decrypted with the program `age` 1.x and was complete.
 - 2026-12-26, before 0.4: packaging steps of the release workflow on the development computer, without publishing. Archives for Chrome, Edge, Firefox and Docker were created, images built for AMD64 and ARM64. The workflow itself never ran.
 - 2026-12-26: a copy of a 0.1 installation with 9 accounts and 9 records was migrated to 0.3. All records stayed identical and the server started. Such an installation has no administrator afterwards: use `grant-admin`. Signing in was not part of this.

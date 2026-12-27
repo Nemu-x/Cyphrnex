@@ -39,7 +39,7 @@ Importing the same file again is safe: records that are already there are skippe
 
 ## Encrypted export
 
-The export contains the records of the chosen collections, encrypted with a passphrase. Without the passphrase nobody can open it.
+The export contains the records of the chosen collections, encrypted with a passphrase. **Files of records are not included**, and the page says how many. Save them one by one. Without the passphrase nobody can open it.
 
 Import it on any Cyphrnex server, or decrypt it with [age](https://age-encryption.org):
 

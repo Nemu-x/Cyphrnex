@@ -1,13 +1,13 @@
 # ADR 0018: Encrypted attachments
 
-- Status: **Proposed.** It goes beyond [ADR 0005](0005-cryptographic-design.md), so no code depends on it until the owner approves it
+- Status: Accepted by the owner on 2026-12-27. It extends [ADR 0005](0005-cryptographic-design.md). Not externally reviewed
 - Date: 2026-12-27
 
 ## Context
 
 People keep key files, certificates and scans next to passwords. The server must learn neither the content nor the names. The content of a record is limited to 300 KB and is loaded with the vault, so files need a place of their own.
 
-## Proposal
+## Decision
 
 **Encryption**
 
@@ -23,8 +23,10 @@ People keep key files, certificates and scans next to passwords. The server must
 - Encrypted files are stored in PostgreSQL, so that backups and restore cover them.
 - Uploading needs the right to write in the collection, downloading the right to read, and the file must belong to a revision of a record there. Everything else is reported as missing.
 - Saving a record names the files of the new revision. They must belong to the same collection.
-- Files that no revision uses any more are erased after a day. That covers interrupted uploads, deleted records and history that has expired.
+- An hourly cleaning erases files that are older than three hours and that no revision uses any more. That covers interrupted uploads, erased records and history that has expired.
+- Each person can transfer three files at once, all together sixteen. Others get the answer to try again, which clients do. The right to write is checked before a file is read.
 - Limits set by administrators: size of a file (10 MiB, at most 25), space for each collection (1 GiB). Uploads count from the start, so that unused ones cannot exceed the limit.
+- Files travel as JSON like everything else, which costs a third more traffic. The limit for requests is raised for this address only.
 
 **What the server sees**: number, approximate size, time and uploader of files, and to which records they belong. Not names, types or contents.
 
@@ -41,6 +43,6 @@ People keep key files, certificates and scans next to passwords. The server must
 - Exports contain no files at first, and say so.
 - The external review has to cover this design.
 
-## Question for the owner
+## Why X25519 and not a key against quantum computers
 
-May files be encrypted in this way?
+The library marks plain X25519 keys as outdated and recommends hybrid ones, for files whose public key is known to others. Here the public key is used once on the device and written nowhere, not even in the file. Whoever wanted to break it would first need it from the encrypted record, which holds the private key as well. The kind of key can be recognized by its beginning, so later versions can change to hybrid keys without touching old files. Decided on 2026-12-27; a point for the external review.

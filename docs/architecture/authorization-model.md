@@ -31,8 +31,8 @@ Tested by `every_role_is_denied_what_it_must_not_do`, which sends every request 
 | Event log, name, rule for exports, invitations, groups, roles below the own | yes | | | | |
 | Create a collection at the top | yes | yes | | | |
 | Create one below, rename, change access, hand over keys | | | | | yes |
-| Read records and earlier versions | | | yes | yes | yes |
-| Create, change, trash, restore, erase records, one or several | | | | yes | yes |
+| Read records, earlier versions and their files | | | yes | yes | yes |
+| Create, change, trash, restore, erase records, one or several. Add files | | | | yes | yes |
 | Move records | | | | with this right in both collections | with this right in both collections |
 
 - A read-only member stays a reader, whatever a list grants. Suspended members and strangers can do nothing, and learn nothing: what they ask for is reported as missing.

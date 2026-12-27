@@ -19,6 +19,7 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | Records, earlier versions, trash, security report, generator | yes | yes | |
 | Changing, moving, erasing several records at once | yes | | |
 | Search language, filters, own templates | yes | | |
+| Files of records: encrypted, up to 25 MiB, with quotas. **Not part of exports** | yes | | Exchanged with the program `age` |
 | Organizations, groups, nested collections, replacement of keys | yes | | |
 | Rule for exports of an organization | yes. Clients follow it, the server cannot enforce it | | |
 | Event logs with filter and export | yes | | |
@@ -27,7 +28,8 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | Encrypted export | yes | yes | Opened with the program `age` |
 | Import from Psono, Bitwarden, KeePass, CSV, Google Authenticator | Synthetic files | | **No file written by the real programs** |
 | Certificates: own ones, ACME over HTTP or Cloudflare | Pebble and a stand-in for Cloudflare | | **Neither Let's Encrypt nor Cloudflare** |
-| Email | Synthetic server | | **No real mail server** |
+| Email, also a warning before a certificate expires | Synthetic server | | **No real mail server** |
+| Health, readiness, figures for monitoring | yes | | Format accepted by `promtool` of Prometheus 3.8 |
 | Backup and restore | yes | | |
 | Web vault, installable, opens offline | Chromium | Firefox, version 0.1 | No phones, no Safari |
 | Extension in Chrome | yes, except the permission dialog | | |
@@ -49,14 +51,11 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | Feature | State |
 | --- | --- |
 | **Organization recovery** | **Designed in [cryptography](architecture/cryptography.md#recovery), not implemented.** Whoever loses master password and recovery code loses the personal vault. No administrator can help |
-| Attachments | Designed in [ADR 0018](adr/0018-attachments.md), waits for approval |
 | Replacing the account key after a leaked password | Missing, see [roadmap](ROADMAP.md#notes-on-03) |
 | Deleting accounts by administrators | Missing. Accounts can be disabled |
 | Shares and rights from Psono | A library computes effective rights, but nothing reads them from a real installation |
 | Groups of a directory as groups or roles here | Missing on purpose, see [ADR 0011](adr/0011-directories.md) |
 | Uploading certificates in the administration | Missing. Files are placed in a folder |
-| Warning by email before a certificate expires | Missing. The administration shows the date |
-| Metrics for monitoring | Missing. Health and readiness exist |
 | Forms with several steps in the extension | Username, password and code are each filled after a click. The extension does not continue by itself, because it only gets access to a page after a click |
 | Locking the desktop application together with the system | Missing |
 | SAML, Safari, native mobile applications | After the first beta |
@@ -64,6 +63,6 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 ## Checks of this review
 
 - No placeholders, unfinished functions or stand-ins in shipped code. Stand-ins for the server exist only in tests.
-- Every address of the server asks for a session except 16 that work before signing in. A test reads the list from the source, so a new address cannot be forgotten (`routes.rs` in `crates/e2e/tests/e2e`). It also covers people who are no administrators and those who still lack a required second factor.
+- Every address of the server asks for a session except 16 that work before signing in, and the figures for monitoring, which have a token of their own. A test reads the list from the source, so a new address cannot be forgotten (`routes.rs` in `crates/e2e/tests/e2e`). It also covers people who are no administrators and those who still lack a required second factor.
 - Every request for organizations and collections is tried with every role, see the [matrix](architecture/authorization-model.md#who-may-do-what).
 - The security architecture said that OpenID Connect and LDAP did not exist. Corrected. That organization recovery is missing stood in one sentence of the cryptographic design only, and is now said wherever it matters.
