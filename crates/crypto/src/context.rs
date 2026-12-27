@@ -52,6 +52,16 @@ pub struct RecordContext {
     pub revision: u64,
 }
 
+/// The means of an organization to restore access, in one version: new officers need a
+/// new one.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RecoveryContext {
+    /// The organization.
+    pub organization: Id,
+    /// This version.
+    pub recovery: Id,
+}
+
 /// What a derived key, ciphertext or signature is for. Values are part of the
 /// format: never change or reuse them.
 #[derive(Clone, Copy)]
@@ -79,6 +89,11 @@ pub(crate) enum Purpose {
     InvitationVouch = 20,
     MembershipCertificate = 21,
     PreviousCollectionKey = 22,
+    RecoveryStatement = 23,
+    RecoveryKeyGrant = 24,
+    RecoveryKeyGrantSignature = 25,
+    AccountKeyEscrow = 26,
+    AccountKeyEscrowSignature = 27,
 }
 
 /// Builds an encoding field by field.
@@ -123,6 +138,10 @@ impl Encoder {
         self.collection(&context.collection)
             .id(context.record)
             .fixed(&context.revision.to_be_bytes())
+    }
+
+    pub(crate) fn recovery(self, context: &RecoveryContext) -> Self {
+        self.id(context.organization).id(context.recovery)
     }
 
     pub(crate) fn finish(self) -> Vec<u8> {

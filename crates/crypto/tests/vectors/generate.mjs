@@ -168,6 +168,11 @@ const PURPOSE = {
   invitationVouch: 20,
   membershipCertificate: 21,
   previousCollectionKey: 22,
+  recoveryStatement: 23,
+  recoveryKeyGrant: 24,
+  recoveryKeyGrantSignature: 25,
+  accountKeyEscrow: 26,
+  accountKeyEscrowSignature: 27,
 };
 const context = (purpose, ...fields) =>
   Buffer.concat([Buffer.from('cyphrnex'), Buffer.from([FORMAT, PURPOSE[purpose]]), ...fields]);
@@ -276,6 +281,31 @@ const identityFields = [
   sealingPublic,
   publicBytes(privateKey('ed25519', signingSeed)),
 ];
+
+// A key sealed to a public key and signed: HPKE, then Ed25519 over the same fields, the
+// public key of the recipient and the hash of what was sealed.
+function sealAndSign(purpose, fields, recipientSeed, senderKeySeed, key) {
+  const recipient = privateKey('x25519', recipientSeed);
+  const result = hpkeSeal(
+    recipient,
+    privateKey('x25519', ephemeral),
+    context(purpose, ...fields),
+    Buffer.alloc(0),
+    key,
+  );
+  const all = Buffer.concat([Buffer.from([FORMAT]), result.enc, result.ciphertext]);
+  const signature = crypto.sign(
+    null,
+    context(`${purpose}Signature`, ...fields, publicBytes(recipient), sha256(all)),
+    privateKey('ed25519', senderKeySeed),
+  );
+  return Buffer.concat([all, signature]);
+}
+const recovery = fill(0xf1, 16);
+const recoverySeed = fill(0x0f, 32);
+const recoveryFields = [organization, recovery];
+// The officers in ascending order.
+const officersHash = sha256(Buffer.concat([account, member]));
 
 const vectors = {
   account: hex(account),
@@ -390,6 +420,38 @@ const vectors = {
       previousKey,
       context('collectionName', ...collectionFields.slice(0, 3), u32(2), u64(revision)),
       pad(Buffer.from(name)),
+    ),
+  ),
+  recovery: hex(recovery),
+  recoveryPublicKey: hex(publicBytes(privateKey('x25519', recoverySeed))),
+  recoveryStatement: hex(
+    crypto.sign(
+      null,
+      context(
+        'recoveryStatement',
+        ...recoveryFields,
+        publicBytes(privateKey('x25519', recoverySeed)),
+        officersHash,
+      ),
+      privateKey('ed25519', organizationSeed),
+    ),
+  ),
+  recoveryKeyGrant: hex(
+    sealAndSign(
+      'recoveryKeyGrant',
+      [...recoveryFields, account, member],
+      sealingSeed,
+      senderSeed,
+      recoverySeed,
+    ),
+  ),
+  accountKeyEscrow: hex(
+    sealAndSign(
+      'accountKeyEscrow',
+      [...recoveryFields, ...accountFields],
+      recoverySeed,
+      signingSeed,
+      accountKey,
     ),
   ),
 };
