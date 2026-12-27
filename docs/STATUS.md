@@ -60,6 +60,10 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | Locking the desktop application together with the system | Missing |
 | SAML, Safari, native mobile applications | After the first beta |
 
+## Known problem
+
+`node scripts/check.mjs` fails at *Desktop licences and advisories* since 2026-12-27: [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724) in `zbus`, which the desktop application uses on Linux. Another program on the same computer can disturb links and the detection of a second start. It gives no access to data, and server, web vault and extension do not contain the library. The corrected version 6.9 does not fit the stable plugins of Tauri yet. The check stays red until it does, or until the owner accepts an exception.
+
 ## Checks of this review
 
 - No placeholders, unfinished functions or stand-ins in shipped code. Stand-ins for the server exist only in tests.
