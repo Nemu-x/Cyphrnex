@@ -7,16 +7,19 @@
 use std::time::Duration;
 
 use axum::{Json, extract::State, http::StatusCode};
-use cyphrnex_protocol::{MailLanguage, MailSettings, MailState, SaveMailSettings};
+use cyphrnex_protocol::{
+    MailApplication, MailLanguage, MailSettings, MailState, SaveMailSettings, Secret,
+};
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
     message::Mailbox,
     transport::smtp::{
-        authentication::Credentials,
+        authentication::{Credentials, Mechanism},
         client::{Tls, TlsParameters},
         extension::ClientId,
     },
 };
+use serde::Deserialize;
 use sqlx::{PgPool, Row, postgres::PgRow};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -24,6 +27,7 @@ use zeroize::Zeroizing;
 use crate::{
     AppState,
     access::{Administrator, ConfirmedAdministrator},
+    company::is_secure,
     error::ApiError,
     events::{Event, Kind},
     secret::{InstallationSecret, Purpose},
@@ -275,6 +279,78 @@ impl Text {
     }
 }
 
+/// More than any token needs.
+const MAX_ANSWER_LEN: usize = 64 * 1024;
+
+#[derive(Deserialize)]
+struct Token {
+    access_token: Secret,
+}
+
+/// Why there is no token. The description next to it can contain names.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Refusal {
+    error: String,
+    /// Numbers of Microsoft, which its documentation explains.
+    error_codes: Vec<u64>,
+}
+
+/// Gets a token for the application, valid for about an hour. Nothing keeps it for longer
+/// than one round of messages.
+async fn token(
+    client: &reqwest::Client,
+    application: &MailApplication,
+    secret: &str,
+) -> Result<Secret, ApiError> {
+    let unavailable = |_| {
+        tracing::warn!("the provider of the application for email did not answer");
+        ApiError::MailApplicationRefused
+    };
+    if !is_secure(&application.token_address) {
+        return Err(ApiError::BadRequest);
+    }
+    let mut answer = client
+        .post(&application.token_address)
+        .form(&[
+            ("grant_type", "client_credentials"),
+            ("client_id", &application.client_id),
+            ("client_secret", secret),
+            ("scope", &application.scope),
+        ])
+        .send()
+        .await
+        .map_err(unavailable)?;
+    let mut body = Zeroizing::new(Vec::with_capacity(MAX_ANSWER_LEN));
+    while let Some(chunk) = answer.chunk().await.map_err(unavailable)? {
+        if body.len() + chunk.len() > MAX_ANSWER_LEN {
+            return Err(ApiError::MailApplicationRefused);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    if answer.status().is_success()
+        && let Ok(token) = serde_json::from_slice::<Token>(&body)
+        // It becomes part of a line for the mail server.
+        && token.access_token.bytes().all(|byte| byte.is_ascii_graphic())
+    {
+        return Ok(token.access_token);
+    }
+    let refusal: Refusal = serde_json::from_slice(&body).unwrap_or_default();
+    let reason: String = refusal
+        .error
+        .chars()
+        .filter(|c| c.is_ascii_lowercase() || *c == '_')
+        .take(40)
+        .collect();
+    tracing::warn!(
+        status = answer.status().as_u16(),
+        %reason,
+        codes = ?refusal.error_codes,
+        "the provider gave no token to the application for email"
+    );
+    Err(ApiError::MailApplicationRefused)
+}
+
 /// How to reach the mail server.
 struct Mailer {
     transport: AsyncSmtpTransport<Tokio1Executor>,
@@ -286,11 +362,12 @@ struct Mailer {
 struct NotSent;
 
 impl Mailer {
-    fn new(
+    async fn new(
+        state: &AppState,
         settings: &MailSettings,
         password: Option<&str>,
-        origin: &str,
     ) -> Result<Self, ApiError> {
+        let origin = &*state.origin;
         let sender = settings.sender.parse().map_err(|_| ApiError::BadRequest)?;
         let parameters =
             TlsParameters::new(settings.host.clone()).map_err(|_| ApiError::Internal)?;
@@ -307,7 +384,16 @@ impl Mailer {
                 .port(settings.port)
                 .hello_name(ClientId::Domain(name))
                 .timeout(Some(TIMEOUT));
-        if let Some(password) = password {
+        if let (Some(application), Some(secret)) = (&settings.application, password) {
+            let token = token(state.company.client(), application, secret).await?;
+            // Only this way: the others would send the token as a password.
+            transport = transport
+                .authentication(vec![Mechanism::Xoauth2])
+                .credentials(Credentials::new(
+                    settings.username.clone(),
+                    token.to_string(),
+                ));
+        } else if let Some(password) = password {
             transport = transport.credentials(Credentials::new(
                 settings.username.clone(),
                 password.to_owned(),
@@ -328,7 +414,7 @@ impl Mailer {
         let settings = settings_from(&row)?;
         let password = open(&state.secret, row.try_get("password")?)?;
         let password = password.as_ref().map(|password| password.as_str());
-        Self::new(&settings, password, &state.origin).map(Some)
+        Self::new(state, &settings, password).await.map(Some)
     }
 
     async fn send(&self, to: &str, text: Text, middle: &str) -> Result<(), NotSent> {
@@ -353,7 +439,13 @@ impl Mailer {
         // The library waits for each answer, but not for the whole conversation.
         match tokio::time::timeout(TIMEOUT * 2, self.transport.send(message)).await {
             Ok(Ok(_)) => Ok(()),
-            _ => Err(NotSent),
+            Ok(Err(error)) => {
+                // The text of the answer can contain addresses, its number cannot.
+                let code = error.status().map(|code| code.to_string());
+                tracing::warn!(code, "the mail server did not accept a message");
+                Err(NotSent)
+            }
+            Err(_) => Err(NotSent),
         }
     }
 
@@ -375,7 +467,26 @@ fn settings_from(row: &PgRow) -> Result<MailSettings, ApiError> {
             "ru" => MailLanguage::Ru,
             _ => MailLanguage::En,
         },
+        application: match row.try_get::<Option<String>, _>("token_address")? {
+            Some(token_address) => Some(MailApplication {
+                token_address,
+                client_id: row.try_get("client_id")?,
+                scope: row.try_get("scope")?,
+            }),
+            None => None,
+        },
     })
+}
+
+/// Everything that decides who receives the stored password.
+fn target(settings: &MailSettings) -> (&str, u16, &str, Option<[&str; 3]>) {
+    let application = settings.application.as_ref();
+    (
+        &settings.host,
+        settings.port,
+        &settings.username,
+        application.map(|one| [&*one.token_address, &one.client_id, &one.scope]),
+    )
 }
 
 fn open(
@@ -425,7 +536,14 @@ pub(crate) async fn save(
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
         && settings.port > 0
         && settings.username.len() <= 320
-        && (3..=320).contains(&settings.sender.len());
+        && (3..=320).contains(&settings.sender.len())
+        && settings.application.as_ref().is_none_or(|application| {
+            !settings.username.is_empty()
+                && is_secure(&application.token_address)
+                && application.token_address.len() <= 500
+                && (1..=200).contains(&application.client_id.len())
+                && (1..=500).contains(&application.scope.len())
+        });
     if !valid {
         return Err(ApiError::BadRequest);
     }
@@ -441,12 +559,11 @@ pub(crate) async fn save(
             .seal(Purpose::Mail, password.as_bytes(), Uuid::nil())?;
         Some(sealed)
     } else {
-        // A stored password is never sent to another server than the one it was meant for.
+        // A stored password is never sent to another server than the one it was meant for, nor
+        // the secret of an application to another provider.
         let row = stored.ok_or(ApiError::BadRequest)?;
         let known = settings_from(&row)?;
-        if (&known.host, known.port, &known.username)
-            != (&settings.host, settings.port, &settings.username)
-        {
+        if target(&known) != target(&settings) {
             return Err(ApiError::BadRequest);
         }
         Some(
@@ -456,7 +573,7 @@ pub(crate) async fn save(
     };
     let password = open(&state.secret, sealed.clone())?;
     let password = password.as_ref().map(|password| password.as_str());
-    let mailer = Mailer::new(&settings, password, &state.origin)?;
+    let mailer = Mailer::new(&state, &settings, password).await?;
     let own: String = sqlx::query_scalar("SELECT email FROM accounts WHERE id = $1")
         .bind(administrator.id())
         .fetch_one(&state.pool)
@@ -466,15 +583,19 @@ pub(crate) async fn save(
         .await
         .map_err(|_| ApiError::MailUnavailable)?;
 
+    let application = settings.application.as_ref();
     let mut transaction = state.pool.begin().await?;
     // Nobody wants notices about what happened before.
     sqlx::query(
         "INSERT INTO mail_settings
-            (host, port, starts_plain, username, password, sender, language, last_event)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, (SELECT coalesce(max(id), 0) FROM events))
+            (host, port, starts_plain, username, password, sender, language, token_address,
+             client_id, scope, last_event)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, (SELECT coalesce(max(id), 0) FROM events))
          ON CONFLICT (single) DO UPDATE SET host = excluded.host, port = excluded.port,
             starts_plain = excluded.starts_plain, username = excluded.username,
             password = excluded.password, sender = excluded.sender, language = excluded.language,
+            token_address = excluded.token_address, client_id = excluded.client_id,
+            scope = excluded.scope,
             failed = false",
     )
     .bind(&settings.host)
@@ -487,6 +608,9 @@ pub(crate) async fn save(
         MailLanguage::En => "en",
         MailLanguage::Ru => "ru",
     })
+    .bind(application.map(|one| &one.token_address))
+    .bind(application.map(|one| &one.client_id))
+    .bind(application.map(|one| &one.scope))
     .execute(&mut *transaction)
     .await?;
     Event::by(administrator.id(), Kind::MailChanged)
@@ -523,8 +647,9 @@ pub(crate) async fn send_invitation(state: &AppState, email: &str, code: &str) -
     let mailer = match Mailer::load(state).await {
         Ok(Some(mailer)) => mailer,
         Ok(None) => return false,
-        Err(_) => {
-            tracing::error!("the settings for email are not usable");
+        Err(error) => {
+            note(&state.pool, true).await;
+            tracing::error!(code = error.code(), "the settings for email are not usable");
             return false;
         }
     };
@@ -625,8 +750,10 @@ pub async fn send_notices(state: &AppState) -> Result<(), sqlx::Error> {
     let mailer = match Mailer::load(state).await {
         Ok(Some(mailer)) => mailer,
         Ok(None) => return Ok(()),
-        Err(_) => {
-            tracing::error!("the settings for email are not usable");
+        Err(error) => {
+            // Without a token, they wait like without a mail server.
+            note(&state.pool, true).await;
+            tracing::error!(code = error.code(), "the settings for email are not usable");
             return Ok(());
         }
     };
@@ -684,8 +811,10 @@ pub async fn warn_about_certificate(
     let mailer = match Mailer::load(state).await {
         Ok(Some(mailer)) => mailer,
         Ok(None) => return Ok(()),
-        Err(_) => {
-            tracing::error!("the settings for email are not usable");
+        Err(error) => {
+            // Without a token, they wait like without a mail server.
+            note(&state.pool, true).await;
+            tracing::error!(code = error.code(), "the settings for email are not usable");
             return Ok(());
         }
     };

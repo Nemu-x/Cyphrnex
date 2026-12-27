@@ -34,6 +34,8 @@ pub(crate) enum ApiError {
     ProviderUnavailable,
     /// The mail server did not accept a test message.
     MailUnavailable,
+    /// The provider of the application for sending email did not give a token.
+    MailApplicationRefused,
     /// The thing is visible, but the rights do not suffice.
     Forbidden,
     /// Nobody could manage the organization any more.
@@ -48,6 +50,18 @@ pub(crate) enum ApiError {
     WorkspaceNotRecoverable,
     /// A rule prohibits personal vaults.
     PersonalVaultDisabled,
+    /// The certificate is not PEM.
+    CertificateUnreadable,
+    /// Its key is missing, encrypted, too short or of a kind that browsers do not support.
+    CertificateKeyUnusable,
+    CertificateOtherKey,
+    CertificateOtherName,
+    CertificateExpired,
+    /// The certificates do not lead to each other.
+    CertificateChainBroken,
+    CertificateWrongPurpose,
+    /// Nginx did not accept it, so the previous one is in use.
+    CertificateRefused,
     Conflict,
     /// Larger than the rules allow.
     FileTooLarge,
@@ -58,6 +72,11 @@ pub(crate) enum ApiError {
 }
 
 impl ApiError {
+    /// The same that clients get. For the log, because it never contains anything else.
+    pub(crate) const fn code(&self) -> &'static str {
+        self.parts().1
+    }
+
     const fn parts(&self) -> (StatusCode, &'static str) {
         match self {
             Self::BadRequest => (StatusCode::BAD_REQUEST, "badRequest"),
@@ -76,6 +95,7 @@ impl ApiError {
             Self::CompanySignInRequired => (StatusCode::FORBIDDEN, "companySignInRequired"),
             Self::ProviderUnavailable => (StatusCode::BAD_GATEWAY, "providerUnavailable"),
             Self::MailUnavailable => (StatusCode::BAD_GATEWAY, "mailUnavailable"),
+            Self::MailApplicationRefused => (StatusCode::BAD_GATEWAY, "mailApplicationRefused"),
             Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             Self::LastOwner => (StatusCode::CONFLICT, "lastOwner"),
             Self::LastManager => (StatusCode::CONFLICT, "lastManager"),
@@ -85,6 +105,14 @@ impl ApiError {
             Self::PersonalVaultDisabled => (StatusCode::FORBIDDEN, "personalVaultDisabled"),
             Self::NotEmpty => (StatusCode::CONFLICT, "notEmpty"),
             Self::LastAdministrator => (StatusCode::CONFLICT, "lastAdministrator"),
+            Self::CertificateUnreadable => (StatusCode::BAD_REQUEST, "certificateUnreadable"),
+            Self::CertificateKeyUnusable => (StatusCode::BAD_REQUEST, "certificateKeyUnusable"),
+            Self::CertificateOtherKey => (StatusCode::BAD_REQUEST, "certificateOtherKey"),
+            Self::CertificateOtherName => (StatusCode::BAD_REQUEST, "certificateOtherName"),
+            Self::CertificateExpired => (StatusCode::BAD_REQUEST, "certificateExpired"),
+            Self::CertificateChainBroken => (StatusCode::BAD_REQUEST, "certificateChainBroken"),
+            Self::CertificateWrongPurpose => (StatusCode::BAD_REQUEST, "certificateWrongPurpose"),
+            Self::CertificateRefused => (StatusCode::CONFLICT, "certificateRefused"),
             Self::Conflict => (StatusCode::CONFLICT, "conflict"),
             Self::TooManyAttempts => (StatusCode::TOO_MANY_REQUESTS, "tooManyAttempts"),
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),

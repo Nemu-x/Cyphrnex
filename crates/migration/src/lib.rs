@@ -56,6 +56,9 @@ fn read_json(text: &str) -> Result<Plan, ParseError> {
         }
     } else if root.contains_key("items") || root.contains_key("folders") {
         psono::read(root)
+    } else if root.contains_key("nonce") && root.contains_key("text") {
+        // Psono, if a password was entered for the export.
+        Err(ParseError::Encrypted)
     } else {
         Err(ParseError::UnknownFormat)
     }

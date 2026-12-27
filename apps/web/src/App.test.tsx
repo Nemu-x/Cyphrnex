@@ -367,8 +367,16 @@ function fakeAdministration() {
         failed: true,
         expiresAt: Date.now() / 1000 + 5 * 24 * 60 * 60,
         issuer: 'Example CA',
+        names: ['vault.example.com'],
+        fingerprint: 'AB12',
+        temporary: false,
+        replaceable: false,
+        requested: false,
       },
     }),
+    checkCertificate: vi.fn<Administration['checkCertificate']>(),
+    replaceCertificate: vi.fn<Administration['replaceCertificate']>(),
+    requestCertificate: vi.fn<Administration['requestCertificate']>().mockResolvedValue('request'),
     backups: vi
       .fn<Administration['backups']>()
       .mockResolvedValue({ enabled: true, latestAt: 1_700_000_000, count: 3, failed: true }),
@@ -405,6 +413,91 @@ it('lets administrators set up email and invite people', async () => {
   await user.type(screen.getByRole('textbox', { name: 'Email' }), 'carol@example.com');
   await user.click(screen.getByRole('button', { name: 'Create invitation' }));
   expect(await screen.findByText(/were sent to carol@example.com/)).toBeTruthy();
+});
+
+it('lets administrators send email through Microsoft 365', async () => {
+  const administration = fakeAdministration();
+  const user = await unlock(createFakeVault([], { administration }));
+  await user.click(button('Admin'));
+  const mail = within(await screen.findByRole('form', { name: 'Email' }));
+  await user.selectOptions(mail.getByLabelText('Sign-in at the mail server'), 'microsoft');
+  await user.type(mail.getByLabelText(/tenant/), 'synthetic-tenant');
+  await user.type(mail.getByLabelText(/client\) ID/), 'synthetic-client');
+  await user.type(mail.getByLabelText('Client secret'), 'synthetic');
+  await user.type(mail.getByLabelText('Mailbox that sends'), 'vault@example.com');
+  await user.type(mail.getByLabelText(/Sender/), 'vault@example.com');
+  await user.click(mail.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText(/A test message/)).toBeTruthy();
+  expect(administration.saveMail).toHaveBeenCalledWith(
+    {
+      host: 'smtp.office365.com',
+      port: 587,
+      startsPlain: true,
+      username: 'vault@example.com',
+      sender: 'vault@example.com',
+      language: 'en',
+      application: {
+        tokenAddress: 'https://login.microsoftonline.com/synthetic-tenant/oauth2/v2.0/token',
+        clientId: 'synthetic-client',
+        scope: 'https://outlook.office365.com/.default',
+      },
+    },
+    'synthetic',
+  );
+});
+
+it('lets administrators replace the certificate', async () => {
+  const administration = fakeAdministration();
+  const facts = {
+    names: ['vault.example.com'],
+    issuer: 'Example Issuing',
+    beginsAt: 1_700_000_000,
+    expiresAt: 4_000_000_000,
+    fingerprint: 'CD34',
+    trusted: false,
+  };
+  administration.system.mockResolvedValue({
+    version: '1.2.3',
+    certificate: {
+      ...facts,
+      automatic: false,
+      failed: false,
+      temporary: true,
+      replaceable: true,
+      requested: false,
+    },
+  });
+  administration.checkCertificate
+    .mockRejectedValueOnce(new Error('certificateOtherKey'))
+    .mockResolvedValue(facts);
+  administration.replaceCertificate
+    .mockRejectedValueOnce(new Error('confirmationRequired'))
+    .mockResolvedValue(facts);
+  const user = await unlock(createFakeVault([], { administration }));
+  await user.click(button('Admin'));
+  expect(await screen.findByText(/There is no certificate yet/)).toBeTruthy();
+  const form = within(screen.getByRole('form', { name: 'Replace the certificate' }));
+  const file = (text: string) => new File([text], 'synthetic.pem');
+  await user.upload(form.getByLabelText(/^Certificate/), file('chain'));
+  await user.upload(form.getByLabelText('Private key'), file('wrong'));
+  await user.click(form.getByRole('button', { name: 'Check' }));
+  expect(await screen.findByText(/does not belong to this certificate/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Use this certificate' })).toBeNull();
+
+  await user.upload(form.getByLabelText('Private key'), file('key'));
+  await user.click(form.getByRole('button', { name: 'Check' }));
+  expect(await screen.findByText(/does not know this authority/)).toBeTruthy();
+  await user.click(button('Use this certificate'));
+  // Nothing else can be chosen while the password is asked for.
+  await screen.findByLabelText('Master password');
+  expect(form.getByLabelText('Private key')).toHaveProperty('disabled', true);
+  await user.type(await screen.findByLabelText('Master password'), 'synthetic');
+  await user.click(button('Confirm it is you'));
+  expect(await screen.findByText(/new certificate is in use/)).toBeTruthy();
+  expect(administration.replaceCertificate).toHaveBeenLastCalledWith({
+    chain: 'chain',
+    key: 'key',
+  });
 });
 
 it('lets administrators set rules and reset second factors', async () => {

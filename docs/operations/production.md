@@ -3,6 +3,8 @@
 > [!WARNING]
 > Experimental and not reviewed by anyone outside the project. If you store real secrets anyway, **keep your current password manager running and up to date** until you trust this one, and start with a few records that you can change easily.
 
+For a network without internet, read [this](closed-network.md) as well.
+
 A path from nothing to a server with a name of its own, in the order that avoids surprises. Every step says how to check it. Details stand in [Run with Docker](docker.md), in a bundle `README.md`.
 
 ## What you need
@@ -20,7 +22,7 @@ There is no public release yet. On the computer with the repository:
 node scripts/bundle.mjs ../cyphrnex-bundle
 ```
 
-The folder contains the image and all files. Copy it, then on the server:
+The folder contains the images of Cyphrnex and PostgreSQL and all files. Copy it, then on the server:
 
 ```sh
 cd cyphrnex-bundle
@@ -41,14 +43,14 @@ COMPOSE_FILE=compose.yaml:compose.server.yaml
 CYPHRNEX_ORIGIN=https://vault.example.com
 ```
 
-Then either put your own certificate into `certs`:
+Then choose one of three ways. Put your own certificate into `certs`:
 
 ```sh
 mkdir -p certs                          # tls.crt with the whole chain, tls.key
 sudo chown 101 certs/tls.key && sudo chmod 400 certs/tls.key
 ```
 
-or use [automatic certificates](docker.md#automatic-certificates), first with the authority for tests.
+or add it [in the browser](docker.md#certificates-in-the-administration) after the first start, also with a request for the authority of your company. Or use [automatic certificates](docker.md#automatic-certificates), first with the authority for tests.
 
 ## 3. Switch on backups before the first record
 
@@ -83,7 +85,7 @@ Only the ports 80 and 443 have to be reachable. Docker opens them past `ufw` and
 3. Remove `CYPHRNEX_SETUP_CODE` from `.env`.
 4. Create a second administrator, so that one lost account does not lock everybody out.
 5. For a company, choose the profile under **Admin → Rules** and [prepare the recovery](docker.md#before-somebody-forgets-the-master-password-or-leaves) before people save records.
-6. Under **Admin**, check the certificate, the last backup and the rules, then add [email](docker.md#email) and [Microsoft 365](company-sign-in.md#microsoft-365-entra-id) if you use them. The redirect address of your trial does not work here: add the new one to the app registration.
+6. Under **Admin**, check the certificate, the last backup and the rules, then add [email](docker.md#email), also [through Microsoft 365](microsoft-365-mail.md), and [Microsoft 365](company-sign-in.md#microsoft-365-entra-id) if you use them. The redirect address of your trial does not work here: add the new one to the app registration.
 
 ## 6. Prove that a backup can be restored
 

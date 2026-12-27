@@ -13,15 +13,21 @@ if (!expected.test(image ?? '') || !output) {
 }
 
 const source = 'deploy/docker';
-const compose = readFileSync(join(source, 'compose.yaml'), 'utf8')
+const postgres = /image: (postgres:([\w.-]+)@sha256:[0-9a-f]{64})/;
+let compose = readFileSync(join(source, 'compose.yaml'), 'utf8')
   .replace(
     '${CYPHRNEX_IMAGE:-cyphrnex:dev}',
     // Never look for an unpublished image in a public registry.
     local ? `${image}\n    pull_policy: never` : image,
   )
   .replace(/^ {4}build:\n(?: {6}.*\n)+/m, '');
-if (!compose.includes(image) || compose.includes('build:')) {
+if (!compose.includes(image) || compose.includes('build:') || !postgres.test(compose)) {
   throw new Error('compose.yaml has an unexpected structure');
+}
+
+// A saved image has no digest any more. SHA256SUMS protects the file instead.
+if (local) {
+  compose = compose.replace(postgres, 'image: cyphrnex-postgres:$2\n    pull_policy: never');
 }
 
 mkdirSync(output);
@@ -30,7 +36,13 @@ for (const file of ['compose.server.yaml', 'setup.sh', 'setup.ps1']) {
   copyFileSync(join(source, file), join(output, file));
 }
 copyFileSync('docs/operations/docker.md', join(output, 'README.md'));
-for (const file of ['production.md', 'backup.md', 'company-sign-in.md']) {
+for (const file of [
+  'production.md',
+  'backup.md',
+  'company-sign-in.md',
+  'closed-network.md',
+  'microsoft-365-mail.md',
+]) {
   copyFileSync(join('docs/operations', file), join(output, file));
 }
 copyFileSync('LICENSE', join(output, 'LICENSE'));

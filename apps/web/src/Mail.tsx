@@ -15,6 +15,18 @@ interface Props {
   security: AccountSecurity;
 }
 
+/** Microsoft documents both under "Authenticate an IMAP, POP or SMTP connection using OAuth". */
+const microsoft = {
+  host: 'smtp.office365.com',
+  port: 587,
+  startsPlain: true,
+  scope: 'https://outlook.office365.com/.default',
+};
+const tokenAddress = (tenant: string) =>
+  `https://login.microsoftonline.com/${encodeURIComponent(tenant.trim())}/oauth2/v2.0/token`;
+const tenantOf = (address: string) =>
+  /^https:\/\/login\.microsoftonline\.com\/([^/]*)\/oauth2\/v2\.0\/token$/.exec(address)?.[1];
+
 type State = Awaited<ReturnType<Administration['mail']>>;
 
 /** How invitations and notices are sent. */
@@ -112,18 +124,24 @@ function MailForm({
   const [password, setPassword] = useState<string | null>(isNew || !settings.username ? '' : null);
 
   // The stored password is only for the server and user it was meant for.
-  const isOther = (['host', 'port', 'username'] as const).some(
-    (name) => values[name] !== settings[name],
-  );
+  const application = values.application ?? null;
+  const tenant = application && tenantOf(application.tokenAddress);
+  const isOther =
+    (['host', 'port', 'username'] as const).some((name) => values[name] !== settings[name]) ||
+    (['tokenAddress', 'clientId', 'scope'] as const).some(
+      (name) => application?.[name] !== settings.application?.[name],
+    );
 
   const input = (name: 'host' | 'username' | 'sender') => (
     <div className="form-field">
-      <label htmlFor={`${id}-${name}`}>{t(`mail.${name}`)}</label>
+      <label htmlFor={`${id}-${name}`}>
+        {t(name === 'username' && application ? 'mail.mailbox' : `mail.${name}`)}
+      </label>
       <input
         id={`${id}-${name}`}
         autoComplete="off"
         spellCheck={false}
-        required={name !== 'username'}
+        required={name !== 'username' || application !== null}
         value={values[name]}
         onChange={(event) => {
           setValues({ ...values, [name]: event.target.value });
@@ -141,6 +159,59 @@ function MailForm({
         onSave(values, password === '' ? null : password);
       }}
     >
+      <div className="form-field">
+        <label htmlFor={`${id}-sign-in`}>{t('mail.signIn')}</label>
+        <select
+          id={`${id}-sign-in`}
+          value={!application ? 'password' : tenant === undefined ? 'other' : 'microsoft'}
+          onChange={(event) => {
+            if (event.target.value === 'password') setValues({ ...values, application: null });
+            if (event.target.value === 'microsoft') {
+              const { scope, ...server } = microsoft;
+              const added = { tokenAddress: tokenAddress(''), clientId: '', scope };
+              setValues({ ...values, ...server, application: added });
+            }
+          }}
+        >
+          <option value="password">{t('mail.signInPassword')}</option>
+          <option value="microsoft">{t('mail.signInMicrosoft')}</option>
+          {application && tenant === undefined && (
+            <option value="other">{t('mail.signInOther')}</option>
+          )}
+        </select>
+      </div>
+      {application && tenant !== undefined && (
+        <>
+          <div className="form-field">
+            <label htmlFor={`${id}-tenant`}>{t('mail.tenant')}</label>
+            <input
+              id={`${id}-tenant`}
+              autoComplete="off"
+              spellCheck={false}
+              required
+              value={decodeURIComponent(tenant ?? '')}
+              onChange={(event) => {
+                const address = tokenAddress(event.target.value);
+                setValues({ ...values, application: { ...application, tokenAddress: address } });
+              }}
+            />
+          </div>
+          <div className="form-field">
+            <label htmlFor={`${id}-client`}>{t('mail.clientId')}</label>
+            <input
+              id={`${id}-client`}
+              autoComplete="off"
+              spellCheck={false}
+              required
+              value={application.clientId}
+              onChange={(event) => {
+                const clientId = event.target.value.trim();
+                setValues({ ...values, application: { ...application, clientId } });
+              }}
+            />
+          </div>
+        </>
+      )}
       {input('host')}
       <div className="form-field">
         <label htmlFor={`${id}-encryption`}>{t('mail.encryption')}</label>
@@ -172,7 +243,7 @@ function MailForm({
       </div>
       {input('username')}
       <SecretInput
-        label={t('mail.password')}
+        label={t(application ? 'mail.clientSecret' : 'mail.password')}
         value={password}
         onChange={setPassword}
         required={values.username !== '' && (password !== null || isOther)}

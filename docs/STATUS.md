@@ -32,9 +32,10 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | OpenID Connect | Synthetic provider, also a lying one | Settings and the way to the sign-in page of Microsoft | Public description of Entra ID. **No real sign-in** |
 | LDAP and Active Directory | OpenLDAP with attributes of Active Directory | | **No Active Directory** |
 | Encrypted export | yes | yes | Opened with the program `age` |
-| Import from Psono, Bitwarden, KeePass, CSV, Google Authenticator | Synthetic files | | **No file written by the real programs** |
-| Certificates: own ones, ACME over HTTP or Cloudflare | Pebble and a stand-in for Cloudflare | | **Neither Let's Encrypt nor Cloudflare** |
-| Email, also a warning before a certificate expires | Synthetic server | | **No real mail server** |
+| Import from Psono | An export written by Psono itself (Community Edition), and its rights compared with the real server | | **No Enterprise Edition** |
+| Import from Bitwarden, KeePass, CSV, Google Authenticator | Synthetic files | | **No file written by the real programs** |
+| Certificates: own ones as files or in the administration, requests for an authority, ACME over HTTP or Cloudflare | An authority made with OpenSSL, Pebble and a stand-in for Cloudflare | | **Neither Let's Encrypt nor Cloudflare** |
+| Email, also a warning before a certificate expires, also as an application for Microsoft 365 | Synthetic server and provider | | **No real mail server, no Microsoft 365** |
 | Health, readiness, figures for monitoring | yes | | Format accepted by `promtool` of Prometheus 3.8 |
 | Backup and restore | yes | | |
 | Web vault, installable, opens offline | Chromium | Firefox, version 0.1 | No phones, no Safari |
@@ -61,7 +62,6 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | Profile of the server during the first setup | It is chosen under **Admin → Rules**, not on the first page |
 | Recovery of a personal vault by a person of trust | Missing on purpose until it has a design. Only the recovery code helps |
 | Deleting the own account | Missing. An administrator does it |
-| Uploading certificates in the administration | Missing. Files are placed in a folder |
 | Forms with several steps in the extension | Username, password and code are each filled after a click. The extension does not continue by itself, because it only gets access to a page after a click |
 | Locking the desktop application together with the system | Missing |
 | SAML, Safari, native mobile applications | After the first beta |
@@ -77,11 +77,11 @@ The plan of 2026-12-27 names four priorities. *Done* means written, tested autom
 | Priority | Item | State |
 | --- | --- | --- |
 | 0 | Profiles, three kinds of ownership, separate recoveries, threat model, duties, exposure, offboarding, rules, tests of the encryption | Done, [decision](adr/0021-ownership-and-corporate-recovery.md), [review](architecture/audit-0.9.md#second-part-ownership-and-corporate-recovery) |
-| 1 | Certificates in the administration | Missing. Files in a folder work, with check and return to the previous one |
-| 1 | Networks without internet | Own certificates, images from a bundle: done. Guide and test for a completely closed network: partly |
+| 1 | Certificates in the administration | Done, [decision](adr/0012-certificates.md#amendment-certificates-in-the-administration) |
+| 1 | Networks without internet | Done, [guide](operations/closed-network.md). The bundle starts on a server without any network |
 | 1 | Backup and restore, event logs, monitoring | Done |
 | 1 | Psono with folders and rights | Folders: done. Rights: missing, needs a test installation |
-| 1 | Microsoft 365 | [Instructions](operations/company-sign-in.md#microsoft-365-entra-id) done. Real sign-in: needs the owner |
+| 1 | Microsoft 365 | Instructions for [signing in](operations/company-sign-in.md#microsoft-365-entra-id) and [email](operations/microsoft-365-mail.md) done. Trying them for real: needs the owner |
 | 2 | Chrome | Done, except the permission dialog |
 | 2 | Firefox | Written, **not tested** |
 | 2 | Desktop: locking together with Windows | Missing |

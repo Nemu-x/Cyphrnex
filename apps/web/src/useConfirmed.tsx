@@ -75,5 +75,5 @@ export function useConfirmed(security: AccountSecurity) {
       </p>
     </>
   );
-  return { run, busy, status };
+  return { run, busy, status, isWaiting: waiting !== null };
 }

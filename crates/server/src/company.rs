@@ -135,6 +135,11 @@ pub(crate) struct Proven {
 }
 
 impl CompanyState {
+    /// Follows no redirects and does not wait for ever. Check addresses with [`is_secure`].
+    pub(crate) fn client(&self) -> &reqwest::Client {
+        &self.http.0
+    }
+
     pub(crate) fn new() -> Result<Self, SetupError> {
         let http = reqwest::Client::builder()
             // A redirect could lead the server to addresses that only it can reach.
@@ -287,7 +292,7 @@ async fn discover(state: &AppState, issuer: &str) -> Result<Arc<CoreProviderMeta
 }
 
 /// Requires encryption, except towards the same machine.
-fn is_secure(address: &str) -> bool {
+pub(crate) fn is_secure(address: &str) -> bool {
     url::Url::parse(address).is_ok_and(|url| {
         let is_local = matches!(url.host_str(), Some("localhost" | "127.0.0.1"));
         url.username().is_empty()

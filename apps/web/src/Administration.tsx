@@ -172,7 +172,7 @@ export function Administration({ server, security, email }: Props) {
           </ul>
         </>
       )}
-      <ServerState server={server} />
+      <ServerState server={server} security={security} />
       <Backups server={server} />
       <Mail server={server} security={security} />
       <Providers server={server} security={security} />

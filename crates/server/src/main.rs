@@ -4,7 +4,7 @@ use std::{error::Error, process::ExitCode, time::Duration};
 
 use cyphrnex_server::{
     AppState, Config, MIGRATOR, certificate, grant_administrator, mail, maintenance,
-    reset_second_factor_of, router,
+    manual_certificate, reset_second_factor_of, router,
 };
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
@@ -68,7 +68,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(
-                "usage: cyphrnex-server [grant-admin <email> | reset-second-factor <email> | certificate [--force]]".into(),
+                "usage: cyphrnex-server [grant-admin <email> | reset-second-factor <email> | certificate [--force | --temporary]]".into(),
             );
         }
     }
@@ -93,12 +93,16 @@ async fn run() -> Result<(), Box<dyn Error>> {
 /// Prints the directory of a new certificate, or nothing if none was due.
 async fn renew_certificate(option: Option<&str>) -> Result<(), Box<dyn Error>> {
     let force = match option {
-        None => false,
+        None | Some("--temporary") => false,
         Some("--force") => true,
-        Some(_) => return Err("usage: cyphrnex-server certificate [--force]".into()),
+        Some(_) => return Err("usage: cyphrnex-server certificate [--force | --temporary]".into()),
     };
-    let settings = certificate::Settings::from_env()?;
-    if let Some(candidate) = certificate::renew(&settings, force).await? {
+    let candidate = if option == Some("--temporary") {
+        manual_certificate::temporary(&Config::from_env()?.origin)?
+    } else {
+        certificate::renew(&certificate::Settings::from_env()?, force).await?
+    };
+    if let Some(candidate) = candidate {
         #[allow(clippy::print_stdout)]
         {
             println!("{}", candidate.display());

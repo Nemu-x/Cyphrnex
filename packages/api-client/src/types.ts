@@ -207,6 +207,34 @@ export interface CertificateState {
   failed: boolean;
   expiresAt: number | null;
   issuer: string;
+  /** Names it is valid for. */
+  names: string[];
+  /** SHA-256 in hexadecimal digits, as browsers show it. */
+  fingerprint: string;
+  /** Whether Cyphrnex signed it itself, because there is no other one yet. */
+  temporary: boolean;
+  /** Whether `replaceCertificate` works. */
+  replaceable: boolean;
+  /** Whether the key of a request waits for its certificate. */
+  requested: boolean;
+}
+
+/** Texts in the PEM format. */
+export interface NewCertificate {
+  /** The own certificate first, then those that lead to the authority. */
+  chain: string;
+  /** Missing for the certificate that belongs to the last request. */
+  key: string | null;
+}
+
+export interface CertificateFacts {
+  names: string[];
+  issuer: string;
+  beginsAt: number;
+  expiresAt: number;
+  fingerprint: string;
+  /** Whether the server knows the authority. For the one of a company, it often does not. */
+  trusted: boolean;
 }
 
 /** How the server sends email. The password is never returned. */
@@ -219,6 +247,15 @@ export interface MailSettings {
   username: string;
   sender: string;
   language: 'en' | 'ru';
+  /** Signs in as an application instead of with a password, which Microsoft 365 asks for. */
+  application?: MailApplication | null;
+}
+
+/** OAuth 2.0 client credentials. The secret takes the place of the password. */
+export interface MailApplication {
+  tokenAddress: string;
+  clientId: string;
+  scope: string;
 }
 
 export interface BackupState {
@@ -602,6 +639,12 @@ export interface Administration {
   setPolicies(policies: Policies): Promise<void>;
   personalVaults(): Promise<PersonalVaultUse>;
   system(): Promise<SystemState>;
+  /** Changes nothing. */
+  checkCertificate(certificate: NewCertificate): Promise<CertificateFacts>;
+  /** If the new one does not work, the previous one stays. */
+  replaceCertificate(certificate: NewCertificate): Promise<CertificateFacts>;
+  /** Text for an authority. The key is created on the server and stays there. */
+  requestCertificate(): Promise<string>;
   mail(): Promise<{ settings: MailSettings | null; failed: boolean }>;
   /** Sends a test message first. Without a password, the stored one stays. */
   saveMail(settings: MailSettings, password: string | null): Promise<void>;

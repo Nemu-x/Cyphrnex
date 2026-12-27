@@ -1,18 +1,12 @@
 // Builds everything a server needs into one folder, without publishing anything: the image,
 // the deployment files and their checksums. See docs/operations/production.md.
 // Usage: node scripts/bundle.mjs <new output directory> [linux/amd64 | linux/arm64]
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-  createReadStream,
-  createWriteStream,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
+import { createReadStream, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { createGzip } from 'node:zlib';
+import { saveImages } from './images.mjs';
 
 const [output, platform = 'linux/amd64'] = process.argv.slice(2);
 if (!output || !/^linux\/(amd64|arm64)$/.test(platform)) {
@@ -32,13 +26,7 @@ run('docker', [
   ...['--tag', image, '--load', '.'],
 ]);
 
-const save = spawn('docker', ['save', image], { stdio: ['ignore', 'pipe', 'inherit'] });
-const ended = new Promise((resolve, reject) => {
-  save.on('error', reject);
-  save.on('close', resolve);
-});
-await pipeline(save.stdout, createGzip(), createWriteStream(join(output, 'image.tar.gz')));
-if ((await ended) !== 0) throw new Error('docker save failed');
+await saveImages(image, join(output, 'image.tar.gz'), platform);
 
 const sums = [];
 for (const file of readdirSync(output).sort()) {

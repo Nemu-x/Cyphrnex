@@ -25,6 +25,7 @@ mod groups;
 mod limits;
 pub mod mail;
 pub mod maintenance;
+pub mod manual_certificate;
 mod metrics;
 mod offboarding;
 mod organizations;

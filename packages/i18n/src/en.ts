@@ -425,6 +425,24 @@ export const en = {
       'The last renewal of the certificate failed. The log of the container shows why.',
     certificateUnreadable: 'The certificate cannot be read.',
     certificateEnds: 'The certificate is valid only until {{time}}. Replace it before that.',
+    certificateTemporary:
+      'There is no certificate yet. Cyphrnex signed one itself, so every browser warns about it. Add a real one below.',
+    certificateNames: 'Valid for {{names}}',
+    certificateFingerprint: 'SHA-256 {{fingerprint}}',
+    certificateReplace: 'Replace the certificate',
+    certificateHint:
+      'Text files in the PEM format. The key must not have a passphrase. Nobody is disconnected, and if something is wrong, the present certificate stays.',
+    certificateChain: 'Certificate, followed by those of the authority',
+    certificateKey: 'Private key',
+    certificateKeyRequested: 'Private key (not needed for the certificate you requested here)',
+    certificateCheck: 'Check',
+    certificateUse: 'Use this certificate',
+    certificateUntrusted:
+      'The server does not know this authority. That is normal for the authority of a company, if all devices know it. Otherwise browsers will warn, or certificates in between are missing in the file.',
+    certificateReplaced: 'The new certificate is in use. Browsers show it after a reload.',
+    certificateRequest: 'Create a request for an authority',
+    certificateRequestHint:
+      'Creates a key that stays on the server, and saves a file for your authority. Add the certificate you get for it here, without a key.',
     backups: 'Backups',
     backupsOff:
       'No backups are scheduled. If the server is lost, all vaults are lost. The documentation explains how to set them up.',
@@ -717,6 +735,14 @@ export const en = {
     encryption: 'Encryption',
     immediate: 'From the start (usually port 465)',
     startsPlain: 'STARTTLS (usually port 587)',
+    signIn: 'Sign-in at the mail server',
+    signInPassword: 'User name and password, or none',
+    signInMicrosoft: 'Microsoft 365, as an application',
+    signInOther: 'As an application, other provider',
+    tenant: 'Directory (tenant) ID',
+    clientId: 'Application (client) ID',
+    clientSecret: 'Client secret',
+    mailbox: 'Mailbox that sends',
     username: 'User name, empty if none is needed',
     password: 'Password for the mail server',
     sender: 'Sender, for example vault@example.com',
@@ -797,6 +823,7 @@ export const en = {
     accountChanged: 'Account changed',
     accountDeleted: 'Account deleted',
     policiesChanged: 'Rules changed',
+    certificateReplaced: 'Certificate replaced',
     identityProviderChanged: 'Company sign-in changed',
     identityProviderRemoved: 'Company sign-in removed',
     mailChanged: 'Email settings changed',
@@ -1077,6 +1104,17 @@ export const en = {
     noPlace: 'You have no place to save records in yet. Ask an administrator, or refresh later.',
     cameraUnavailable:
       'The camera cannot be used. Allow it in the browser and make sure the address starts with https://. A picture of the code works too.',
+    certificateChainBroken:
+      'The certificates in this file do not lead to each other. The own one comes first, then the one that signed it, and so on.',
+    certificateExpired: 'This certificate or one of its authority has expired or is not valid yet.',
+    certificateKeyUnusable:
+      'The key is missing or cannot be used. It has to be an RSA or ECDSA key in the PEM format, without a passphrase.',
+    certificateOtherKey: 'The key does not belong to this certificate.',
+    certificateOtherName: 'This certificate is not for the address of this server.',
+    certificateRefused:
+      'The certificate could not be put to use, so the previous one stays. The log of the container shows why.',
+    certificateWrongPurpose: 'This certificate was not issued for servers.',
+    certificateUnreadable: 'There is no certificate in the PEM format in this file.',
     damagedFile: 'The file is damaged or incomplete.',
     encryptedFile:
       'This file is encrypted by the other program. Export it there without encryption, or as described above.',
@@ -1134,6 +1172,8 @@ export const en = {
       'The server requires a second factor. If you have none yet, lock the vault and sign in again to set one up.',
     wrongCode: 'The code is wrong or was used already. Wait for the next one.',
     passwordsDiffer: 'The two passwords differ.',
+    mailApplicationRefused:
+      'The provider gave the application no access. Check the IDs and the client secret. The log of the container shows the number of the error.',
     mailUnavailable:
       'The mail server did not accept a test message. Check the address, port, encryption and password.',
     providerUnavailable:

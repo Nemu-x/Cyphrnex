@@ -68,8 +68,8 @@ export async function enrolApp(page) {
  * Signs in as the administrator, who is created on a new server, and opens the page.
  * Codes work once in 30 seconds, so every call sets up a new authenticator app.
  */
-export async function administer(page) {
-  await page.goto(url);
+export async function administer(page, address = url) {
+  await page.goto(address);
   const heading = page.getByRole('heading', { name: 'Create the administrator' });
   const { needed } = await page.evaluate(async () => (await fetch('/api/setup')).json());
   if (needed) {

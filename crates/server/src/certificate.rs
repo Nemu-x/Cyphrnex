@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use x509_parser::{extensions::GeneralName, pem::Pem, prelude::X509Certificate};
 
-use crate::{AppState, access::Administrator};
+use crate::{AppState, access::Administrator, manual_certificate};
 
 const CLOUDFLARE: &str = "https://api.cloudflare.com/client/v4";
 /// How long the authority may take to look at the proof.
@@ -167,15 +167,19 @@ fn urgency(begins: i64, ends: i64, now: i64) -> Option<i16> {
 }
 
 /// What matters about a certificate.
-struct Facts {
-    names: Vec<String>,
-    issuer: String,
-    begins: i64,
-    ends: i64,
+pub(crate) struct Facts {
+    pub(crate) names: Vec<String>,
+    pub(crate) issuer: String,
+    pub(crate) begins: i64,
+    pub(crate) ends: i64,
+    /// SHA-256, as browsers show it.
+    pub(crate) fingerprint: String,
+    /// Browsers refuse certificates that name purposes without this one.
+    pub(crate) is_for_servers: bool,
     public_key: Vec<u8>,
 }
 
-fn facts(chain: &[u8]) -> Option<Facts> {
+pub(crate) fn facts(chain: &[u8]) -> Option<Facts> {
     let pem = Pem::iter_from_buffer(chain).next()?.ok()?;
     let certificate: X509Certificate<'_> = pem.parse_x509().ok()?;
     let names = certificate
@@ -187,6 +191,7 @@ fn facts(chain: &[u8]) -> Option<Facts> {
             names
                 .filter_map(|name| match name {
                     GeneralName::DNSName(name) => Some((*name).to_owned()),
+                    GeneralName::IPAddress(bytes) => address(bytes),
                     _ => None,
                 })
                 .collect()
@@ -203,11 +208,24 @@ fn facts(chain: &[u8]) -> Option<Facts> {
         issuer: issuer.to_owned(),
         begins: certificate.validity().not_before.timestamp(),
         ends: certificate.validity().not_after.timestamp(),
+        fingerprint: data_encoding::HEXUPPER.encode(&Sha256::digest(&pem.contents)),
+        is_for_servers: certificate
+            .extended_key_usage()
+            .is_ok_and(|usage| usage.is_none_or(|usage| usage.value.server_auth)),
         public_key: certificate.public_key().raw.to_vec(),
     })
 }
 
-fn now() -> i64 {
+fn address(bytes: &[u8]) -> Option<String> {
+    let address: std::net::IpAddr = if let Ok(bytes) = <[u8; 4]>::try_from(bytes) {
+        bytes.into()
+    } else {
+        <[u8; 16]>::try_from(bytes).ok()?.into()
+    };
+    Some(address.to_string())
+}
+
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
@@ -245,7 +263,7 @@ fn check(chain: &str, key: &str, host: &str, now: i64) -> Result<(), Certificate
 }
 
 /// Writes a file that only this user can read, completely or not at all.
-fn write_private(path: &Path, content: &[u8]) -> io::Result<()> {
+pub(crate) fn write_private(path: &Path, content: &[u8]) -> io::Result<()> {
     let partial = path.with_extension("partial");
     let _ = fs::remove_file(&partial);
     let mut options = fs::OpenOptions::new();
@@ -531,7 +549,8 @@ pub(crate) enum Source {
 impl Source {
     pub(crate) fn from_mode(mode: Option<&str>) -> Self {
         match mode {
-            Some("manual") => Self::Manual("/certs".into()),
+            // The script decides between the files of the administrator and an uploaded one.
+            Some("manual") => Self::Manual("/tmp/certificate".into()),
             Some("acme") => Self::Automatic("/data/tls/current".into()),
             _ => Self::Elsewhere,
         }
@@ -562,6 +581,17 @@ impl Source {
             automatic,
             failed: facts.is_none() || (automatic && directory.with_file_name("failed").exists()),
             expires_at: facts.as_ref().map(|facts| facts.ends),
+            temporary: directory.join(manual_certificate::TEMPORARY).exists(),
+            replaceable: !automatic,
+            requested: !automatic && manual_certificate::is_requested(),
+            names: facts
+                .as_ref()
+                .map(|facts| facts.names.clone())
+                .unwrap_or_default(),
+            fingerprint: facts
+                .as_ref()
+                .map(|facts| facts.fingerprint.clone())
+                .unwrap_or_default(),
             issuer: facts.map(|facts| facts.issuer).unwrap_or_default(),
         })
     }

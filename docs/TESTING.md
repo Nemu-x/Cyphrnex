@@ -29,8 +29,10 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Interface | Components with a stand-in for the server, accessibility with axe | `apps/{web,browser-extension}/src/**/*.test.tsx` |
 | Contrast, translations | Every theme and every key | `packages/themes`, `packages/i18n` |
 | Whole system | Chromium against the Docker stack: web vault, passkeys, teams with two people, company account, directory with an own certificate authority, extension, offline start | `tests/browser` |
-| Email | A mail server that also refuses, disappears and hides its encryption: settings, invitations, notices | `crates/e2e/tests/e2e/mail.rs` |
+| Email | A mail server that also refuses, disappears and hides its encryption: settings, invitations, notices. A provider of tokens that refuses, redirects and answers nonsense | `crates/e2e/tests/e2e/mail.rs` |
 | Certificates and proxies | Pebble, the test server of Let's Encrypt, with proofs over HTTP and a stand-in for Cloudflare: renewal without interruption, rollback, an unreachable authority. Invented addresses | `tests/browser/certificates.test.mjs` |
+| Certificates in the administration | A network without any way out: temporary certificate, request signed by an authority, replacement during visits, mistakes, a certificate that Nginx refuses, return to files, no key in answers and logs | `tests/browser/manual-certificates.test.mjs` |
+| Closed network | The bundle starts in a Docker of its own that has no network at all | `tests/browser/closed-network.test.mjs` |
 | Desktop application | The real program on Windows and the installed package on Linux against the Docker stack: server, sign-in, codes, locking, tray, second start, refused commands and connections, what is stored. Unit tests for requests, proxies and addresses | `tests/desktop`, `apps/desktop` |
 | Backup and restore | Damaged files, wrong keys, restore into a second installation, sign-in there | `tests/browser/backup.test.mjs` |
 | Dependencies | Advisories, licences, sources, secrets in the history | `deny.toml`, `scripts` |
@@ -49,7 +51,7 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Desktop on macOS | Its code passes compiler and lints for macOS. **Never built or started** |
 | Safari, iOS, Android | **Not tested** |
 | Identity providers | Synthetic OpenID Connect provider and OpenLDAP. Entra ID, Active Directory, Keycloak, Google: **not tested** |
-| Files of other programs | Synthetic ones after public descriptions. Files written by the real programs: **not tested** |
+| Files of other programs | Psono (Community Edition): written by the real program. All others: synthetic ones after public descriptions, **not tested** with files of the real programs |
 | Camera | Simulated one in Chromium. Real cameras, phones, Firefox: **not tested** |
 | Mail servers | Synthetic one only. Microsoft 365, Exchange, Postfix: **not tested** |
 | Passkeys | Virtual authenticator only. Real security keys and phones: **not tested** |

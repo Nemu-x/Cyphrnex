@@ -64,6 +64,18 @@ The server trusts the usual public authorities. If your provider or directory ha
 
 With `compose.yaml` alone, mount the directory yourself: `./certs:/certs:ro`.
 
+## What happens when
+
+| Situation | Effect |
+| --- | --- |
+| The provider or directory does not answer | Open sessions go on for up to twelve hours. New ones: people sign in without it unless the company account is required. Administrators always can. If it takes long, an administrator can switch the rule off for the time |
+| Somebody loses the company account | As above. **Unlink company account** if they get a new one. The vault itself is not affected, because only the master password opens it |
+| The provider was taken over by an attacker | It can claim to be anybody, but cannot open a vault without the master password, and an existing account is never linked without it. It can create new, empty accounts if you allow that for people of the company, and keep people out if the company account is required |
+| The rule for company accounts changes | It applies to the next sign-in, not to open sessions |
+| No administrator can sign in | [Commands on the server](docker.md#when-no-administrator-can-sign-in) |
+
+Keep two administrators with own second factors who do not depend on the provider, and their recovery codes in a safe place.
+
 ## When people leave
 
 With a directory, accounts can be disabled automatically within an hour, see above. Otherwise: disabling somebody at the provider prevents the next sign-in if the company account is required. An open session lasts up to twelve hours. **Disable the account under Admin as well** to end access at once.

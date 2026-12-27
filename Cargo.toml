@@ -47,6 +47,9 @@ quick-xml = "0.42.0"
 # The version openidconnect 4 is built on. Certificates of the system, so that companies can add their own.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
 rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
+# Checks certificates that an administrator brings along. The same versions as in reqwest.
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std"] }
+rustls-native-certs = "0.8.5"
 rqrr = { version = "0.11.0", default-features = false }
 secrecy = { version = "0.10.3", features = ["serde"] }
 serde = { version = "1.0.230", features = ["derive"] }
