@@ -70,6 +70,7 @@ function serverError(status: number, text: string) {
   } catch {
     // Nginx answers with HTML.
   }
+  if (status === 413) return 'fileTooLarge';
   if (status === 429) return 'tooManyAttempts';
   return status >= 502 && status <= 504 ? 'network' : 'internal';
 }

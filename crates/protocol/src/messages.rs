@@ -4,6 +4,18 @@ use uuid::Uuid;
 
 use crate::{Bytes, password::KdfParams};
 
+/// Files of one record.
+pub const MAX_ATTACHMENTS: usize = 20;
+
+/// Largest file that administrators can allow, in MiB.
+pub const MAX_ATTACHMENT_MIB: u32 = 25;
+
+/// Length of an encrypted file: a header, and 16 bytes for each 64 KiB.
+#[must_use]
+pub const fn encrypted_length(size: u64) -> u64 {
+    size.saturating_add(size / 4096).saturating_add(1024)
+}
+
 /// How many records one request may add, change, move or delete.
 pub const MAX_BATCH: usize = 100;
 
@@ -422,6 +434,10 @@ messages! {
         event_days: u32,
         /// Whether everyone except administrators must also sign in at the company.
         company_sign_in_required: bool,
+        /// Largest file in MiB. No files at all with 0.
+        attachment_mib: u32,
+        /// Space for the files of each collection in MiB.
+        attachment_space_mib: u32,
     }
 
     /// Facts about the installation.
@@ -1203,6 +1219,15 @@ messages! {
         /// One more than the stored revision, or 1 for a new record.
         revision: u64,
         /// Encrypted and signed content.
+        data: Bytes,
+        /// Encrypted files that this revision uses. The content names them as well.
+        #[serde(default)]
+        attachments: Vec<Uuid>,
+    }
+
+    /// An encrypted file, see ADR 0018.
+    AttachmentData {
+        /// In the format of `age`.
         data: Bytes,
     }
 }

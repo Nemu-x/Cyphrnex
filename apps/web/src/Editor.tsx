@@ -19,6 +19,7 @@ import {
   useFieldLabel,
 } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
+import { FileInput, type newFiles } from './Files.tsx';
 import { OtpInput } from './OtpInput.tsx';
 import { otpName } from './otpName.ts';
 
@@ -105,6 +106,8 @@ export function Editor({ vault, source, collection: suggested, onSaved, onCancel
   );
   const [notes, setNotes] = useState<string | null>(record?.hasNotes ? null : '');
   const [keptOtps, setKeptOtps] = useState(() => record?.otps.map((_, index) => index) ?? []);
+  const [keptFiles, setKeptFiles] = useState(record?.attachments ?? []);
+  const [addedFiles, setAddedFiles] = useState<ReturnType<typeof newFiles>>([]);
   const [otp, setOtp] = useState('');
   const [otpAccount, setOtpAccount] = useState('');
   const [error, setError] = useState<ErrorCode | null>(null);
@@ -139,7 +142,7 @@ export function Editor({ vault, source, collection: suggested, onSaved, onCancel
     setBusy(true);
     setError(null);
     try {
-      const saved = await vault.save({
+      const draft = {
         id: record?.id ?? null,
         ...(revision === undefined ? {} : { revision }),
         ...(!record && collection ? { collection } : {}),
@@ -160,7 +163,12 @@ export function Editor({ vault, source, collection: suggested, onSaved, onCancel
           ...keptOtps.map((keep) => ({ keep })),
           ...(otp.trim() ? [{ secret: otp, account: otpAccount }] : []),
         ],
-      });
+        keepFiles: keptFiles.map(({ id }) => id),
+      };
+      const saved = await vault.save(
+        draft,
+        addedFiles.map(({ file }) => file),
+      );
       onSaved(saved);
     } catch (cause) {
       setError(errorCode(cause));
@@ -409,6 +417,13 @@ export function Editor({ vault, source, collection: suggested, onSaved, onCancel
         onChange={setNotes}
         multiline
         reveal={record ? () => vault.revealNotes(record.id) : undefined}
+      />
+      <FileInput
+        kept={keptFiles}
+        added={addedFiles}
+        limit={vault.policies.attachmentMib}
+        onKeep={setKeptFiles}
+        onAdd={setAddedFiles}
       />
       <div className="form-field">
         <label htmlFor={`${id}-tags`}>{t('editor.tags')}</label>

@@ -22,11 +22,12 @@ import type {
 
 interface Content extends Omit<
   RecordDraft,
-  'id' | 'revision' | 'collection' | 'fields' | 'otps' | 'notes'
+  'id' | 'revision' | 'collection' | 'fields' | 'otps' | 'notes' | 'keepFiles'
 > {
   fields: { name: string; concealed: boolean; value: string }[];
   otps: { issuer: string; account: string; secret: string }[];
   notes: string;
+  files: { id: string; file: File }[];
 }
 interface Stored {
   collection: string;
@@ -47,6 +48,8 @@ export const fakePolicies: Policies = {
   historyLimit: 20,
   eventDays: 365,
   companySignInRequired: false,
+  attachmentMib: 10,
+  attachmentSpaceMib: 1024,
 };
 export const fakePersonal: CollectionSummary = {
   id: 'personal',
@@ -70,7 +73,7 @@ function summary(
   { deletedAt, collection }: Pick<Stored, 'deletedAt' | 'collection'>,
   revision: number,
 ): RecordSummary {
-  const { notes, otps, fields, ...rest } = content;
+  const { notes, otps, fields, files, ...rest } = content;
   return {
     ...rest,
     id,
@@ -79,6 +82,7 @@ function summary(
     fields: fields.map((field) => ({ ...field, value: field.concealed ? null : field.value })),
     otps: otps.map(({ issuer, account }) => ({ issuer, account, period: 30 })),
     hasNotes: notes !== '',
+    attachments: files.map(({ id, file }) => ({ id, name: file.name, size: file.size })),
     updatedAt: 1_700_000_000,
     deletedAt,
   };
@@ -206,7 +210,7 @@ export function createFakeVault(
     return required(get(id).revisions[0]);
   }
 
-  function store(draft: RecordDraft): string {
+  function store(draft: RecordDraft, newFiles: File[] = []): string {
     if (!draft.title.trim()) throw new CodedError('missingTitle');
     const old = draft.id === null ? undefined : current(draft.id);
     if (draft.id !== null && draft.revision !== get(draft.id).revisions.length) {
@@ -234,6 +238,10 @@ export function createFakeVault(
         return { secret, issuer: issuer ?? draft.title, account: account ?? '' };
       }),
       notes: draft.notes ?? old?.notes ?? '',
+      files: [
+        ...(old?.files ?? []).filter(({ id }) => draft.keepFiles?.includes(id) ?? true),
+        ...newFiles.map((file) => ({ id: crypto.randomUUID(), file })),
+      ],
     };
     stored.set(id, {
       collection: stored.get(id)?.collection ?? draft.collection ?? fakePersonal.id,
@@ -334,7 +342,9 @@ export function createFakeVault(
       return { code: '287082', remaining: 30 - (Math.floor(now / 1000) % 30) };
     },
     reload: () => Promise.resolve(),
-    save: (draft) => Promise.resolve().then(() => store(draft)),
+    save: (draft, newFiles) => Promise.resolve().then(() => store(draft, newFiles)),
+    openFile: (id, file) =>
+      Promise.resolve().then(() => required(current(id).files.find((f) => f.id === file)).file),
     async remove(id) {
       await Promise.resolve();
       get(id).deletedAt = 1_700_000_100;
@@ -402,6 +412,8 @@ export function createFakeVault(
         rejected: 0,
         revealField: (revision, index) => required(at(revision).fields[index]).value,
         revealNotes: (revision) => at(revision).notes,
+        openFile: (revision, file) =>
+          Promise.resolve(required(at(revision).files.find((f) => f.id === file)).file),
         async restore(revision) {
           await Promise.resolve();
           revisions.unshift(at(revision));

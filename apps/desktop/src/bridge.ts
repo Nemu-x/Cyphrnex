@@ -73,7 +73,9 @@ export const copy = (value: string, seconds: number) =>
 export async function saveFile(name: string, type: string, content: string | Blob) {
   const bytes = new Uint8Array(await new Blob([content], { type }).arrayBuffer());
   try {
-    return await invoke<boolean>('save_file', bytes, { headers: { 'x-name': name } });
+    return await invoke<boolean>('save_file', bytes, {
+      headers: { 'x-name': encodeURIComponent(name) },
+    });
   } catch {
     throw new CodedError('fileNotSaved');
   }

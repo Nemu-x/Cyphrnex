@@ -6,12 +6,15 @@ use std::time::Duration;
 use reqwest::{Client, ClientBuilder, Method, redirect};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
+use tokio::time::timeout;
 use url::Url;
 
 use crate::settings::is_local;
 
 /// More than any vault needs, less than what would fill the memory.
 const MAX_ANSWER: usize = 256 * 1024 * 1024;
+/// A connection without any data for this long counts as lost.
+const SILENCE: Duration = Duration::from_secs(60);
 const API: &str = "/api/";
 /// Tells whether something needs to be set up. Every server answers it to everybody.
 const SETUP: &str = "/api/setup";
@@ -86,7 +89,12 @@ fn builder() -> ClientBuilder {
         // Redirects could lead requests with a token to somebody else.
         .redirect(redirect::Policy::none())
         .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_secs(60))
+}
+
+/// How long to wait for the first byte of an answer. Files need time on slow connections,
+/// here one minute for every 1.5 MB.
+fn patience(length: usize) -> Duration {
+    SILENCE + Duration::from_secs((length / 25_000) as u64)
 }
 
 /// Names the system like browsers do, so that people recognize their session.
@@ -132,10 +140,11 @@ pub(crate) async fn send(
     if let Some(account) = request.account {
         built = built.header("x-cyphrnex-account", account);
     }
+    let patience = patience(request.body.as_ref().map_or(0, |body| body.len()));
     if let Some(body) = request.body {
         built = built.header("content-type", "application/json").body(body);
     }
-    let mut response = built.send().await.map_err(|error| reason(&error))?;
+    let mut response = within(patience, built.send()).await?;
     let status = response.status().as_u16();
     let token = response
         .headers()
@@ -143,7 +152,7 @@ pub(crate) async fn send(
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
     let mut body = Vec::new();
-    while let Some(part) = response.chunk().await.map_err(|error| reason(&error))? {
+    while let Some(part) = within(SILENCE, response.chunk()).await? {
         if body.len() + part.len() > MAX_ANSWER {
             return Err(Failure::Network);
         }
@@ -174,6 +183,16 @@ pub(crate) async fn answers(clients: &Clients, server: &Url) -> Result<(), Failu
         Ok(())
     } else {
         Err(Failure::Network)
+    }
+}
+
+async fn within<T>(
+    limit: Duration,
+    step: impl Future<Output = reqwest::Result<T>>,
+) -> Result<T, Failure> {
+    match timeout(limit, step).await {
+        Ok(result) => result.map_err(|error| reason(&error)),
+        Err(_) => Err(Failure::Network),
     }
 }
 
@@ -334,6 +353,13 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(answer.status, 302);
+    }
+
+    #[test]
+    fn large_files_get_more_time() {
+        assert_eq!(patience(0), SILENCE);
+        // The largest file, encoded, at 2 Mbit/s.
+        assert!(patience(35_000_000) > Duration::from_secs(35 * 8 / 2));
     }
 
     #[tokio::test]

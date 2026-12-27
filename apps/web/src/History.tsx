@@ -8,6 +8,7 @@ import {
 import { useTranslation } from '@cyphrnex/i18n';
 import { RecordFields } from '@cyphrnex/vault-ui';
 import { useEffect, useState } from 'react';
+import { Files } from './Files.tsx';
 import { useFormat } from './useFormat.ts';
 
 interface Props {
@@ -64,6 +65,7 @@ export function History({ vault, record, onRestored }: Props) {
               revealNotes: () => history.revealNotes(revision),
             }}
           />
+          <Files record={content} open={(file) => history.openFile(revision, file)} />
           <button
             type="button"
             className="secondary"

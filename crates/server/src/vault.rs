@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::{
     AppState,
     access::{Collection as Access, Member},
+    attachments,
     error::ApiError,
     events::{Event, Kind},
     teams,
@@ -266,14 +267,20 @@ async fn store(
     if result.rows_affected() == 0 {
         return Err(ApiError::Conflict);
     }
-    sqlx::query(
+    let files = body.attachments;
+    attachments::attach(&mut *transaction, collection, record, revision, files).await?;
+    for query in [
         "DELETE FROM record_revisions
          WHERE record_id = $1 AND revision < $2 - (SELECT history_limit FROM policies)",
-    )
-    .bind(record)
-    .bind(revision)
-    .execute(&mut *transaction)
-    .await?;
+        "DELETE FROM record_attachments
+         WHERE record_id = $1 AND revision < $2 - (SELECT history_limit FROM policies)",
+    ] {
+        sqlx::query(query)
+            .bind(record)
+            .bind(revision)
+            .execute(&mut *transaction)
+            .await?;
+    }
     let kind = if revision == 1 {
         Kind::RecordCreated
     } else {

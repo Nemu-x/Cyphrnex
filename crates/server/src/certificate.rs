@@ -149,6 +149,23 @@ impl Settings {
     }
 }
 
+/// How urgent it is to replace a certificate: 1 soon, 2 very soon, 3 expired. Automatic
+/// renewal starts when a third of the time is left, so it had many attempts before.
+fn urgency(begins: i64, ends: i64, now: i64) -> Option<i16> {
+    const DAY: i64 = 24 * 60 * 60;
+    let lifetime = ends.saturating_sub(begins);
+    let left = ends.saturating_sub(now);
+    if left <= 0 {
+        Some(3)
+    } else if left < (2 * DAY).min(lifetime / 24) {
+        Some(2)
+    } else if left < (14 * DAY).min(lifetime / 6) {
+        Some(1)
+    } else {
+        None
+    }
+}
+
 /// What matters about a certificate.
 struct Facts {
     names: Vec<String>,
@@ -520,15 +537,27 @@ impl Source {
         }
     }
 
-    fn state(&self) -> Option<CertificateState> {
+    fn facts(&self) -> Option<Facts> {
+        let (Self::Manual(directory) | Self::Automatic(directory)) = self else {
+            return None;
+        };
+        let chain = fs::read(directory.join("tls.crt")).ok()?;
+        facts(&chain)
+    }
+
+    /// When the certificate expires and how urgent that is, if somebody has to act.
+    pub(crate) fn expiry(&self) -> Option<(i64, i16)> {
+        let facts = self.facts()?;
+        Some((facts.ends, urgency(facts.begins, facts.ends, now())?))
+    }
+
+    pub(crate) fn state(&self) -> Option<CertificateState> {
         let (directory, automatic) = match self {
             Self::Elsewhere => return None,
             Self::Manual(directory) => (directory, false),
             Self::Automatic(directory) => (directory, true),
         };
-        let facts = fs::read(directory.join("tls.crt"))
-            .ok()
-            .and_then(|chain| facts(&chain));
+        let facts = self.facts();
         Some(CertificateState {
             automatic,
             failed: facts.is_none() || (automatic && directory.with_file_name("failed").exists()),
@@ -592,6 +621,37 @@ mod tests {
         ] {
             assert!(settings(&[wrong]).is_err(), "{wrong:?}");
         }
+    }
+
+    #[test]
+    fn administrators_are_warned_in_time() {
+        let after = |lifetime: i64, left: i64| urgency(0, lifetime, lifetime - left);
+        for lifetime in [90 * DAY, 3650 * DAY] {
+            assert_eq!(after(lifetime, 15 * DAY), None);
+            assert_eq!(after(lifetime, 13 * DAY), Some(1));
+            assert_eq!(after(lifetime, DAY), Some(2));
+            assert_eq!(after(lifetime, 0), Some(3));
+            assert_eq!(after(lifetime, -DAY), Some(3));
+        }
+        // Some authorities issue certificates for six days only.
+        assert_eq!(after(6 * DAY, 2 * DAY), None);
+        assert_eq!(after(6 * DAY, DAY / 2), Some(1));
+    }
+
+    #[test]
+    fn only_files_of_this_server_are_watched() {
+        let directory = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        assert_eq!(Source::Elsewhere.expiry(), None);
+        assert_eq!(Source::Manual(directory.clone()).expiry(), None);
+        fs::create_dir(&directory).unwrap();
+        let mut params = rcgen::CertificateParams::new([HOST.to_owned()]).unwrap();
+        params.not_before = rcgen::date_time_ymd(2020, 1, 1);
+        params.not_after = rcgen::date_time_ymd(2020, 4, 1);
+        let ends = params.not_after.unix_timestamp();
+        let chain = params.self_signed(&KeyPair::generate().unwrap()).unwrap();
+        fs::write(directory.join("tls.crt"), chain.pem()).unwrap();
+        assert_eq!(Source::Manual(directory.clone()).expiry(), Some((ends, 3)));
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

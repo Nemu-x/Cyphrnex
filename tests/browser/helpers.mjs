@@ -93,7 +93,7 @@ export function compose(project, command, { input = '', environment = {} } = {})
     env: { ...process.env, ...environment },
     input,
     // A backup of a much used test installation is larger than the default of one MiB.
-    maxBuffer: 64 * 1024 * 1024,
+    maxBuffer: 1024 * 1024 * 1024,
     stdio: 'pipe',
   });
 }

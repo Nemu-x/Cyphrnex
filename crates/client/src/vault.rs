@@ -8,8 +8,8 @@ use cyphrnex_crypto::{
     unwrap_personal_key,
 };
 use cyphrnex_protocol::{
-    self as protocol, AddRecord, ExportRule, MAX_BATCH, MoveOne, MoveRecord, SaveRecord,
-    TrashRecord,
+    self as protocol, AddRecord, ExportRule, MAX_ATTACHMENTS, MAX_BATCH, MoveOne, MoveRecord,
+    SaveRecord, TrashRecord,
 };
 use cyphrnex_vault::{ExposeSecret, Field, FieldKind, Item, ItemKind, SecretString, TotpConfig};
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,7 @@ use uuid::Uuid;
 use crate::{
     ClientError,
     account::id,
+    attachment::{AttachmentSummary, NewFile, file_name},
     health::{self, Finding},
     organization::{OpenOrganization, Request},
 };
@@ -48,6 +49,8 @@ pub struct Summary {
     pub otps: Vec<OtpSummary>,
     /// Whether there are notes.
     pub has_notes: bool,
+    /// Files, without their keys.
+    pub attachments: Vec<AttachmentSummary>,
     /// Unix time of the last change, as claimed by the server.
     pub updated_at: i64,
     /// Unix time of the deletion, if the record is in the trash.
@@ -128,6 +131,19 @@ pub struct Draft {
     pub otps: Vec<DraftOtp>,
     /// Notes, or none to keep the stored ones.
     pub notes: Option<SecretString>,
+    /// All files, or none to keep the stored ones.
+    #[serde(default)]
+    pub attachments: Option<Vec<DraftAttachment>>,
+}
+
+/// A file from an editor.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub enum DraftAttachment {
+    /// A stored file.
+    Keep(Uuid),
+    /// A new one, see [`Vault::seal_file`].
+    Add(Uuid),
 }
 
 /// A field from an editor.
@@ -262,6 +278,8 @@ pub struct Vault {
     pending: HashMap<Uuid, Entry>,
     /// Earlier revisions of the record whose history is open.
     history: Option<(Uuid, Vec<Entry>)>,
+    /// Encrypted files that no stored record uses yet.
+    pub(crate) new_files: BTreeMap<Uuid, NewFile>,
 }
 
 impl Vault {
@@ -291,6 +309,7 @@ impl Vault {
             seen: HashMap::new(),
             pending: HashMap::new(),
             history: None,
+            new_files: BTreeMap::new(),
         }
     }
 
@@ -497,6 +516,20 @@ impl Vault {
             .is_some_and(|open| self.may_export(open))
     }
 
+    /// Where a record is, or where a new one goes without another choice.
+    pub fn place(
+        &self,
+        record: Option<Uuid>,
+        collection: Option<Uuid>,
+    ) -> Result<Uuid, ClientError> {
+        match record {
+            Some(record) => self.location(record).map(|(collection, _)| collection),
+            None => collection
+                .or_else(|| self.personal_collection())
+                .ok_or(ClientError::UntrustedServer),
+        }
+    }
+
     fn personal_collection(&self) -> Option<Uuid> {
         self.collections
             .iter()
@@ -664,7 +697,7 @@ impl Vault {
                 .or_else(|| self.personal_collection())
                 .ok_or(ClientError::UntrustedServer)?,
         };
-        let item = apply(draft, stored.map(|entry| &entry.item))?;
+        let item = apply(draft, stored.map(|entry| &entry.item), &self.new_files)?;
         if self.has_duplicate_otp(record, &item) {
             return Err(ClientError::DuplicateOtp);
         }
@@ -733,6 +766,7 @@ impl Vault {
             key_version: collection.context.key_version,
             revision,
             data: data.into(),
+            attachments: item.attachments.iter().map(|file| file.id).collect(),
         })
     }
 
@@ -745,11 +779,22 @@ impl Vault {
             .filter(|entry| entry.deleted_at.is_none() && entry.collection != target)
             .ok_or(ClientError::UnknownRecord)?;
         let copy = Uuid::new_v4();
+        let mut item = entry.item.clone();
+        for file in &mut item.attachments {
+            // Other people can read the target, so they get other keys.
+            *file = self
+                .new_files
+                .values()
+                .find(|new| new.copy_of == Some(file.id))
+                .ok_or(ClientError::UnknownRecord)?
+                .file
+                .clone();
+        }
         Ok(MoveRecord {
             collection: target,
             record: copy,
             revision: entry.revision,
-            copy: self.encrypt(copy, target, 1, &entry.item)?,
+            copy: self.encrypt(copy, target, 1, &item)?,
         })
     }
 
@@ -813,7 +858,7 @@ impl Vault {
         self.history = None;
     }
 
-    fn old_entry(&self, revision: u64) -> Result<(Uuid, &Entry), ClientError> {
+    pub(crate) fn old_entry(&self, revision: u64) -> Result<(Uuid, &Entry), ClientError> {
         let (record, revisions) = self.history.as_ref().ok_or(ClientError::UnknownRecord)?;
         revisions
             .iter()
@@ -1007,6 +1052,15 @@ fn summarize(id: Uuid, entry: &Entry) -> Summary {
             })
             .collect(),
         has_notes: item.notes.is_some(),
+        attachments: item
+            .attachments
+            .iter()
+            .map(|file| AttachmentSummary {
+                id: file.id,
+                name: file_name(&file.name),
+                size: file.size,
+            })
+            .collect(),
         updated_at: entry.updated_at,
         deleted_at: entry.deleted_at,
     }
@@ -1020,7 +1074,11 @@ fn trimmed(texts: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-fn apply(draft: Draft, stored: Option<&Item>) -> Result<Item, ClientError> {
+fn apply(
+    draft: Draft,
+    stored: Option<&Item>,
+    new_files: &BTreeMap<Uuid, NewFile>,
+) -> Result<Item, ClientError> {
     let title = draft.title.trim().to_owned();
     if title.is_empty() {
         return Err(ClientError::MissingTitle);
@@ -1065,6 +1123,23 @@ fn apply(draft: Draft, stored: Option<&Item>) -> Result<Item, ClientError> {
         Some(notes) => (!notes.expose_secret().is_empty()).then_some(notes),
         None => stored.and_then(|item| item.notes.clone()),
     };
+    let stored_files = stored.map_or(&[][..], |item| &item.attachments);
+    let attachments: Vec<_> = match draft.attachments {
+        None => stored_files.to_vec(),
+        Some(files) => files
+            .into_iter()
+            .map(|file| match file {
+                DraftAttachment::Keep(id) => {
+                    stored_files.iter().find(|file| file.id == id).cloned()
+                }
+                DraftAttachment::Add(id) => new_files.get(&id).map(|new| new.file.clone()),
+            })
+            .collect::<Option<_>>()
+            .ok_or(ClientError::UnknownRecord)?,
+    };
+    if attachments.len() > MAX_ATTACHMENTS {
+        return Err(ClientError::TooLarge);
+    }
     Ok(Item {
         kind: draft.kind,
         title,
@@ -1074,6 +1149,7 @@ fn apply(draft: Draft, stored: Option<&Item>) -> Result<Item, ClientError> {
         tags: trimmed(draft.tags),
         favorite: draft.favorite,
         notes,
+        attachments,
     })
 }
 

@@ -18,6 +18,7 @@ function record(title: string, extra: Partial<RecordSummary> = {}): RecordSummar
     fields: [],
     otps: [],
     hasNotes: false,
+    attachments: [],
     updatedAt: NOW,
     deletedAt: null,
     ...extra,

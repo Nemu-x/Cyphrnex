@@ -57,6 +57,11 @@ const paths = {
       <path d="m16 16 4 4" />
     </>
   ),
+  download: (
+    <>
+      <path d="M12 3v12m-5-5 5 5 5-5M4 20h16" />
+    </>
+  ),
   copy: (
     <>
       <rect x="8" y="8" width="12" height="12" rx="2" />

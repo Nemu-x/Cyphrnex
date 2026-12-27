@@ -8,6 +8,7 @@ import {
 import { administration } from './administration.ts';
 import { createBulk } from './bulk.ts';
 import { errorCode, type ErrorCode } from './errors.ts';
+import { createFiles } from './files.ts';
 import { organization } from './organization.ts';
 import { accountSecurity, provePassword } from './security.ts';
 import type { Request, Send } from './send.ts';
@@ -86,6 +87,7 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
     await upkeep();
   }
 
+  const files = createFiles(vault, send, session.policies);
   const { lock: closeTransfer, ...transfer } = createTransfer(vault, send, reload);
 
   function erase() {
@@ -97,7 +99,7 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
 
   return {
     ...transfer,
-    ...createBulk(vault, send, reload),
+    ...createBulk(vault, send, reload, files),
     account: vault.account,
     email: vault.email,
     policies: session.policies,
@@ -146,8 +148,10 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
       await reload();
     },
     async move(record, collection) {
-      const message = vault.prepareMove(record, collection);
-      await send('POST', `${vault.recordPath(record)}/move`, message);
+      await files.withCopies([record], collection, async () => {
+        const message = vault.prepareMove(record, collection);
+        await send('POST', `${vault.recordPath(record)}/move`, message);
+      });
       await reload();
     },
     records: () => JSON.parse(vault.summaries()) as RecordSummary[],
@@ -158,7 +162,18 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
       remaining: vault.otpSecondsRemaining(record, index, now),
     }),
     reload,
-    save: (draft) => store(vault.prepare(JSON.stringify(draft))),
+    save: ({ keepFiles, ...draft }, newFiles = []) =>
+      files.withNew(draft, newFiles, (added) => {
+        const stored =
+          keepFiles ??
+          (JSON.parse(vault.summaries()) as RecordSummary[])
+            .find(({ id }) => id === draft.id)
+            ?.attachments.map(({ id }) => id) ??
+          [];
+        const attachments = [...stored.map((keep) => ({ keep })), ...added.map((add) => ({ add }))];
+        return store(vault.prepare(JSON.stringify({ ...draft, attachments })));
+      }),
+    openFile: (record, file) => files.open(record, file),
     async remove(record) {
       await send('DELETE', vault.deletionPath(record));
       vault.markDeleted(record, Date.now());
@@ -181,6 +196,7 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
         ...view,
         revealField: (revision, index) => vault.revealOldField(revision, index),
         revealNotes: (revision) => vault.revealOldNotes(revision),
+        openFile: (revision, file) => files.open(record, file, revision),
         async restore(revision) {
           await store(vault.prepareOld(revision));
         },

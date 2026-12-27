@@ -7,5 +7,16 @@ export function useFormat() {
     dateStyle: 'medium',
     timeStyle: 'short',
   });
-  return { date: (seconds: number) => format.format(seconds * 1000) };
+  const units = ['byte', 'kilobyte', 'megabyte'] as const;
+  /** A length in bytes, like people expect it from their system. */
+  function size(bytes: number) {
+    const step = bytes < 1024 ? 0 : bytes < 1024 * 1024 ? 1 : 2;
+    return new Intl.NumberFormat(i18n.language, {
+      style: 'unit',
+      unit: units[step],
+      unitDisplay: step === 0 ? 'long' : 'short',
+      maximumFractionDigits: step,
+    }).format(bytes / 1024 ** step);
+  }
+  return { size, date: (seconds: number) => format.format(seconds * 1000) };
 }

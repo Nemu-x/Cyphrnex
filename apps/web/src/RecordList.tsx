@@ -17,6 +17,7 @@ import { useId, useState, type KeyboardEvent, type ReactNode, type RefObject } f
 const filters = {
   'has:code': 'withCode',
   '-has:code': 'withoutCode',
+  'has:file': 'withFile',
   'has:notes': 'withNotes',
   'older:365': 'old',
 } as const;

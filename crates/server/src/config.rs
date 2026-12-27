@@ -17,7 +17,10 @@ const BACKUP_DIRECTORY: &str = "CYPHRNEX_BACKUP_DIRECTORY";
 const BACKUP_HOURS: &str = "CYPHRNEX_BACKUP_HOURS";
 const BACKUP_RECIPIENT: &str = "CYPHRNEX_BACKUP_RECIPIENT";
 
+const METRICS_TOKEN: &str = "CYPHRNEX_METRICS_TOKEN";
+
 const MIN_SETUP_CODE_LEN: usize = 16;
+const MIN_METRICS_TOKEN_LEN: usize = 32;
 
 /// Server configuration, read from environment variables.
 #[derive(Clone)]
@@ -40,6 +43,8 @@ pub struct Config {
     pub backups: Option<PathBuf>,
     /// Hours between two backups, or `None` if the setting is invalid.
     pub backup_hours: Option<u32>,
+    /// Lets a monitoring system read figures. Without it nobody can.
+    pub metrics_token: Option<String>,
 }
 
 /// Leaves out the database password and the setup code.
@@ -71,6 +76,9 @@ pub enum ConfigError {
     /// `CYPHRNEX_SETUP_CODE` is guessable.
     #[error("{SETUP_CODE} must have at least {MIN_SETUP_CODE_LEN} characters")]
     WeakSetupCode,
+    /// `CYPHRNEX_METRICS_TOKEN` is guessable.
+    #[error("{METRICS_TOKEN} must have at least {MIN_METRICS_TOKEN_LEN} characters")]
+    WeakMetricsToken,
 }
 
 fn is_valid_origin(origin: &str) -> bool {
@@ -111,6 +119,13 @@ impl Config {
         {
             return Err(ConfigError::WeakSetupCode);
         }
+        let metrics_token = lookup(METRICS_TOKEN);
+        if metrics_token
+            .as_ref()
+            .is_some_and(|token| token.len() < MIN_METRICS_TOKEN_LEN)
+        {
+            return Err(ConfigError::WeakMetricsToken);
+        }
         Ok(Self {
             bind,
             log: lookup(LOG).unwrap_or_else(|| "info".to_owned()),
@@ -121,6 +136,7 @@ impl Config {
                 .unwrap_or_else(|| "data/server.secret".to_owned())
                 .into(),
             tls: lookup(TLS),
+            metrics_token,
             // The same rule as in the script. A mistake must not stop the vault.
             backup_hours: lookup(BACKUP_HOURS).map_or(Some(24), |hours| {
                 hours.parse().ok().filter(|hours| *hours > 0)
@@ -151,6 +167,7 @@ mod tests {
         let config = with("", "").unwrap();
         assert!(config.bind.ip().is_loopback());
         assert_eq!(config.setup_code, None);
+        assert_eq!(config.metrics_token, None);
     }
 
     #[test]
@@ -169,6 +186,11 @@ mod tests {
             (BIND, "localhost", ConfigError::InvalidBind),
             (DATABASE_URL, "nonsense", ConfigError::InvalidDatabaseUrl),
             (SETUP_CODE, "short", ConfigError::WeakSetupCode),
+            (
+                METRICS_TOKEN,
+                "sixteen-or-more-chars",
+                ConfigError::WeakMetricsToken,
+            ),
             (ORIGIN, "vault.example.com", ConfigError::InvalidOrigin),
             (
                 ORIGIN,

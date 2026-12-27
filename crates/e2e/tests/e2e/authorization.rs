@@ -24,6 +24,8 @@ struct Fixture {
     /// A second collection, where everyone who asks may write.
     open: Uuid,
     open_record: Uuid,
+    /// Belongs to the first record.
+    file: Uuid,
     group: Uuid,
     victim: Uuid,
     invitation: Uuid,
@@ -195,6 +197,18 @@ impl Fixture {
                 nothing.clone(),
             ),
             (
+                "download file",
+                Method::GET,
+                format!("{collection}/attachments/{}", self.file),
+                nothing.clone(),
+            ),
+            (
+                "upload file",
+                Method::PUT,
+                format!("{collection}/attachments/{new}"),
+                json!({"data": bytes(300)}),
+            ),
+            (
                 "create record",
                 Method::PUT,
                 record_path(self.collection, new),
@@ -292,7 +306,7 @@ async fn fixture(owner: &mut Person, name: &str, domain: &str) -> (Fixture, Pers
     let victim = owner.add(organization, &email, Role::Member).await;
     let collection = owner.create_collection(organization, None, false).await;
     owner.grant(collection, &[(&victim, true, true)]).await;
-    let record = owner.write(collection, "Router").await;
+    let (record, file) = owner.write_with_file(collection, "Router").await;
     let trashed = owner.write(collection, "Old router").await;
     let path = format!("{}?revision=1", record_path(collection, trashed));
     done(&owner.call(Method::DELETE, &path, &json!(null)).await);
@@ -317,6 +331,7 @@ async fn fixture(owner: &mut Person, name: &str, domain: &str) -> (Fixture, Pers
         trashed,
         open,
         open_record,
+        file,
         group,
         victim: victim.vault.account(),
         invitation: new.message.id,
@@ -345,6 +360,8 @@ async fn state(pool: &PgPool) -> String {
         "grants",
         "records",
         "record_revisions",
+        "attachments",
+        "record_attachments",
         "management_keys",
     ] {
         let query = format!(
@@ -398,12 +415,20 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
         ),
         ("manager", vec!["create collection"]),
         ("member", vec![]),
-        ("readonly", vec!["read history", "report key"]),
-        ("reader", vec!["read history", "report key"]),
+        (
+            "readonly",
+            vec!["read history", "download file", "report key"],
+        ),
+        (
+            "reader",
+            vec!["read history", "download file", "report key"],
+        ),
         (
             "writer",
             vec![
                 "read history",
+                "download file",
+                "upload file",
                 "report key",
                 "create record",
                 "add records",
@@ -425,6 +450,8 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
             vec![
                 "details",
                 "read history",
+                "download file",
+                "upload file",
                 "report key",
                 "create record",
                 "add records",
@@ -516,7 +543,7 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
             denied += 1;
         }
     }
-    assert!(denied > 180, "{denied}");
+    assert!(denied > 190, "{denied}");
     assert_eq!(state(&pool).await, before);
 
     // Then what must work, each on its own copy of the data.
@@ -541,7 +568,7 @@ async fn every_role_is_denied_what_it_must_not_do(pool: PgPool) {
 /// from the same state.
 struct Snapshot;
 
-const TABLES: [&str; 13] = [
+const TABLES: [&str; 15] = [
     "organizations",
     "members",
     "certificates",
@@ -555,6 +582,8 @@ const TABLES: [&str; 13] = [
     "grants",
     "records",
     "record_revisions",
+    "attachments",
+    "record_attachments",
 ];
 
 impl Snapshot {

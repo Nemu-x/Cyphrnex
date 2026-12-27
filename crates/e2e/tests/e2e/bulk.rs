@@ -28,7 +28,7 @@ impl Person {
         self.sync().await;
     }
 
-    fn personal(&self) -> Uuid {
+    pub(crate) fn personal(&self) -> Uuid {
         let collections = self.vault.collections();
         let personal = collections.iter().find(|c| c.organization.is_none());
         personal.unwrap().id

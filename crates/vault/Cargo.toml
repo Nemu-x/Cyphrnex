@@ -18,6 +18,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 totp-rs.workspace = true
 url.workspace = true
+uuid.workspace = true
 zeroize = { workspace = true, features = ["serde"] }
 zxcvbn.workspace = true
 

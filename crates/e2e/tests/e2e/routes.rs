@@ -17,6 +17,8 @@ const PUBLIC: &[&str] = &[
     "GET /api/auth/company/{provider}/callback",
     "GET /api/health/live",
     "GET /api/health/ready",
+    // Asks for a token of its own, see `metrics.rs`.
+    "GET /api/metrics",
     "GET /api/setup",
     "POST /api/auth/company/{provider}/directory",
     "POST /api/auth/company/{provider}/start",

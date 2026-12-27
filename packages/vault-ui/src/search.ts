@@ -11,6 +11,7 @@ function includes(texts: string[], needle: string) {
 function anywhere(record: RecordSummary) {
   return [
     record.title,
+    ...record.attachments.map(({ name }) => name),
     ...record.urls,
     ...record.tags,
     ...record.fields.map((field) => field.value ?? ''),
@@ -36,6 +37,7 @@ function keyword(key: string, value: string, now: number): Test | undefined {
         );
     case 'has':
       if (value === 'code') return (record) => record.otps.length > 0;
+      if (value === 'file') return (record) => record.attachments.length > 0;
       if (value === 'notes') return (record) => record.hasNotes;
       if (value === 'tag') return (record) => record.tags.length > 0;
       return undefined;

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use sqlx::PgPool;
 
-use crate::{AppState, synchronize};
+use crate::{AppState, attachments, mail, synchronize};
 
 const INTERVAL: Duration = Duration::from_secs(60 * 60);
 
@@ -24,6 +24,15 @@ pub async fn clean_up(pool: &PgPool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
     sqlx::query(
+        "DELETE FROM record_attachments old USING records r
+         WHERE r.id = old.record_id
+           AND old.revision < r.revision - (SELECT history_limit FROM policies)",
+    )
+    .execute(pool)
+    .await?;
+    // After everything that could have used them.
+    let files = attachments::clean_up(pool).await?;
+    sqlx::query(
         "DELETE FROM sessions
          WHERE created_at < now() - interval '12 hours'
             OR last_used_at < now() - make_interval(mins =>
@@ -37,6 +46,9 @@ pub async fn clean_up(pool: &PgPool) -> Result<(), sqlx::Error> {
     )
     .execute(pool)
     .await?;
+    if files > 0 {
+        tracing::info!(files, "erased files that nothing uses");
+    }
     if erased.rows_affected() > 0 {
         tracing::info!(records = erased.rows_affected(), "emptied the trash");
     }
@@ -49,6 +61,11 @@ pub async fn run(state: AppState) {
     loop {
         interval.tick().await;
         log("cleaning up failed", clean_up(&state.pool).await);
+        if let Some((expires_at, urgency)) = state.certificate.expiry() {
+            tracing::warn!(expired = urgency == 3, "the certificate has to be replaced");
+            let warned = mail::warn_about_certificate(&state, expires_at, urgency).await;
+            log("warning about the certificate failed", warned);
+        }
         let state = state.clone();
         // On its own, so that an answer the library cannot handle does not end this loop.
         let compared = tokio::spawn(async move { synchronize(&state).await }).await;

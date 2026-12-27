@@ -14,7 +14,7 @@ use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 use crate::{
     Config, MIGRATOR,
     account::{self, AccountState},
-    admin,
+    admin, attachments,
     auth::{self, AuthState},
     backups::{self, Backups},
     certificate, collections,
@@ -23,13 +23,15 @@ use crate::{
     error::ApiError,
     events,
     factors::{self, FactorState},
-    groups, mail, organizations, policies,
+    groups, mail, metrics, organizations, policies,
     secret::InstallationSecret,
     session, vault,
 };
 
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// An encrypted file of the largest size, as text.
+const MAX_FILE_BODY_BYTES: usize = 35 * 1024 * 1024;
 
 /// The API serves JSON only, so responses may never load or embed anything.
 const SECURITY_HEADERS: [(HeaderName, &str); 5] = [
@@ -96,6 +98,8 @@ pub struct AppState {
     pub(crate) company: Arc<CompanyState>,
     pub(crate) backups: Option<Arc<Backups>>,
     pub(crate) certificate: certificate::Source,
+    pub(crate) metrics_token: Option<Arc<str>>,
+    pub(crate) slots: Arc<attachments::Slots>,
 }
 
 impl AppState {
@@ -113,6 +117,8 @@ impl AppState {
             company: Arc::new(CompanyState::new()?),
             factors: Arc::new(FactorState::new(&config.origin)),
             certificate: certificate::Source::from_mode(config.tls.as_deref()),
+            slots: Arc::default(),
+            metrics_token: config.metrics_token.as_deref().map(Into::into),
             backups: config
                 .backups
                 .clone()
@@ -123,6 +129,23 @@ impl AppState {
 
 /// Builds the API router with its security defaults applied to every response.
 pub fn router(state: AppState) -> Router {
+    let files = Router::new()
+        .route(
+            "/api/collections/{collection}/attachments/{file}",
+            get(attachments::download)
+                .put(attachments::upload)
+                .delete(attachments::withdraw),
+        )
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            session::check_origin,
+        ))
+        .with_state(state.clone())
+        .layer(DefaultBodyLimit::max(MAX_FILE_BODY_BYTES))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            attachments::PATIENCE,
+        ));
     let router = Router::new()
         .route("/api/auth/register/start", post(auth::register_start))
         .route("/api/auth/register/finish", post(auth::register_finish))
@@ -315,13 +338,15 @@ pub fn router(state: AppState) -> Router {
         ))
         .route("/api/health/live", get(live))
         .route("/api/health/ready", get(ready))
+        .route("/api/metrics", get(metrics::read))
         .fallback(|| async { ApiError::NotFound })
         .with_state(state)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             REQUEST_TIMEOUT,
-        ));
+        ))
+        .merge(files);
     SECURITY_HEADERS
         .into_iter()
         .fold(router, |router, (name, value)| {

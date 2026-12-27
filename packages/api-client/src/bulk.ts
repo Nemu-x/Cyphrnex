@@ -1,4 +1,5 @@
 import type { Vault } from '@cyphrnex/client-core';
+import type { Files } from './files.ts';
 import type { Request, Send } from './send.ts';
 import type { BulkChange } from './types.ts';
 
@@ -8,7 +9,7 @@ const idsOf = ({ body }: Request) =>
   );
 
 /** Changing several records at once. The server carries out each request completely or not. */
-export function createBulk(vault: Vault, send: Send, reload: () => Promise<void>) {
+export function createBulk(vault: Vault, send: Send, reload: () => Promise<void>, files: Files) {
   async function carryOut(text: string, apply: (record: string) => void) {
     const requests = JSON.parse(text) as Request[];
     for (const { method, path, body } of requests) {
@@ -54,13 +55,15 @@ export function createBulk(vault: Vault, send: Send, reload: () => Promise<void>
         vault.remove(record);
       }),
     async moveSeveral(records: string[], collection: string) {
-      const requests = JSON.parse(
-        vault.moveRequests(JSON.stringify(records), collection),
-      ) as Request[];
       try {
-        for (const { method, path, body } of requests) {
-          await send(method, path, JSON.stringify(body));
-        }
+        await files.withCopies(records, collection, async () => {
+          const requests = JSON.parse(
+            vault.moveRequests(JSON.stringify(records), collection),
+          ) as Request[];
+          for (const { method, path, body } of requests) {
+            await send(method, path, JSON.stringify(body));
+          }
+        });
       } finally {
         // The copies are new records, also those of requests before a failed one.
         await reload();

@@ -444,6 +444,59 @@ impl Vault {
     }
 }
 
+/// Files that belong to records. They pass as JSON messages like everything else.
+#[wasm_bindgen]
+impl Vault {
+    /// The collection of a record, or where a new one goes.
+    pub fn place(&self, record: Option<String>, collection: Option<String>) -> Result<String> {
+        let id = |text: Option<String>| text.map(|text| record_id(&text)).transpose();
+        let place = self.0.place(id(record)?, id(collection)?).map_err(to_js)?;
+        Ok(place.to_string())
+    }
+
+    /// Encrypts a new file: `{ id, body }`. A draft can name it once the server has it.
+    #[wasm_bindgen(js_name = sealFile)]
+    pub fn seal_file(&mut self, name: &str, content: Vec<u8>) -> Result<String> {
+        let content = Zeroizing::new(content);
+        write(&self.0.seal_file(name, &content).map_err(to_js)?)
+    }
+
+    /// Encrypts a stored file again before its record moves: `{ id, body }`.
+    #[wasm_bindgen(js_name = copyFile)]
+    pub fn copy_file(&mut self, record: &str, file: &str, stored: &str) -> Result<String> {
+        let copy = self
+            .0
+            .copy_file(record_id(record)?, record_id(file)?, &read(stored)?);
+        write(&copy.map_err(to_js)?)
+    }
+
+    /// Erases the key of a new file, after its record was stored or refused.
+    #[wasm_bindgen(js_name = forgetFile)]
+    pub fn forget_file(&mut self, file: &str) -> Result<()> {
+        self.0.forget_file(record_id(file)?);
+        Ok(())
+    }
+
+    /// Verifies and decrypts a file of a record, or of a revision in the open history.
+    #[wasm_bindgen(js_name = openFile)]
+    pub fn open_file(
+        &self,
+        record: &str,
+        revision: Option<u32>,
+        file: &str,
+        stored: &str,
+    ) -> Result<Vec<u8>> {
+        let revision = revision.map(u64::from);
+        let content = self.0.open_file(
+            record_id(record)?,
+            revision,
+            record_id(file)?,
+            &read(stored)?,
+        );
+        Ok(content.map_err(to_js)?.to_vec())
+    }
+}
+
 /// Moving records in and out.
 #[wasm_bindgen]
 impl Vault {

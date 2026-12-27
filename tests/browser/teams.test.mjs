@@ -5,6 +5,8 @@ import { chromium } from 'playwright-core';
 import { administer, collectProblems, createAccount, newEmail, signIn, url } from './helpers.mjs';
 
 const secret = 'synthetic-shared-secret';
+const fileContent = 'synthetic content of a file';
+const largest = Buffer.alloc(25 * 1024 * 1024, 'synthetic ');
 
 test('a team shares records', { timeout: 120_000 }, async (t) => {
   const browser = await chromium.launch({ channel: 'chromium' });
@@ -120,9 +122,59 @@ test('a team shares records', { timeout: 120_000 }, async (t) => {
     await screenshot(reader, 'team-reader');
   });
 
+  await t.test('share files, up to the largest allowed', async () => {
+    const { page } = owner;
+    await click(page, 'Admin');
+    const rule = page.getByLabel('Largest file of a record in MB. 0 allows no files');
+    // Rules reach a vault when it is unlocked.
+    const allow = async (limit) => {
+      await rule.fill(limit);
+      await page
+        .getByRole('form', { name: 'Rules for everyone' })
+        .getByRole('button', { name: 'Save' })
+        .click();
+      await page.getByText('Saved. The rules apply at the next sign-in.').waitFor();
+    };
+    await allow('25');
+    await click(page, 'Lock');
+    await administer(page);
+    await page.locator('.nav-secondary').getByRole('button', { name, exact: true }).click();
+    await page.getByRole('button', { name: /^Shared portal/ }).click();
+    await click(page, 'Edit');
+    const input = page.locator('input[type=file][multiple]');
+    await input.setInputFiles([
+      { name: 'Ключ сервера.pem', mimeType: 'text/html', buffer: Buffer.from(fileContent) },
+      { name: 'largest.bin', mimeType: 'application/octet-stream', buffer: largest },
+    ]);
+    await input.setInputFiles({
+      name: 'larger.bin',
+      mimeType: '',
+      buffer: Buffer.alloc(largest.length + 1),
+    });
+    await page.getByText('Larger than 25 MB and not added: larger.bin').waitFor();
+    await click(page, 'Save');
+    await page.getByRole('region', { name: 'Files' }).waitFor({ timeout: 60_000 });
+    await screenshot(page, 'files');
+    await click(page, 'Admin');
+    await allow('10');
+
+    await refresh(member.page);
+    await member.page.getByRole('button', { name: /^Shared portal/ }).click();
+    for (const [file, content] of [
+      ['Ключ сервера.pem', Buffer.from(fileContent)],
+      ['largest.bin', largest],
+    ]) {
+      const download = member.page.waitForEvent('download', { timeout: 60_000 });
+      await click(member.page, `Save ${file}`);
+      const saved = await download;
+      assert.equal(saved.suggestedFilename(), file);
+      assert.ok(content.equals(await readFile(await saved.path())), file);
+    }
+  });
+
   await t.test('withdraw access and mark what was seen', async () => {
     const { page } = owner;
-    // The collection is still open from before.
+    await manage(page);
     await click(page, `Remove ${email}`);
     await click(page, 'Save access');
     await page.getByText('Saved.').waitFor();

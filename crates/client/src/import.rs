@@ -175,9 +175,17 @@ fn username(item: &Item) -> Option<&str> {
     Some(field.value.expose_secret()).filter(|name| !name.is_empty())
 }
 
-/// Stands for the whole content of a record.
+/// Exports have no files, only the server does.
+fn without_files(item: &Item) -> Item {
+    Item {
+        attachments: Vec::new(),
+        ..item.clone()
+    }
+}
+
+/// Stands for the whole content of a record, except its files.
 fn digest(item: &Item) -> Result<[u8; 32], ClientError> {
-    Ok(Sha256::digest(&*item.to_document()?).into())
+    Ok(Sha256::digest(&*without_files(item).to_document()?).into())
 }
 
 /// What makes records look the same to a person.
@@ -211,7 +219,8 @@ impl Import {
         let mut too_large = Vec::new();
         let mut entries = Vec::with_capacity(plan.items.len());
         for planned in plan.items {
-            let mut item = planned.item;
+            // References to files of another vault would lead nowhere.
+            let mut item = without_files(&planned.item);
             // Folders can end up in the same collection. The tag keeps them apart. The own
             // export has the names of collections instead, which exist already.
             let tag = planned.folder.join("/");
@@ -394,6 +403,7 @@ impl Vault {
             .entries
             .values()
             .filter(|entry| entry.deleted_at.is_none() && collections.contains(&entry.collection))
+            .map(|entry| (entry.collection, without_files(&entry.item)))
             .collect();
         // A file that nobody can open again would be worse than none.
         let too_large = ClientError::Import(ParseError::TooLarge);
@@ -403,7 +413,7 @@ impl Vault {
         let content = write_export(
             records
                 .iter()
-                .map(|entry| (self.path(entry.collection), &entry.item)),
+                .map(|(collection, item)| (self.path(*collection), item)),
         )?;
         if content.len() > MAX_EXPORT_BYTES {
             return Err(too_large);

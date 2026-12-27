@@ -73,11 +73,11 @@ test('the web vault works against the real stack', { timeout: 60_000 }, async (t
 
     await input.fill('');
     const picture = { name: 'code.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('broken') };
-    await page.locator('input[type=file]').setInputFiles(picture);
+    await page.locator('input[type=file][accept]').setInputFiles(picture);
     await page.getByText('No QR code was found').waitFor();
     const png = await page.evaluate(toPng, drawCode(uri));
     await page
-      .locator('input[type=file]')
+      .locator('input[type=file][accept]')
       .setInputFiles({ name: 'code.png', mimeType: 'image/png', buffer: Buffer.from(png) });
     await page.getByText('QR code read.').waitFor();
     await page.getByRole('button', { name: 'Save', exact: true }).click();

@@ -102,6 +102,25 @@
 .authenticator .search {
   margin-top: 18px;
 }
+.files {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.files li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.files .file-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.files .hint {
+  margin: 0;
+  white-space: nowrap;
+}
 .kept-otp {
   display: flex;
   align-items: center;

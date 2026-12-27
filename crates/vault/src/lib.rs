@@ -13,6 +13,6 @@ pub use generator::{
     GeneratorError, PassphraseRules, PasswordRules, generate_passphrase, generate_password,
     password_strength,
 };
-pub use item::{Field, FieldKind, Item, ItemKind};
+pub use item::{Attachment, Field, FieldKind, Item, ItemKind};
 pub use otp::{EnrolmentKey, OtpAlgorithm, OtpError, TotpConfig};
 pub use secrecy::{ExposeSecret, SecretString};
