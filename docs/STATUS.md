@@ -56,7 +56,7 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | Feature | State |
 | --- | --- |
 | Groups of Psono, files, links for people without an account | Groups are listed, not created. People get their rights directly. The others stay behind, see [migration](migration/psono.md#reading-the-rights) |
-| Groups of a directory as groups or roles here | Missing on purpose, see [ADR 0011](adr/0011-directories.md) |
+| Groups of a directory as groups or roles here | Missing on purpose, see [ADR 0011](adr/0011-directories.md). [ADR 0022](adr/0022-groups-of-directories.md) proposes a way, which the owner has to decide |
 | Profile of the server during the first setup | It is chosen under **Admin → Rules**, not on the first page |
 | Recovery of a personal vault by a person of trust | Missing on purpose until it has a design. Only the recovery code helps |
 | Deleting the own account | Missing. An administrator does it |
@@ -80,9 +80,10 @@ The plan of 2026-12-27 names four priorities. *Done* means written, tested autom
 | 2 | Firefox and Edge | Done, on Windows |
 | 2 | Desktop: locking together with Windows | Done. Tested with the message that Windows sends, not by locking a computer |
 | 2 | Vulnerability in `zbus` | Done: the program does not use it any more |
-| 2 | Installable web app on real phones | **Not tested** |
+| 2 | Installable web app | Every page tested on an emulated phone, in both languages and all themes, and that it can be installed. **Real phones: not tested** |
 | 3 | Fresh installation, update, return to an older version | Done once each, [see](TESTING.md#done-once-by-hand). From 0.8 and 0.9 to the current state |
 | 3 | Load with up to 1,000 people | Done on the development computer, [results and limits](TESTING.md#load) |
+| 3 | Preparation of an independent audit | [Guide for reviewers](architecture/review-guide.md) with keys, flows and open questions. **The audit itself: open** |
 | 3 | List of components (SBOM), releases built locally, archives for the stores | Built locally with [one command](operations/releases.md#build-without-publishing). The workflow on GitHub never ran |
 
 ## Checks of this review

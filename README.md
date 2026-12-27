@@ -29,7 +29,8 @@ Then open <http://localhost:8088> and create the administrator with the setup co
 - [Product specification](docs/PRODUCT-SPEC.md)
 - [Architecture](docs/ARCHITECTURE.md), [testing](docs/TESTING.md), [release readiness](docs/RELEASE-READINESS.md)
 - [Architecture decisions](docs/adr/README.md)
-- [Threat model](docs/THREAT-MODEL.md), [security architecture](docs/architecture/security-architecture.md), [cryptographic design](docs/architecture/cryptography.md), [authorization model](docs/architecture/authorization-model.md)
+- [Threat model](docs/THREAT-MODEL.md), [security architecture](docs/architecture/security-architecture.md), [cryptographic design](docs/architecture/cryptography.md), [authorization model](docs/architecture/authorization-model.md), [guide for reviewers](docs/architecture/review-guide.md)
+- Running it: [server](docs/operations/production.md), [closed network](docs/operations/closed-network.md), [company sign-in](docs/operations/company-sign-in.md), [backup](docs/operations/backup.md)
 - [Import and export](docs/migration/README.md), [Psono migration](docs/migration/psono.md)
 - [Contributing](CONTRIBUTING.md), [security policy](SECURITY.md)
 

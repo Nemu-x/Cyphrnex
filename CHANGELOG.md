@@ -9,6 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 - Exports written by Psono 4.9.9 itself are read completely. Two of its fields were reported as lost, and encrypted files were not recognized
 - Handing over the keys of many collections at once no longer ends with an error about too many requests
 - The vault of people who manage many collections loads faster
+- On phones, labels at the bottom no longer break within a word. The page **Authenticator** is now called **Codes**
 
 ### Security
 
@@ -16,6 +17,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- [Guide for independent reviewers](docs/architecture/review-guide.md) with keys, flows and open questions
 - One command builds a whole release on a computer, with a [list of all components and their known vulnerabilities](docs/operations/releases.md#build-without-publishing)
 - The desktop application locks together with Windows
 - Import from Psono with folders and rights: who had access is shown for each folder and compared with the chosen collection, and a new collection can get the same access, with a [guide](docs/migration/psono.md#moving-a-team)
