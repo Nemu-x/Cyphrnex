@@ -176,6 +176,8 @@ const PURPOSE = {
   previousRecoveryKeySignature: 32,
   collectionEscrow: 33,
   collectionEscrowSignature: 34,
+  accountKeyForPasskey: 35,
+  derivePasskeyKey: 36,
 };
 const context = (purpose, ...fields) =>
   Buffer.concat([Buffer.from('cyphrnex'), Buffer.from([FORMAT, PURPOSE[purpose]]), ...fields]);
@@ -312,6 +314,9 @@ const previousRecoverySeed = fill(0x1f, 32);
 const approvals = 2;
 // The trustees in ascending order.
 const trusteesHash = sha256(Buffer.concat([account, member]));
+
+// What the `prf` extension of a passkey returns.
+const passkeyOutput = fill(0x2f, 32);
 
 const vectors = {
   account: hex(account),
@@ -473,6 +478,14 @@ const vectors = {
       recoverySeed,
       senderSeed,
       collectionKey,
+    ),
+  ),
+  passkeyOutput: hex(passkeyOutput),
+  accountKeyForPasskey: hex(
+    encrypt(
+      hkdf(passkeyOutput, context('derivePasskeyKey', account)),
+      context('accountKeyForPasskey', ...accountFields),
+      accountKey,
     ),
   ),
 };

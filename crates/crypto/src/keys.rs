@@ -69,6 +69,10 @@ secret_key! {
     /// Opens the account key with a recovery code.
     RecoveryKey
 }
+secret_key! {
+    /// Opens the account key with a passkey.
+    PasskeyKey
+}
 random_key!(AccountKey);
 random_key!(CollectionKey);
 random_key!(RecordKey);
@@ -77,6 +81,14 @@ impl UnlockKey {
     /// Derives the key from the 64-byte export key of an OPAQUE exchange.
     pub fn from_opaque_export_key(export_key: &[u8; 64], account: Id) -> Self {
         Self::from_bytes(&derive(export_key, Purpose::DeriveUnlockKey, account))
+    }
+}
+
+impl PasskeyKey {
+    /// Derives the key from the 32 bytes that the `prf` extension of a passkey returns. They
+    /// are uniformly random and exist only for this passkey and input.
+    pub fn from_prf_output(output: &[u8; KEY_LEN], account: Id) -> Self {
+        Self::from_bytes(&derive(output, Purpose::DerivePasskeyKey, account))
     }
 }
 

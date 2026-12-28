@@ -194,6 +194,32 @@ fn recovery_code_opens_the_same_account() {
 }
 
 #[test]
+fn passkey_opens_the_same_account_and_nothing_else() {
+    let v = Vectors::load();
+    let wrapped = v.bytes("accountKeyForPasskey");
+    let key = PasskeyKey::from_prf_output(&v.array("passkeyOutput"), v.id("account"));
+    let opened = unwrap_account_key_with_passkey(&wrapped, &key, &v.account()).unwrap();
+    SigningKeyPair::unwrap(&v.bytes("signingPrivateKey"), &opened, &v.account()).unwrap();
+
+    for context in account_changes(v.account()) {
+        let opened = unwrap_account_key_with_passkey(&wrapped, &key, &context);
+        assert_eq!(opened.err(), Some(CryptoError::Decryption));
+    }
+    // Neither another passkey, nor the same one for another account.
+    for other in [
+        PasskeyKey::from_prf_output(&[0x30; 32], v.id("account")),
+        PasskeyKey::from_prf_output(&v.array("passkeyOutput"), v.id("sender")),
+    ] {
+        let opened = unwrap_account_key_with_passkey(&wrapped, &other, &v.account());
+        assert_eq!(opened.err(), Some(CryptoError::Decryption));
+    }
+
+    let again = wrap_account_key_for_passkey(&opened, &key, &v.account()).unwrap();
+    assert_ne!(again, wrapped);
+    unwrap_account_key_with_passkey(&again, &key, &v.account()).unwrap();
+}
+
+#[test]
 fn recovery_code_tolerates_typing_but_not_mistakes() {
     let v = Vectors::load();
     let text = v.text("recoveryCode");

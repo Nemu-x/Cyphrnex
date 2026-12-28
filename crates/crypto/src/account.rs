@@ -1,7 +1,7 @@
 //! Wrapping of the account key.
 
 use crate::{
-    AccountContext, AccountKey, CryptoError, RecoveryKey, UnlockKey,
+    AccountContext, AccountKey, CryptoError, PasskeyKey, RecoveryKey, UnlockKey,
     context::{Encoder, Purpose},
     keys,
 };
@@ -48,4 +48,24 @@ pub fn unwrap_account_key_with_recovery(
 ) -> Result<AccountKey, CryptoError> {
     let context = encode(Purpose::AccountKeyForRecovery, context);
     keys::unwrap(recovery.bytes(), &context, wrapped).map(|key| AccountKey::from_bytes(&key))
+}
+
+/// Encrypts the account key for unlocking with a passkey.
+pub fn wrap_account_key_for_passkey(
+    key: &AccountKey,
+    passkey: &PasskeyKey,
+    context: &AccountContext,
+) -> Result<Vec<u8>, CryptoError> {
+    let context = encode(Purpose::AccountKeyForPasskey, context);
+    keys::wrap(passkey.bytes(), &context, key.bytes())
+}
+
+/// Reverses [`wrap_account_key_for_passkey`].
+pub fn unwrap_account_key_with_passkey(
+    wrapped: &[u8],
+    passkey: &PasskeyKey,
+    context: &AccountContext,
+) -> Result<AccountKey, CryptoError> {
+    let context = encode(Purpose::AccountKeyForPasskey, context);
+    keys::unwrap(passkey.bytes(), &context, wrapped).map(|key| AccountKey::from_bytes(&key))
 }

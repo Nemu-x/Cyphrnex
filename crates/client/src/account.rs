@@ -1,10 +1,10 @@
 //! Registration, sign-in and recovery, as sequences of messages.
 
 use cyphrnex_crypto::{
-    AccountContext, AccountKey, CollectionContext, CollectionKey, Id, RecoveryCode, Scope,
-    SealingKeyPair, SigningKeyPair, UnlockKey, encrypt_collection_name, unwrap_account_key,
-    unwrap_account_key_with_recovery, wrap_account_key, wrap_account_key_for_recovery,
-    wrap_personal_key,
+    AccountContext, AccountKey, CollectionContext, CollectionKey, Id, PasskeyKey, RecoveryCode,
+    Scope, SealingKeyPair, SigningKeyPair, UnlockKey, encrypt_collection_name, unwrap_account_key,
+    unwrap_account_key_with_passkey, unwrap_account_key_with_recovery, wrap_account_key,
+    wrap_account_key_for_passkey, wrap_account_key_for_recovery, wrap_personal_key,
 };
 use cyphrnex_protocol::{
     AccountKeys, Collection, KeyMaterial, LoginChallenge, LoginFinish, LoginStart,
@@ -18,7 +18,7 @@ use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::{ClientError, Vault, rotation::rotate};
+use crate::{ClientError, Vault, protocol, rotation::rotate};
 
 const MIN_PASSWORD_CHARS: usize = 12;
 const MAX_PASSWORD_BYTES: usize = 1024;
@@ -212,25 +212,58 @@ impl Unlock {
         let unlock_key = UnlockKey::from_opaque_export_key(&self.export_key, context.account);
         let account_key =
             unwrap_account_key(session.wrapped_account_key.as_ref(), &unlock_key, &context)?;
-        let signing = SigningKeyPair::unwrap(
-            session.keys.wrapped_signing_key.as_ref(),
-            &account_key,
-            &context,
-        )?;
-        let sealing = SealingKeyPair::unwrap(
-            session.keys.wrapped_sealing_key.as_ref(),
-            &account_key,
-            &context,
-        )?;
-        Ok(Vault::new(
-            session.account,
-            session.email.clone(),
-            context,
-            account_key,
-            sealing,
-            signing,
-        ))
+        open(account_key, context, session)
     }
+}
+
+/// Opens the vault with what the `prf` extension of a passkey returned.
+pub fn open_with_passkey(output: &[u8; 32], session: &Session) -> Result<Vault, ClientError> {
+    let context = AccountContext {
+        account: id(session.account),
+        key_version: session.keys.key_version,
+    };
+    let passkey = PasskeyKey::from_prf_output(output, context.account);
+    let account_key =
+        unwrap_account_key_with_passkey(session.wrapped_account_key.as_ref(), &passkey, &context)?;
+    open(account_key, context, session)
+}
+
+/// Lets a passkey open the vault as well.
+pub fn wrap_for_passkey(
+    vault: &Vault,
+    output: &[u8; 32],
+) -> Result<protocol::PasskeyKey, ClientError> {
+    let (key, context) = vault.account_key();
+    let passkey = PasskeyKey::from_prf_output(output, context.account);
+    Ok(protocol::PasskeyKey {
+        key_version: context.key_version,
+        wrapped_account_key: wrap_account_key_for_passkey(key, &passkey, context)?.into(),
+    })
+}
+
+fn open(
+    account_key: AccountKey,
+    context: AccountContext,
+    session: &Session,
+) -> Result<Vault, ClientError> {
+    let signing = SigningKeyPair::unwrap(
+        session.keys.wrapped_signing_key.as_ref(),
+        &account_key,
+        &context,
+    )?;
+    let sealing = SealingKeyPair::unwrap(
+        session.keys.wrapped_sealing_key.as_ref(),
+        &account_key,
+        &context,
+    )?;
+    Ok(Vault::new(
+        session.account,
+        session.email.clone(),
+        context,
+        account_key,
+        sealing,
+        signing,
+    ))
 }
 
 /// Replacing the master password of an unlocked vault.

@@ -15,7 +15,10 @@ mod qr;
 mod rotation;
 mod vault;
 
-pub use account::{PasswordChange, Recovery, Registration, SignIn, Unlock, renew_recovery_code};
+pub use account::{
+    PasswordChange, Recovery, Registration, SignIn, Unlock, open_with_passkey, renew_recovery_code,
+    wrap_for_passkey,
+};
 pub use attachment::{AttachmentSummary, SealedFile};
 pub use corporate::{RecoverySummary, Trustee};
 pub use cyphrnex_migration::ParseError;
