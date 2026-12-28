@@ -49,7 +49,7 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | --- | --- |
 | Desktop on macOS | Never built |
 | Installer for Windows, `.rpm` | Built, never installed |
-| Workflows for checks and releases on GitHub | Never ran, because of the billing |
+| Workflow for releases on GitHub | Never ran, because it publishes. The one for checks runs with every change |
 
 ## Incomplete or missing
 

@@ -7,7 +7,7 @@ node scripts/check.mjs --no-stack   # without Docker images, browsers and deskto
 
 The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *skipped* for each check. Requirements are in [development](DEVELOPMENT.md). All data is synthetic. **Never use a real installation or a real export for tests.**
 
-> GitHub Actions does not start at the moment: the account has a billing problem, and private repositories use paid minutes. Public ones do not. Until then, the local script decides.
+GitHub Actions runs the same on Linux with every pull request, except the windows of the desktop application and Firefox. These run only locally. The first run there, on 2026-12-28, found a withdrawn library that the local script had missed, labels that broke with the wider fonts of Linux, and a test that only worked on Windows.
 
 ## What is tested
 
