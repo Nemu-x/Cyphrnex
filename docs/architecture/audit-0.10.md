@@ -69,3 +69,11 @@ Accepted:
 - Administrators of an organization can find out whether a group with a certain name exists in a connected directory. Only administrators of the server create organizations, and the master password is needed.
 - If two people cannot be told apart in the directory, or a group is gone, nothing changes, and the log of the server says so.
 - If a provider stops naming groups, people leave linked groups when they sign in.
+
+## Sessions that survive locking
+
+Found on 2026-12-28 by the test of backups, after [locking no longer ended the session](../adr/0023-sessions-of-the-web-vault.md).
+
+| Severity | Finding | Fix |
+| --- | --- | --- |
+| **Medium** | Backups contain the sessions of the moment. After restoring one, sessions worked again that had been ended meanwhile, for example because they were stolen, for up to twelve hours after they began and an hour after their last use before the backup. They could read encrypted data, not decrypt it | Restoring ends all sessions. Tested, the test failed before |

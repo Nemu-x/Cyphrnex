@@ -11,7 +11,7 @@ A backup needs the database and the server secret. Whoever has both can guess ma
 - Backups are **always encrypted**, with [age](https://age-encryption.org) to a public key. The server never has the private key, so taking over the server does not open older backups.
 - One stream holds a format line, the server secret and a PostgreSQL dump. Nothing is written to disk unencrypted.
 - The schedule runs inside the existing container. No third container, no Docker socket.
-- Restoring works only into an empty installation. The whole file is checked first, and the database is filled in a single transaction.
+- Restoring works only into an empty installation. The whole file is checked first, and the database is filled in a single transaction. All sessions end, because some of them may have been ended on purpose after the backup.
 - Copying backups to another place stays the task of the administrator, because every company has its own tools for that.
 
 ## Consequences

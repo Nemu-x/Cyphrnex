@@ -63,6 +63,6 @@ Then sign in and open a record. Practise this once before you rely on it, and ag
 
 Keep `CYPHRNEX_ORIGIN` the same. Passkeys work only under the domain name they were created for. Under another one, people need a backup code, or `cyphrnex-server reset-second-factor <email>`.
 
-A backup also brings back what was changed later: removed second factors, old passwords and disabled accounts. Check these after restoring an old one.
+A backup also brings back what was changed later: removed second factors, old passwords and disabled accounts. Check these after restoring an old one. All sessions end, so everybody signs in again.
 
 The repository tests all of this automatically with two installations, see [tests/browser/backup.test.mjs](../../tests/browser/backup.test.mjs).
