@@ -10,7 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 - Handing over the keys of many collections at once no longer ends with an error about too many requests
 - The vault of people who manage many collections loads faster
 - The page of an organization shows people who were confirmed in the background while it was open
-- On phones, labels at the bottom no longer break within a word. The page **Authenticator** is now called **Codes**
+- On phones, labels at the bottom no longer break within a word, also with wide fonts. The page **Authenticator** is now called **Codes**
 
 ### Security
 

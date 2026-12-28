@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -74,6 +74,8 @@ async function waitForServer() {
 test('people sign in with the password of a directory', { timeout: 120_000 }, async (t) => {
   cleanUp();
   const certificates = mkdtempSync(join(tmpdir(), 'cyphrnex-certificates-'));
+  // The server in the container is another user. On Linux it could not open the folder.
+  chmodSync(certificates, 0o755);
   t.after(() => {
     cleanUp();
     rmSync(certificates, { recursive: true });

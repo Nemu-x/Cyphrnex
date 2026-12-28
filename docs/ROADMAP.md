@@ -119,7 +119,6 @@ Not complete. Done so far:
 
 | Decision | Blocks |
 | --- | --- |
-| Fix the billing of GitHub Actions, or publish the repository | Automatic checks, the release workflow |
 | Publish the repository or buy GitHub Pro | Enforcing the [branch rules](operations/releases.md#branch-rules), free verifiable build attestations |
 | A Mac with Xcode, or approval for paid minutes on GitHub | Building and testing the desktop application for macOS |
 | Certificates for signing on Windows and macOS (paid yearly) | Giving the desktop application to other people |

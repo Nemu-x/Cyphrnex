@@ -13,7 +13,7 @@ Requirements: `docs/PRODUCT-SPEC.md`. State and next steps: `docs/ROADMAP.md`. C
 ## Ask the owner first
 
 - Irreversible choices about architecture, license, cryptography or publication. ADRs marked *Proposed* are not approved.
-- Making the repository public, enabling paid features or third-party services.
+- Releases, images, store entries, and enabling paid features or third-party services. The repository is public: whatever is pushed can be read by anyone.
 
 Decide routine, reversible matters independently.
 
@@ -35,6 +35,6 @@ Decide routine, reversible matters independently.
 - Create a crate or package only with real content.
 - Pin versions and check current official documentation before adding a dependency.
 - State clearly what is implemented, mocked or missing. Update the roadmap and changelog with each milestone.
-- Run all checks before committing: `node scripts/check.mjs`. GitHub Actions may be unavailable, see `docs/TESTING.md`.
+- Run all checks before committing: `node scripts/check.mjs`. GitHub Actions does not cover everything, see `docs/TESTING.md`.
 - Record findings of security reviews in `docs/architecture/`, and prove each fix with a test that failed before.
 - Never touch other Docker projects than `cyphrnex-test` and `cyphrnex-restore-test` in tests. The project `cyphrnex` holds the owner's data.
