@@ -47,8 +47,9 @@ RUN case "$BUILDARCH" in \
     && echo "$sum  /tmp/tool.tar.gz" | sha256sum --check \
     && tar -xzf /tmp/tool.tar.gz -C /usr/local/bin --strip-components=1
 # The same steps as scripts/build-wasm.mjs, without Node.js.
-RUN --mount=type=cache,target=/src/target,id=wasm \
-    CARGO_PROFILE_RELEASE_STRIP=debuginfo cargo build --locked --release --package cyphrnex-client-wasm --target wasm32-unknown-unknown \
+# The date keeps the time of unpacking out of the result. Cargo does not notice when it changes.
+RUN --mount=type=cache,target=/src/target,id=wasm-dated \
+    SOURCE_DATE_EPOCH=0 CARGO_PROFILE_RELEASE_STRIP=debuginfo cargo build --locked --release --package cyphrnex-client-wasm --target wasm32-unknown-unknown \
     && wasm-bindgen --target web --out-name cyphrnex_client --remove-name-section --remove-producers-section \
       --out-dir /generated target/wasm32-unknown-unknown/release/cyphrnex_client_wasm.wasm \
     && cp /rust-licenses.txt /generated/
