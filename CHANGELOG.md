@@ -6,10 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ## 0.10.0-alpha.2 - 2026-12-28
 
-**Do not store real secrets.** For people who use Cyphrnex nothing changed. This is the version for the store of Mozilla.
+**Do not store real secrets.** This is the version for the store of Mozilla.
 
 ### Fixed
 
+- After opening an invitation link, the web vault showed the form for signing in until the server answered, and then replaced it. What somebody typed at that moment got lost. Now it waits, and shows only the right form.
 - Two builds of the browser extension from the same source were not identical, because a library stored the time its files were unpacked. Mozilla compares such builds.
 
 ## 0.10.0-alpha.1 - 2026-12-28
