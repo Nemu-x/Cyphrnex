@@ -32,6 +32,8 @@ try {
   page.setDefaultTimeout(15_000);
   let codes = [];
   const enter = async () => {
+    // Otherwise the session goes on after an update.
+    await page.context().clearCookies();
     await page.goto(origin);
     await signIn(page, email);
     await page.getByLabel('Code from your authenticator app').fill(codes.pop());

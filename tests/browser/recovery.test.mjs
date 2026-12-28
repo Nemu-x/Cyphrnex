@@ -9,6 +9,7 @@ import {
   newEmail,
   password,
   signIn,
+  createOrganization,
 } from './helpers.mjs';
 
 const personalSecret = 'synthetic-personal-secret';
@@ -83,10 +84,7 @@ test('a workspace outlives its person', { timeout: 150_000 }, async (t) => {
   await t.test('an owner turns on workspaces and names trustees', async () => {
     const { page } = owner;
     await administer(page);
-    await click(page, 'Organizations');
-    const form = page.getByRole('form', { name: 'New organization' });
-    await form.getByLabel('Name').fill(name);
-    await form.getByRole('button', { name: 'Create organization' }).click();
+    await createOrganization(page, name);
     await section(page, 'General');
     const rule = page.getByLabel(/^Every member gets a workspace/);
     if (!(await rule.isChecked())) {

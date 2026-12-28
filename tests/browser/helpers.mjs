@@ -86,6 +86,19 @@ export async function enrolApp(page) {
   return { secret, codes };
 }
 
+/** Creates an organization, which is then the open one. */
+export async function createOrganization(page, name) {
+  await page.getByRole('button', { name: 'Organizations', exact: true }).click();
+  const form = page.getByRole('form', { name: 'New organization' });
+  // Folded away for whoever has one, like administrators of earlier runs.
+  const more = page.getByText('Create or join another organization');
+  await form.or(more).first().waitFor();
+  if (await more.count()) await more.click();
+  await form.getByLabel('Name').fill(name);
+  await form.getByRole('button', { name: 'Create organization' }).click();
+  await page.getByRole('heading', { name, exact: true }).waitFor();
+}
+
 /**
  * Signs in as the administrator, who is created on a new server, and opens the page.
  * Codes work once in 30 seconds, so every call sets up a new authenticator app.
@@ -124,13 +137,28 @@ function serverCommand(...command) {
   compose('cyphrnex-test', ['exec', '--no-TTY', 'cyphrnex', 'cyphrnex-server', ...command]);
 }
 
+/** After locking or loading the page again, while the session still exists. */
+export async function unlock(page, secret = password) {
+  await page.getByRole('button', { name: 'Unlock', exact: true }).waitFor();
+  await page.getByLabel('Master password', { exact: true }).fill(secret);
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+}
+
+/** Locking alone keeps the session, so that the master password is enough. */
+export async function leave(page) {
+  const ended = page.waitForResponse(/logout/);
+  await page.getByRole('button', { name: 'Lock', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await ended;
+}
+
 /** Registers a new person through an invitation, like a company does. */
 export async function register(page, email) {
   await administer(page);
   await page.getByRole('textbox', { name: 'Email', exact: true }).fill(email);
   await page.getByRole('button', { name: 'Create invitation' }).click();
   const invitation = await page.locator('.recovery-code').textContent();
-  await page.getByRole('button', { name: 'Lock', exact: true }).click();
+  await leave(page);
   await page.getByRole('button', { name: 'I have an invitation' }).click();
   return createAccount(page, email, 'Invitation code', invitation);
 }

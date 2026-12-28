@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
-import { administer, collectProblems, createAccount, newEmail, signIn } from './helpers.mjs';
+import {
+  administer,
+  collectProblems,
+  createAccount,
+  newEmail,
+  signIn,
+  createOrganization,
+} from './helpers.mjs';
 
 /** Written by Psono itself, with synthetic records. */
 const exported = readFileSync(
@@ -31,14 +38,7 @@ test('a folder of Psono moves with the same access', { timeout: 120_000 }, async
 
   await t.test('two people in an organization', async () => {
     await administer(page);
-    await click(page, 'Organizations');
-    const form = page.getByRole('form', { name: 'New organization' });
-    await form.getByLabel('Name').fill(name);
-    await form.getByRole('button', { name: 'Create organization' }).click();
-    const choice = page.getByLabel('Organization', { exact: true });
-    const heading = page.getByRole('heading', { name, exact: true });
-    await heading.or(choice).first().waitFor();
-    if (await choice.count()) await choice.selectOption({ label: name });
+    await createOrganization(page, name);
     await page
       .getByRole('navigation', { name: 'Sections of the organization' })
       .getByRole('button', { name: 'People' })

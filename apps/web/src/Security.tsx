@@ -8,6 +8,7 @@ import {
 import { useTranslation } from '@cyphrnex/i18n';
 import { SecretInput, useCopy } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useState } from 'react';
+import { Card, Columns } from './Card.tsx';
 import { NewPassword, newPasswordProblem } from './NewPassword.tsx';
 import { SaveCode } from './SaveCode.tsx';
 import { SecondFactors } from './SecondFactors.tsx';
@@ -43,20 +44,36 @@ export function Security({ vault, onSignedOut }: { vault: OpenVault; onSignedOut
       <p className="error" role="alert">
         {error && t(`error.${error}`)}
       </p>
-      {overview && (
+      <Columns>
         <>
-          <SecondFactors
-            security={security}
-            overview={overview}
-            required={vault.administration !== null || vault.policies.secondFactorRequired}
-            onChanged={load}
-          />
-          <Sessions vault={vault} sessions={overview.sessions} onChanged={load} />
+          {overview && (
+            <>
+              <Card>
+                <SecondFactors
+                  security={security}
+                  overview={overview}
+                  required={vault.administration !== null || vault.policies.secondFactorRequired}
+                  onChanged={load}
+                />
+              </Card>
+              <Card>
+                <Sessions vault={vault} sessions={overview.sessions} onChanged={load} />
+              </Card>
+            </>
+          )}
         </>
-      )}
-      <Connection vault={vault} />
-      <MasterPassword vault={vault} onChanged={load} onSignedOut={onSignedOut} />
-      <RecoveryCode vault={vault} onChanged={load} />
+        <>
+          <Card>
+            <Connection vault={vault} />
+          </Card>
+          <Card>
+            <MasterPassword vault={vault} onChanged={load} onSignedOut={onSignedOut} />
+          </Card>
+          <Card>
+            <RecoveryCode vault={vault} onChanged={load} />
+          </Card>
+        </>
+      </Columns>
     </>
   );
 }

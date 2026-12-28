@@ -4,6 +4,7 @@ import { chromium } from 'playwright-core';
 import {
   collectProblems,
   enrolApp,
+  leave,
   newEmail,
   password,
   register,
@@ -87,7 +88,7 @@ test('account security works against the real stack', { timeout: 90_000 }, async
     assert.equal(codes.length, 10);
     await page.getByText('10 unused codes').waitFor();
     await screenshot('settings');
-    await button('Lock').click();
+    await leave(page);
     await signIn(page, email);
     const code = page.getByLabel('Code from your authenticator app');
     await screenshot('second-factor');
@@ -97,7 +98,7 @@ test('account security works against the real stack', { timeout: 90_000 }, async
     await code.fill(totp(enrolled.secret, 1));
     await button('Continue').click();
     await page.getByRole('button', { name: /Example portal/ }).waitFor();
-    await button('Lock').click();
+    await leave(page);
     await signIn(page, email);
     await code.fill(codes[0].toLowerCase());
     await button('Continue').click();
@@ -122,14 +123,14 @@ test('account security works against the real stack', { timeout: 90_000 }, async
     await page.getByText('Synthetic key').waitFor();
     await page.getByRole('button', { name: 'Remove: Authenticator app' }).click();
     await page.getByText('Not set up').waitFor();
-    await button('Lock').click();
+    await leave(page);
     await signIn(page, email);
     await page.getByLabel('Backup code', { exact: true }).waitFor();
     await button('Use passkey').click();
     await page.getByRole('button', { name: /Example portal/ }).waitFor();
 
     // Without user verification, holding the device would be enough.
-    await button('Lock').click();
+    await leave(page);
     await session.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false });
     await signIn(page, email);
     await button('Use passkey').click();
@@ -161,7 +162,7 @@ test('account security works against the real stack', { timeout: 90_000 }, async
     await other.getByRole('button', { name: 'Move to trash' }).click();
     await other.getByText('The session has ended.').waitFor();
 
-    await button('Lock').click();
+    await leave(page);
     await signIn(page, email);
     await page.getByText('The email address or master password is wrong.').waitFor();
     await signIn(page, email, changed);

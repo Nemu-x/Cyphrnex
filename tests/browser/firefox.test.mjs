@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { launchFirefox } from './firefox.mjs';
-import { collectProblems, newEmail, password, register, signIn, url } from './helpers.mjs';
+import { collectProblems, newEmail, password, register, signIn, unlock, url } from './helpers.mjs';
 
 // The extension as it would be given to people, without changes.
 const extension = join(import.meta.dirname, '../../apps/browser-extension/dist/firefox');
@@ -102,7 +102,7 @@ test('web vault and extension in Firefox', { timeout: 120_000 }, async (t) => {
     await web.getByRole('button', { name: 'Save', exact: true }).click();
     await web.getByRole('heading', { name: 'Example portal' }).waitFor();
     await web.reload();
-    await signIn(web, email);
+    await unlock(web);
     await web.getByRole('button', { name: /Example portal/ }).click();
     await web.getByRole('button', { name: 'Show Password' }).click();
     await web.getByText(secret).waitFor();

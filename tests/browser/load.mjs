@@ -43,6 +43,7 @@ try {
     await page.getByRole('button', { name: /^Import \d+ records$/ }).click();
     await page.getByText(/records were imported/).waitFor({ timeout: 300_000 });
   });
+  await page.context().clearCookies();
   await page.reload();
   const search = page.getByRole('searchbox');
   await page.getByLabel('Master password', { exact: true }).waitFor();

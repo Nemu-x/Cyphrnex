@@ -1,6 +1,7 @@
 import { errorCode, type Group, type GroupLink, type GroupLinks } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { useEffect, useId, useState } from 'react';
+import { WithForm } from '../Card.tsx';
 import { useConfirmed } from '../useConfirmed.tsx';
 import { LinkEditor, LinkState } from './GroupLinks.tsx';
 import type { SectionProps } from './Organizations.tsx';
@@ -39,7 +40,31 @@ export function Groups(props: SectionProps) {
   const linkOf = (group: string | null) => links.find((link) => link.group === group);
 
   return (
-    <>
+    <WithForm
+      form={
+        draft ? (
+          <GroupEditor
+            key={draft.id}
+            {...props}
+            initial={draft}
+            link={linkOf(draft.id)}
+            onClose={() => {
+              setDraft(null);
+            }}
+          />
+        ) : (
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              setDraft({ id: null, name: '', members: [] });
+            }}
+          >
+            {t('organization.newGroup')}
+          </button>
+        )
+      }
+    >
       <h2>{t('organization.groups')}</h2>
       <p className="error" role="alert">
         {error}
@@ -121,28 +146,7 @@ export function Groups(props: SectionProps) {
           );
         })}
       </ul>
-      {draft ? (
-        <GroupEditor
-          key={draft.id}
-          {...props}
-          initial={draft}
-          link={linkOf(draft.id)}
-          onClose={() => {
-            setDraft(null);
-          }}
-        />
-      ) : (
-        <button
-          type="button"
-          className="primary"
-          onClick={() => {
-            setDraft({ id: null, name: '', members: [] });
-          }}
-        >
-          {t('organization.newGroup')}
-        </button>
-      )}
-    </>
+    </WithForm>
   );
 }
 
@@ -176,6 +180,7 @@ function GroupEditor({
 
   return (
     <>
+      <h2>{initial.id ? initial.name : t('organization.newGroup')}</h2>
       <form
         className="form"
         aria-label={initial.id ? initial.name : t('organization.newGroup')}

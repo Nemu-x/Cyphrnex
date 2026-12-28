@@ -46,6 +46,24 @@ export function Organizations({ vault, refreshed, link, onLinkUsed, onChanged }:
   const organizations = vault.organizations();
   const selected = organizations.find((known) => known.id === selectedId) ?? organizations[0];
 
+  // Rarely needed by people who have one.
+  const more = (
+    <>
+      {vault.administration && (
+        <Create
+          vault={vault}
+          onCreated={(created) => {
+            setSelectedId(created);
+            onChanged();
+          }}
+        />
+      )}
+      {link === null && (
+        <Join vault={vault} link={null} onDone={onLinkUsed} onChanged={onChanged} />
+      )}
+    </>
+  );
+
   return (
     <main className="settings organizations">
       <h1>{t('organization.title')}</h1>
@@ -94,16 +112,15 @@ export function Organizations({ vault, refreshed, link, onLinkUsed, onChanged }:
       ) : (
         <p>{t('organization.none')}</p>
       )}
-      {vault.administration && (
-        <Create
-          vault={vault}
-          onCreated={() => {
-            onChanged();
-          }}
-        />
-      )}
-      {link === null && (
-        <Join vault={vault} link={null} onDone={onLinkUsed} onChanged={onChanged} />
+      {selected ? (
+        <details className="more">
+          <summary>
+            {t(vault.administration ? 'organization.createOrJoin' : 'organization.joinTitle')}
+          </summary>
+          {more}
+        </details>
+      ) : (
+        more
       )}
     </main>
   );
@@ -247,7 +264,12 @@ function Selected({
   );
 }
 
-function Create({ vault, onCreated }: { vault: OpenVault; onCreated: () => void }) {
+interface CreateProps {
+  vault: OpenVault;
+  onCreated: (organization: string | null) => void;
+}
+
+function Create({ vault, onCreated }: CreateProps) {
   const { t } = useTranslation();
   const id = useId();
   const [name, setName] = useState('');
@@ -261,9 +283,10 @@ function Create({ vault, onCreated }: { vault: OpenVault; onCreated: () => void 
         onSubmit={(event) => {
           event.preventDefault();
           void run(async () => {
+            const before = new Set(vault.organizations().map((known) => known.id));
             await vault.createOrganization(name);
             setName('');
-            onCreated();
+            onCreated(vault.organizations().find((known) => !before.has(known.id))?.id ?? null);
           });
         }}
       >

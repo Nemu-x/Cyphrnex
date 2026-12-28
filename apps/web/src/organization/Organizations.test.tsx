@@ -1,20 +1,21 @@
-import type {
-  AccessRecovery,
-  CollectionSummary,
-  GroupLink,
-  LoadEvents,
-  Offboarding,
-  Organization,
-  OrganizationDetails,
-  OrganizationSummary,
-  RecoverySummary,
-  Role,
+import {
+  CodedError,
+  type AccessRecovery,
+  type CollectionSummary,
+  type GroupLink,
+  type LoadEvents,
+  type Offboarding,
+  type Organization,
+  type OrganizationDetails,
+  type OrganizationSummary,
+  type RecoverySummary,
+  type Role,
 } from '@cyphrnex/api-client';
 import { createFakeAccounts, createFakeVault, fakeRecoveryCode } from '@cyphrnex/api-client/fake';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App.tsx';
 import { button, login, PASSWORD, titles, unlock } from '../testing.tsx';
 
@@ -461,11 +462,109 @@ it('links a group and adds people without a question only if that is chosen', as
 
   await user.click(await screen.findByRole('button', { name: 'Link to a company group: Admins' }));
   await user.selectOptions(screen.getByLabelText('Directory or provider'), 'Office');
-  await user.type(screen.getByLabelText('Distinguished name of the group'), 'cn=staff');
+  await user.type(screen.getByLabelText('Group in the directory'), 'cn=staff');
   await user.click(screen.getByLabelText('Add new people without confirmation'));
   await user.click(button('Save'));
   const directory = { provider: 'ad', external: 'cn=staff', automatic: true };
   expect(linkGroup).toHaveBeenLastCalledWith('admins', directory);
+});
+
+describe('a new collection for a group of the company', () => {
+  const office = { id: 'ad', name: 'Office', directory: true };
+  const helpdesk = 'CN=Helpdesk,OU=Groups,DC=example,DC=com';
+  const applied = { gained: [], lost: [], applied: true };
+  function server(links: GroupLink[] = []) {
+    const gained = [
+      { collection: 'new', account: 'bob', reads: true, writes: false, shares: false },
+    ];
+    return {
+      groupLinks: () => Promise.resolve({ providers: [office], links }),
+      searchGroups: vi
+        .fn<Organization['searchGroups']>()
+        .mockResolvedValue([{ title: 'Helpdesk', name: helpdesk }]),
+      saveGroup: vi.fn<Organization['saveGroup']>().mockResolvedValue(applied),
+      linkGroup: vi.fn<Organization['linkGroup']>().mockResolvedValue(),
+      createCollection: vi.fn<Organization['createCollection']>().mockResolvedValue('new'),
+      changeAccess: vi
+        .fn<Organization['changeAccess']>()
+        .mockResolvedValue(applied)
+        .mockResolvedValueOnce({ gained, lost: [], applied: false }),
+      removeGroup: vi.fn<Organization['removeGroup']>().mockResolvedValue(),
+      removeCollection: vi.fn<Organization['removeCollection']>().mockResolvedValue(),
+    };
+  }
+  async function fill(calls: ReturnType<typeof server>) {
+    const user = await open('Collections', teamVault(calls));
+    const form = within(await screen.findByRole('form', { name: 'New collection' }));
+    await user.type(form.getByLabelText('Name'), 'Tickets');
+    const audience = await form.findByLabelText('Who else may use it');
+    await user.selectOptions(audience, 'A group of the company (Office)');
+    await user.type(form.getByLabelText('Group in the directory'), 'help');
+    await user.click(await form.findByRole('button', { name: /Helpdesk/ }));
+    expect(calls.searchGroups).toHaveBeenCalledWith('ad', 'help');
+    expect(form.getByLabelText('Group in the directory')).toHaveProperty('value', helpdesk);
+    return {
+      user,
+      submit: () => user.click(form.getByRole('button', { name: 'Create collection' })),
+    };
+  }
+
+  it('is created, linked and shared in one step', async () => {
+    const calls = server();
+    const { user, submit } = await fill(calls);
+    // Says what adding people without a question means.
+    expect(screen.getByText(/decides who reads the passwords/)).toBeTruthy();
+    await user.click(screen.getByLabelText('They may also add and change records'));
+    await submit();
+    expect(await screen.findByText('Also have access: bob@example.com.')).toBeTruthy();
+    const [group] = calls.saveGroup.mock.calls[0] ?? [];
+    expect(group).toMatchObject({ name: 'Helpdesk', members: [] });
+    const link = { provider: 'ad', external: helpdesk, automatic: true };
+    expect(calls.linkGroup).toHaveBeenCalledWith(group?.id, link);
+    const grants = [
+      { account: 'alice', group: null, writes: true, shares: true },
+      { account: null, group: group?.id, writes: true, shares: false },
+    ];
+    const access = { parent: null, inherits: false, grants };
+    expect(
+      calls.changeAccess.mock.calls.map(([id, given, seen]) => [id, given, seen.length]),
+    ).toEqual([
+      ['new', access, 0],
+      ['new', access, 1],
+    ]);
+    expect(calls.removeGroup).not.toHaveBeenCalled();
+  });
+
+  it('uses a group that follows the same one already', async () => {
+    const calls = server([{ ...link, provider: 'ad', external: helpdesk.toLowerCase() }]);
+    const { submit } = await fill(calls);
+    expect(screen.getByText(/Admins here already follows it/)).toBeTruthy();
+    expect(screen.queryByLabelText('Add new people without confirmation')).toBeNull();
+    await submit();
+    await screen.findByText(/was created/);
+    expect(calls.saveGroup).not.toHaveBeenCalled();
+    expect(calls.linkGroup).not.toHaveBeenCalled();
+    expect(calls.changeAccess.mock.calls[0]?.[1].grants[1]?.group).toBe('admins');
+  });
+
+  it('leaves nothing behind if a step fails', async () => {
+    const unknown = server();
+    unknown.linkGroup.mockRejectedValue(new CodedError('emptyGroup'));
+    await (await fill(unknown)).submit();
+    expect(await screen.findByText(/No members of this group can be seen/)).toBeTruthy();
+    expect(unknown.removeGroup).toHaveBeenCalledWith(unknown.saveGroup.mock.calls[0]?.[0].id);
+    expect(unknown.createCollection).not.toHaveBeenCalled();
+    cleanup();
+
+    const late = server();
+    late.changeAccess.mockReset().mockRejectedValue(new CodedError('forbidden'));
+    await (await fill(late)).submit();
+    await waitFor(() => {
+      expect(late.removeGroup).toHaveBeenCalledOnce();
+    });
+    expect(late.removeCollection).toHaveBeenCalledWith('new', false);
+    expect(screen.queryByText(/was created/)).toBeNull();
+  });
 });
 
 it('shows whom the provider suggests, and invites those who are missing', async () => {
@@ -621,12 +720,17 @@ it('shows no form that the answer for a link would replace', async () => {
   const waiting = new Promise<void>((resolve) => {
     answer = resolve;
   });
+  let asked = false;
   accounts.openInvitation = async (link) => {
+    asked = true;
     await waiting;
     return openInvitation(link);
   };
   render(<App accounts={accounts} />);
   // What people typed into a form for signing in would get lost.
+  await waitFor(() => {
+    expect(asked).toBe(true);
+  });
   expect(screen.getByText('Please wait…')).toBeTruthy();
   expect(screen.queryByLabelText('Master password')).toBeNull();
   answer();
@@ -1005,4 +1109,25 @@ it('clears an exposure warning only after a decision', async () => {
   await user.click(button('Accept the risk'));
   expect(changeSeveral).toHaveBeenCalledWith([router], { handled: 'accepted' });
   expect(await screen.findByText('No problems found.')).toBeTruthy();
+});
+
+it('opens an organization that was just created', async () => {
+  const vault = teamVault();
+  const [first] = vault.organizations();
+  if (!first) throw new Error('no organization');
+  let all = [first];
+  const user = await open('General', {
+    ...vault,
+    administration: {} as NonNullable<typeof vault.administration>,
+    organizations: () => all,
+    createOrganization: (name) => {
+      all = [first, { ...first, id: 'second', name }];
+      return Promise.resolve();
+    },
+  });
+  await user.click(screen.getByText('Create or join another organization'));
+  const form = within(screen.getByRole('form', { name: 'New organization' }));
+  await user.type(form.getByLabelText('Name'), 'Second Ltd');
+  await user.click(form.getByRole('button', { name: 'Create organization' }));
+  expect(await screen.findByRole('heading', { name: 'Second Ltd' })).toBeTruthy();
 });

@@ -465,6 +465,128 @@
   white-space: normal;
 }
 
+/* Choosing a group of a directory. */
+.settings .found {
+  margin: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.settings .found li {
+  padding: 0;
+}
+.settings .found li:last-child {
+  border-bottom: 0;
+}
+.found button {
+  width: 100%;
+  padding: 8px 11px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.found button:hover {
+  background: var(--raised);
+}
+.found button > * {
+  display: block;
+}
+.found span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.more {
+  margin-top: 26px;
+}
+.more summary {
+  padding-block: 10px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+/* The navigation at the side has the same links. */
+@media (min-width: 761px) {
+  .page-links {
+    display: none;
+  }
+}
+
+/* Room for two columns next to the navigation. */
+@media (min-width: 1200px) {
+  .shell {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+  .vault {
+    grid-template-columns: minmax(320px, 440px) minmax(0, 1fr);
+  }
+  .detail > * {
+    max-width: 860px;
+  }
+  .settings {
+    max-width: 1440px;
+    padding-inline: 40px;
+  }
+  .settings > .hint {
+    max-width: 860px;
+  }
+  .settings :is(.columns, .with-form) {
+    display: grid;
+    align-items: start;
+    gap: 0 24px;
+  }
+  .columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .with-form {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+  }
+  .settings :is(.card, .columns > div > fieldset) {
+    margin: 22px 0 0;
+    padding: 18px 22px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+  }
+  .card > h2:first-child {
+    margin-top: 0;
+  }
+  .card li:last-child {
+    border-bottom: 0;
+  }
+  .settings .card .secondary {
+    white-space: nowrap;
+  }
+  .settings .card fieldset {
+    background: none;
+  }
+  /* The form stays in sight while a long list scrolls. */
+  .side {
+    position: sticky;
+    top: 0;
+  }
+  .settings li .entry-text {
+    flex-basis: 260px;
+  }
+  .settings li .entry-text > span {
+    white-space: normal;
+  }
+  /* A mouse needs less room than a finger. */
+  .settings li :is(.secondary, .danger, select) {
+    min-height: 34px;
+    padding: 6px 12px;
+    font-size: 13px;
+  }
+  .settings .duties .choice {
+    min-height: 26px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .settings .columns > div > fieldset {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* Phones: one pane at a time, navigation at the bottom. */
 @media (max-width: 760px) {
   .shell {

@@ -80,8 +80,10 @@ function Main({ accounts, demo }: { accounts: Accounts; demo: Demo | undefined }
   const [theme, setTheme] = useState(loadTheme);
   const [vault, setVault] = useState<OpenVault | null>(null);
   const { desktop } = usePlatform();
-  /** The session of a locked vault, in memory only. Browsers sign out instead. */
+  /** A session without its keys: the vault was locked, or the page loaded again. */
   const [locked, setLocked] = useState<LockedVault | null>(null);
+  /** Whether the browser may still have a session, which the server has to say. */
+  const [resuming, setResuming] = useState(!demo && !desktop);
   const [expired, setExpired] = useState(false);
   const [enrolling, setEnrolling] = useState(false);
   const [link, clearLink] = useInvitationLink();
@@ -126,13 +128,31 @@ function Main({ accounts, demo }: { accounts: Accounts; demo: Demo | undefined }
       return;
     }
     setVault(null);
-    if (desktop) {
-      setLocked(vault.suspend());
+    if (demo) {
+      vault.lock().catch(() => undefined);
       return;
     }
-    // The keys are gone at once. An unreachable server ends the session by itself.
-    vault.lock().catch(() => undefined);
-  }, [desktop, vault]);
+    // The keys are gone at once. The session stays until somebody ends it, see ADR 0023.
+    setLocked(vault.suspend());
+  }, [demo, vault]);
+
+  useEffect(() => {
+    // Applications keep nothing that would survive a restart.
+    if (demo || desktop) return undefined;
+    let current = true;
+    void accounts
+      .resume()
+      // The page for signing in says if the server cannot be reached.
+      .catch(() => null)
+      .then((found) => {
+        if (!current) return;
+        setLocked(found);
+        setResuming(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [accounts, demo, desktop]);
 
   useEffect(() => {
     desktop?.describe({
@@ -156,7 +176,7 @@ function Main({ accounts, demo }: { accounts: Accounts; demo: Demo | undefined }
 
   function open(opened: OpenVault) {
     setExpired(false);
-    if (lockNext.current && desktop) {
+    if (lockNext.current) {
       lockNext.current = false;
       setLocked(opened.suspend());
       return;
@@ -169,7 +189,11 @@ function Main({ accounts, demo }: { accounts: Accounts; demo: Demo | undefined }
   return (
     <div className="shell">
       <header className="preview-banner">{t(demo?.banner ?? 'preview.banner')}</header>
-      {locked ? (
+      {resuming ? (
+        <Frame>
+          <p role="status">{t('common.working')}</p>
+        </Frame>
+      ) : locked ? (
         <Frame>
           <UnlockForm
             locked={locked}
@@ -201,6 +225,11 @@ function Main({ accounts, demo }: { accounts: Accounts; demo: Demo | undefined }
               link={link}
               onLinkUsed={clearLink}
               onLock={lock}
+              onSignOut={() => {
+                setVault(null);
+                // Usually over already. An unreachable server ends the session by itself.
+                vault.lock().catch(() => undefined);
+              }}
               preferences={{
                 theme,
                 setTheme,
@@ -236,10 +265,11 @@ interface ShellProps {
   link: string | null;
   onLinkUsed: () => void;
   onLock: () => void;
+  onSignOut: () => void;
   preferences: Preferences;
 }
 
-function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
+function Shell({ vault, link, onLinkUsed, onLock, onSignOut, preferences }: ShellProps) {
   const { t } = useTranslation();
   const [records, setRecords] = useState(() => vault.records());
   const [page, setPage] = useState<Page>(link === null ? 'vault' : 'organizations');
@@ -485,7 +515,7 @@ function Shell({ vault, link, onLinkUsed, onLock, preferences }: ShellProps) {
             show('vault');
             setView({ by: 'trash' });
           }}
-          onSignedOut={onLock}
+          onSignedOut={onSignOut}
         />
       )}
       {page === 'transfer' && (
