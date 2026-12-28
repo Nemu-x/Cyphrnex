@@ -150,9 +150,36 @@ describe('company account', () => {
   it('is the first step if the server requires it', async () => {
     const user = userEvent.setup();
     open('', {});
-    expect(await screen.findByText(/also needs your company account/)).toBeTruthy();
+    expect(await screen.findByText(/sign in here with your company account/)).toBeTruthy();
+    expect(screen.queryByLabelText('Master password')).toBeNull();
     await user.click(button('Continue with Example Ltd'));
     expect((await screen.findByRole('alert')).textContent).toContain('identity provider');
+  });
+
+  it('leaves administrators a way with their local account', async () => {
+    const user = userEvent.setup();
+    open('', {});
+    await user.click(await screen.findByRole('button', { name: 'Sign in as administrator' }));
+    expect(screen.getByRole('heading', { name: 'Sign in as administrator' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Continue with/ })).toBeNull();
+    await user.click(button('Sign in with the company account'));
+    expect(screen.queryByLabelText('Master password')).toBeNull();
+    await user.click(button('Sign in as administrator'));
+    await user.type(screen.getByLabelText('Email'), 'alice@example.com');
+    await user.type(screen.getByLabelText('Master password'), PASSWORD);
+    await user.click(button('Sign in and unlock'));
+    expect(await screen.findByRole('navigation')).toBeTruthy();
+  });
+
+  it('says why somebody else cannot use the way of administrators', async () => {
+    const user = userEvent.setup();
+    const accounts = open('', {});
+    accounts.signIn = () => Promise.reject(new CodedError('companySignInRequired'));
+    await user.click(await screen.findByRole('button', { name: 'Sign in as administrator' }));
+    await user.type(screen.getByLabelText('Email'), 'bob@example.com');
+    await user.type(screen.getByLabelText('Master password'), PASSWORD);
+    await user.click(button('Sign in and unlock'));
+    expect((await screen.findByRole('alert')).textContent).toContain('also needs your company');
   });
 
   it('still needs the master password afterwards', async () => {

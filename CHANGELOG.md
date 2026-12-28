@@ -11,6 +11,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- With the rule **Sign in only through the company account**, the page for signing in shows only the providers, and a separate way for administrators with their local account
 - A new collection can be shared with a group while it is created. For a group of Active Directory or another provider, one step creates group, link and access
 - Groups of a directory are found by typing a part of their name
 - Extension: **Fill in with Cyphrnex** in the menu of an input. Needs the new permission for menus

@@ -55,6 +55,10 @@ export function Welcome({ accounts, link, expired = false, onOpen }: Props) {
     SetupState,
     'companySignInRequired' | 'providers'
   > | null>(null);
+  /** Whether the server has answered, or cannot. Until then nobody knows which form is needed. */
+  const [asked, setAsked] = useState(false);
+  /** Administrators can always sign in with a local account, whatever the rule says. */
+  const [asAdministrator, setAsAdministrator] = useState(false);
   const [identity, setIdentity] = useState<ProvenIdentity | null>(null);
   const [directory, setDirectory] = useState<{ id: string; name: string } | null>(null);
   const [companyFailed, setCompanyFailed] = useState(false);
@@ -71,13 +75,16 @@ export function Welcome({ accounts, link, expired = false, onOpen }: Props) {
         if (!current) return;
         setMinLength(minPasswordLength);
         setCompany(rest);
+        setAsked(true);
         if (rest.companySignInRequired && desktop) setConnectionCode((known) => known ?? '');
         if (!needed) return;
         setIsSetup(true);
         setMode('register');
       },
       // Offline, or an unreachable server: signing in then shows the reason.
-      () => undefined,
+      () => {
+        if (current) setAsked(true);
+      },
     );
     return () => {
       current = false;
@@ -173,23 +180,25 @@ export function Welcome({ accounts, link, expired = false, onOpen }: Props) {
       : 'welcome.recoveryCode';
 
   // Its answer comes back to a browser. The desktop application needs a code instead.
-  const companyChoice = !desktop &&
-    mode === 'signIn' &&
-    !identity &&
-    company !== null &&
-    company.providers.length > 0 && (
+  const providers = !desktop && mode === 'signIn' && !identity ? (company?.providers ?? []) : [];
+  const companyRule = company?.companySignInRequired === true && providers.length > 0;
+  /** The server refuses everybody else without it, so the form would only mislead. */
+  const companyOnly = companyRule && !asAdministrator;
+  const companyChoice = company !== null &&
+    providers.length > 0 &&
+    !(companyRule && asAdministrator) && (
       <div className="company">
         <p>
           {t(company.companySignInRequired ? 'welcome.companyRequired' : 'welcome.companyOptional')}
           {invitation &&
-            company.providers.some((provider) => !provider.directory) &&
+            providers.some((provider) => !provider.directory) &&
             ` ${t('welcome.companyKeepLink')}`}
         </p>
-        {company.providers.map(({ id: provider, name, directory: isDirectory }) => (
+        {providers.map(({ id: provider, name, directory: isDirectory }) => (
           <button
             key={provider}
             type="button"
-            className="secondary wide"
+            className={companyOnly ? 'primary wide' : 'secondary wide'}
             disabled={busy}
             onClick={() => {
               setError(null);
@@ -266,7 +275,7 @@ export function Welcome({ accounts, link, expired = false, onOpen }: Props) {
   }
 
   // Another form in the middle of typing would lose what was typed.
-  if (link !== openedLink && link !== null) {
+  if ((!asked && !desktop) || (link !== openedLink && link !== null)) {
     return (
       <Frame>
         <p role="status">{t('common.working')}</p>
@@ -274,109 +283,145 @@ export function Welcome({ accounts, link, expired = false, onOpen }: Props) {
     );
   }
 
+  const invited = invitation && (
+    <p role="note">
+      {t(invitation.registered ? 'organization.invitedSignIn' : 'organization.invitedRegister', {
+        name: invitation.name,
+      })}
+    </p>
+  );
+  const status = (
+    <p className="message" role="status">
+      {notice ? t(`welcome.${notice}`) : expired && t('locked.sessionEnded')}
+    </p>
+  );
+  const problem = (
+    <p className="error" role="alert">
+      {error
+        ? t(
+            desktop && error === 'companySignInRequired'
+              ? 'connection.companyNeeded'
+              : connectionCode && error === 'wrongCode'
+                ? 'connection.wrong'
+                : `error.${error}`,
+          )
+        : companyFailed && t('welcome.companyFailed')}
+    </p>
+  );
+  const title = creatingAdministrator
+    ? 'welcome.setup'
+    : companyRule && asAdministrator
+      ? 'welcome.administrator'
+      : (`welcome.${mode}` as const);
+
   return (
     <Frame>
-      <form
-        className="form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const problem =
-            mode === 'signIn' ? null : newPasswordProblem({ password, repeated }, minLength);
-          if (problem) {
-            setError(problem);
-            return;
-          }
-          void run(submit);
-        }}
-      >
-        <h1>{t(creatingAdministrator ? 'welcome.setup' : `welcome.${mode}`)}</h1>
-        {mode !== 'signIn' && !needsNoCode && (
-          <p className="hint">
-            {t(creatingAdministrator ? 'welcome.setupHint' : `welcome.${mode}Hint`)}
-          </p>
-        )}
-        {company?.companySignInRequired && companyChoice}
-        {invitation && (
-          <p role="note">
-            {t(
-              invitation.registered ? 'organization.invitedSignIn' : 'organization.invitedRegister',
-              { name: invitation.name },
-            )}
-          </p>
-        )}
-        {identity && (
-          <p role="note">
-            {t(
-              identity.registered
-                ? 'welcome.companyProven'
-                : identity.registers
-                  ? 'welcome.companyRegister'
-                  : 'welcome.companyUnknown',
-              { name: identity.provider, email: identity.email },
-            )}
-          </p>
-        )}
-        {desktop && <p className="hint">{server}</p>}
-        <p className="message" role="status">
-          {notice ? t(`welcome.${notice}`) : expired && t('locked.sessionEnded')}
-        </p>
-        <div className="form-field">
-          <label htmlFor={`${id}-email`}>{t('field.email')}</label>
-          <input
-            id={`${id}-email`}
-            type="email"
-            autoComplete="username"
-            required
-            readOnly={needsNoCode}
-            value={email}
-            onChange={(event) => {
-              setEmail(event.target.value);
-            }}
-          />
+      {companyOnly ? (
+        <div className="form">
+          <h1>{t(title)}</h1>
+          {invited}
+          {status}
+          {companyChoice}
+          {problem}
         </div>
-        {mode !== 'signIn' && !(mode === 'register' && invitation) && !needsNoCode && (
-          <SecretInput key={mode} label={t(codeLabel)} value={code} onChange={setCode} required />
-        )}
-        {mode === 'signIn' ? (
-          <SecretInput
-            label={t('welcome.password')}
-            value={password}
-            onChange={setPassword}
-            required
-            autoComplete="current-password"
-          />
-        ) : (
-          <NewPassword
-            key={`new-password-${mode}`}
-            label={t(mode === 'recover' ? 'welcome.newPassword' : 'welcome.password')}
-            value={{ password, repeated }}
-            minLength={minLength}
-            onChange={(next) => {
-              setPassword(next.password);
-              setRepeated(next.repeated);
-            }}
-          />
-        )}
-        {desktop && mode === 'signIn' && (
-          <ConnectionCodeField value={connectionCode} onChange={setConnectionCode} />
-        )}
-        <p className="error" role="alert">
-          {error
-            ? t(
-                desktop && error === 'companySignInRequired'
-                  ? 'connection.companyNeeded'
-                  : connectionCode && error === 'wrongCode'
-                    ? 'connection.wrong'
-                    : `error.${error}`,
-              )
-            : companyFailed && t('welcome.companyFailed')}
-        </p>
-        <button type="submit" className="primary wide" disabled={busy}>
-          {t(busy ? 'common.working' : `welcome.${mode}Submit`)}
-        </button>
-      </form>
-      {!company?.companySignInRequired && companyChoice}
+      ) : (
+        <form
+          className="form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const mistake =
+              mode === 'signIn' ? null : newPasswordProblem({ password, repeated }, minLength);
+            if (mistake) {
+              setError(mistake);
+              return;
+            }
+            void run(submit);
+          }}
+        >
+          <h1>{t(title)}</h1>
+          {companyRule && <p className="hint">{t('welcome.administratorHint')}</p>}
+          {mode !== 'signIn' && !needsNoCode && (
+            <p className="hint">
+              {t(creatingAdministrator ? 'welcome.setupHint' : `welcome.${mode}Hint`)}
+            </p>
+          )}
+          {invited}
+          {identity && (
+            <p role="note">
+              {t(
+                identity.registered
+                  ? 'welcome.companyProven'
+                  : identity.registers
+                    ? 'welcome.companyRegister'
+                    : 'welcome.companyUnknown',
+                { name: identity.provider, email: identity.email },
+              )}
+            </p>
+          )}
+          {desktop && <p className="hint">{server}</p>}
+          {status}
+          <div className="form-field">
+            <label htmlFor={`${id}-email`}>{t('field.email')}</label>
+            <input
+              id={`${id}-email`}
+              type="email"
+              autoComplete="username"
+              required
+              readOnly={needsNoCode}
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+              }}
+            />
+          </div>
+          {mode !== 'signIn' && !(mode === 'register' && invitation) && !needsNoCode && (
+            <SecretInput key={mode} label={t(codeLabel)} value={code} onChange={setCode} required />
+          )}
+          {mode === 'signIn' ? (
+            <SecretInput
+              label={t('welcome.password')}
+              value={password}
+              onChange={setPassword}
+              required
+              autoComplete="current-password"
+            />
+          ) : (
+            <NewPassword
+              key={`new-password-${mode}`}
+              label={t(mode === 'recover' ? 'welcome.newPassword' : 'welcome.password')}
+              value={{ password, repeated }}
+              minLength={minLength}
+              onChange={(next) => {
+                setPassword(next.password);
+                setRepeated(next.repeated);
+              }}
+            />
+          )}
+          {desktop && mode === 'signIn' && (
+            <ConnectionCodeField value={connectionCode} onChange={setConnectionCode} />
+          )}
+          {problem}
+          <button type="submit" className="primary wide" disabled={busy}>
+            {t(busy ? 'common.working' : `welcome.${mode}Submit`)}
+          </button>
+        </form>
+      )}
+      {!companyOnly && companyChoice}
       <div className="welcome-links">
+        {companyRule && (
+          <button
+            type="button"
+            className="link"
+            disabled={busy}
+            onClick={() => {
+              setNotice(null);
+              setAsAdministrator(!asAdministrator);
+              leave('signIn');
+            }}
+          >
+            {t(asAdministrator ? 'welcome.companyLink' : 'welcome.administratorLink')}
+          </button>
+        )}
         {modes
           .filter((other) => other !== mode)
           .map((other) => (

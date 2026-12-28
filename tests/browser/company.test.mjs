@@ -101,7 +101,7 @@ test('people sign in with their company account', { timeout: 180_000 }, async (t
     await screenshot(page, 'provider');
     await form.getByRole('button', { name: 'Save' }).click();
     await page.getByText('Saved. The provider answered.').waitFor();
-    await page.getByLabel(/Require the company account/).check();
+    await page.getByLabel(/^Sign in only through the company account/).check();
     await page
       .getByRole('form', { name: 'Rules for everyone' })
       .getByRole('button', { name: 'Save' })
@@ -117,7 +117,7 @@ test('people sign in with their company account', { timeout: 180_000 }, async (t
   await t.test('an employee creates an account without an invitation', async () => {
     const problems = collectProblems(page);
     await page.goto(url);
-    await page.getByText('This server also needs your company account.').waitFor();
+    await page.getByText('You sign in here with your company account.').waitFor();
     await screenshot(page, 'company');
     await page.getByRole('button', { name: 'Continue with Example Ltd' }).click();
     await page.getByText(`Example Ltd confirmed you as ${email}.`).waitFor();
@@ -130,8 +130,11 @@ test('people sign in with their company account', { timeout: 180_000 }, async (t
 
   await t.test('the master password alone is not enough', async () => {
     await leave(page);
+    // The way of administrators is no way around the rule: the server refuses.
+    await page.getByRole('button', { name: 'Sign in as administrator' }).click();
     await signIn(page, email);
     await page.getByText('Sign in with it in the web vault first').waitFor();
+    await page.getByRole('button', { name: 'Sign in with the company account' }).click();
   });
 
   await t.test('the company account alone is not enough', async () => {

@@ -59,7 +59,13 @@ export const en = {
     directorySubmit: 'Continue',
     directoryWrong: 'The name or password is wrong, or this company account may not be used here.',
     companyWith: 'Continue with {{name}}',
-    companyRequired: 'This server also needs your company account. Start with it.',
+    companyRequired:
+      'You sign in here with your company account. Afterwards, your master password opens the vault.',
+    companyLink: 'Sign in with the company account',
+    administrator: 'Sign in as administrator',
+    administratorLink: 'Sign in as administrator',
+    administratorHint:
+      'For administrators of this server, with their local account and second factor. Everybody else needs the company account.',
     companyOptional: 'Or prove first who you are with your company account:',
     companyKeepLink: 'Open the invitation link again after you come back.',
     companyProven: '{{name}} confirmed you as {{email}}. Now enter your master password.',
@@ -474,7 +480,7 @@ export const en = {
     attachmentMib: 'Largest file of a record in MB. 0 allows no files',
     attachmentSpaceMib: 'Space for the files of each vault and collection, in MB',
     companySignInRequired:
-      'Require the company account in addition to the master password. Administrators can always sign in without it, so that they can repair the connection.',
+      'Sign in only through the company account. The page for signing in then shows nothing else. Administrators of the server keep a separate way with their local account, so that they can repair the connection.',
     rulesSaved: 'Saved. The rules apply at the next sign-in.',
     personalVaults: 'People may use a personal vault',
     personalVaultsHint:
