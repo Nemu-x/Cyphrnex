@@ -611,6 +611,28 @@ it('leads new people from the link to the organization', async () => {
   expect(await screen.findByText(/waiting until an administrator/)).toBeTruthy();
 });
 
+it('shows no form that the answer for a link would replace', async () => {
+  window.history.replaceState(null, '', `/${joinLink}`);
+  const accounts = createFakeAccounts(createFakeVault([], { invitation }), 'unused', {
+    invitation,
+  });
+  const openInvitation = accounts.openInvitation.bind(accounts);
+  let answer = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  accounts.openInvitation = async (link) => {
+    await waiting;
+    return openInvitation(link);
+  };
+  render(<App accounts={accounts} />);
+  // What people typed into a form for signing in would get lost.
+  expect(screen.getByText('Please wait…')).toBeTruthy();
+  expect(screen.queryByLabelText('Master password')).toBeNull();
+  answer();
+  expect(await screen.findByLabelText('Repeat the master password')).toBeTruthy();
+});
+
 it('explains links that no longer work', async () => {
   window.history.replaceState(null, '', `/${joinLink}`);
   render(<App accounts={createFakeAccounts(createFakeVault(), PASSWORD)} />);

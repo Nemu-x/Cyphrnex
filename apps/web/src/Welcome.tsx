@@ -61,6 +61,8 @@ export function Welcome({ accounts, link, expired = false, onOpen }: Props) {
   const [invitation, setInvitation] = useState<
     (InvitationDetails & { registrationCode: string }) | null
   >(null);
+  /** The link whose answer arrived. Until then nobody knows which form is needed. */
+  const [openedLink, setOpenedLink] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -104,6 +106,7 @@ export function Welcome({ accounts, link, expired = false, onOpen }: Props) {
     accounts.openInvitation(link).then(
       (found) => {
         if (!current) return;
+        setOpenedLink(link);
         setInvitation(found);
         setEmail(found.email);
         setMode(found.registered ? 'signIn' : 'register');
@@ -111,6 +114,7 @@ export function Welcome({ accounts, link, expired = false, onOpen }: Props) {
       },
       (cause: unknown) => {
         if (!current) return;
+        setOpenedLink(link);
         const reason = errorCode(cause);
         setError(reason === 'notFound' ? 'invalidInvitation' : reason);
       },
@@ -257,6 +261,15 @@ export function Welcome({ accounts, link, expired = false, onOpen }: Props) {
             leave('signIn');
           }}
         />
+      </Frame>
+    );
+  }
+
+  // Another form in the middle of typing would lose what was typed.
+  if (link !== openedLink && link !== null) {
+    return (
+      <Frame>
+        <p role="status">{t('common.working')}</p>
       </Frame>
     );
   }
