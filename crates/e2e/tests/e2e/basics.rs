@@ -793,3 +793,55 @@ async fn a_draft_of_an_older_state_changes_nothing(pool: PgPool) {
     let unknown = vault.prepare(draft(&json!({"id": id, "otps": []})));
     assert_eq!(unknown.err(), Some(ClientError::Outdated));
 }
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_page_loaded_again_needs_only_the_master_password(pool: PgPool) {
+    let app = server(pool.clone()).await;
+    let mut alice = Browser::new(&app);
+    alice.register("alice@example.com", PASSWORD).await;
+    let owner = async |browser: &Browser| {
+        let reply = browser.call(Method::GET, "/api/auth/session", &()).await;
+        assert_eq!(reply.status, StatusCode::OK);
+        reply.json::<Option<protocol::SessionOwner>>()
+    };
+    assert_eq!(owner(&alice).await, None);
+    let vault = alice.sign_in("alice@example.com", PASSWORD).await.unwrap();
+    let expected = protocol::SessionOwner {
+        account: vault.account(),
+        email: "alice@example.com".into(),
+    };
+    assert_eq!(owner(&alice).await, Some(expected));
+
+    // The page is loaded again. The cookie alone gives no keys, not even encrypted ones.
+    let forget = Method::DELETE;
+    let reply = alice.call(forget, "/api/account/confirm", &()).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    let reopen = async || alice.call(Method::GET, "/api/account/session", &()).await;
+    reopen()
+        .await
+        .fails(StatusCode::FORBIDDEN, "confirmationRequired");
+
+    let (state, start) = SignIn::start("alice@example.com", PASSWORD).unwrap();
+    let challenge = alice.post("/api/account/confirm/start", &start).await;
+    let (unlock, finish) = state.finish(&challenge.json::<LoginChallenge>()).unwrap();
+    let before = alice.cookie.borrow().clone();
+    let reply = alice.post("/api/account/confirm/finish", &finish).await;
+    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    // A copy of the old cookie does not get the new rights.
+    assert_ne!(*alice.cookie.borrow(), before);
+    let session: protocol::Session = reopen().await.json();
+    assert_eq!(session.token, None);
+    let mut opened = unlock.open(&session).unwrap();
+    assert_eq!(alice.load(&mut opened).await, LoadReport::default());
+
+    // Somebody without a session finds nobody, also after the session has ended.
+    assert_eq!(owner(&Browser::new(&app)).await, None);
+    sqlx::query("UPDATE sessions SET last_used_at = now() - interval '61 minutes'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(owner(&alice).await, None);
+    reopen()
+        .await
+        .fails(StatusCode::UNAUTHORIZED, "unauthenticated");
+}

@@ -325,6 +325,12 @@ export function createDemoOrganization(
       links.splice(index, 1);
       log.add({ kind: 'groupUnlinked' });
     },
+    async searchGroups(_provider, text) {
+      await Promise.resolve();
+      return ['Designers', 'Finance', 'Helpdesk', 'Network administrators']
+        .filter((title) => title.toLowerCase().includes(text.toLowerCase()))
+        .map((title) => ({ title, name: `CN=${title},OU=Groups,DC=example,DC=com` }));
+    },
     async createCollection({ name, parent, inherits }) {
       await Promise.resolve();
       const id = crypto.randomUUID();

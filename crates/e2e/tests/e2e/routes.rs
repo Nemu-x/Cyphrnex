@@ -15,6 +15,8 @@ const SOURCE: &str = include_str!("../../../server/src/app.rs");
 const PUBLIC: &[&str] = &[
     "GET /api/auth/company",
     "GET /api/auth/company/{provider}/callback",
+    // Answers with nobody instead, see `basics.rs`.
+    "GET /api/auth/session",
     "GET /api/health/live",
     "GET /api/health/ready",
     // Asks for a token of its own, see `metrics.rs`.

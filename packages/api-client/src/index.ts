@@ -3,7 +3,7 @@ import { CodedError } from './errors.ts';
 import { passkeysSupported, getPasskey } from './passkeys.ts';
 import { createSender, nextFrame, type Options } from './send.ts';
 import type { Accounts, InvitationDetails, ProvenIdentity, SetupState } from './types.ts';
-import { openVault, type Session } from './vault.ts';
+import { forgetConfirmation, lockedVault, openVault, type Session } from './vault.ts';
 
 export * from './errors.ts';
 export { passkeysSupported } from './passkeys.ts';
@@ -60,6 +60,24 @@ export function connect(options: Options = {}): Accounts {
       } finally {
         invitation.free();
       }
+    },
+
+    async resume() {
+      // Other clients have their token in memory only, so that nothing is left.
+      if (options.client) return null;
+      const { send, setAccount } = createSender(options);
+      const owner = JSON.parse(await send('GET', '/api/auth/session')) as {
+        account: string;
+        email: string;
+      } | null;
+      if (!owner) return null;
+      setAccount(owner.account);
+      return lockedVault(
+        send,
+        owner.email,
+        forgetConfirmation(send),
+        async () => JSON.parse(await send('GET', '/api/account/session')) as Session,
+      );
     },
 
     async signIn(email, password, connectionCode) {

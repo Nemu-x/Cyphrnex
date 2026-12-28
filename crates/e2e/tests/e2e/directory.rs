@@ -7,7 +7,7 @@ use axum::{
     Router,
     http::{Method, StatusCode},
 };
-use cyphrnex_client::protocol::{Events, ProvenIdentity, Role, SetupState};
+use cyphrnex_client::protocol::{DirectoryGroup, Events, ProvenIdentity, Role, SetupState};
 use cyphrnex_server::{AppState, MIGRATOR, router, synchronize};
 use ldap3::{Ldap, LdapConnAsync, LdapConnSettings, Mod};
 use serde_json::{Value, json};
@@ -587,4 +587,104 @@ async fn changing_a_link_never_changes_the_group_by_accident(pool: PgPool) {
     let crew = setting.office.name_of("crew");
     assert_eq!(team.links().await.links[0].external, crew);
     assert_eq!(team.members().await, [bob.vault.account()]);
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn groups_are_found_by_a_part_of_their_name(pool: PgPool) {
+    let (mut setting, team, bob) = linked(pool, false).await;
+    // Unique, because the search covers the whole domain and tests share it.
+    let mark = Uuid::new_v4().simple().to_string();
+    for name in [format!("Helpdesk {mark}"), format!("a (b) {mark}")] {
+        setting.office.group(&name, &["bob"]).await;
+    }
+    // Groups are found wherever they are, people never.
+    let place = format!("ou=people,{}", setting.office.base);
+    let reply = setting
+        .configure(&json!({"directory": {"base": place, "disables": false}}))
+        .await;
+    reply.fails(StatusCode::BAD_GATEWAY, "directoryFindsNobody");
+    let path = format!("/api/organizations/{}/directory-groups", team.organization);
+    let search = async |browser: &Browser, text: &str| {
+        let body = json!({"provider": setting.provider, "text": text});
+        browser.post(&path, &body).await
+    };
+    let titles = async |text: &str| {
+        let found: Vec<DirectoryGroup> = search(&team.alice.browser, text).await.json();
+        found.into_iter().map(|g| g.title).collect::<Vec<_>>()
+    };
+    let helpdesk = format!("Helpdesk {mark}");
+    assert_eq!(titles(&format!("DESK {}", &mark[..20])).await, [helpdesk]);
+    assert_eq!(titles(&mark).await.len(), 2);
+    // Nothing of what is typed becomes a condition.
+    assert_eq!(titles(&format!("(b) {mark}")).await.len(), 1);
+    assert!(titles(&format!("{mark})(cn=*")).await.is_empty());
+    assert!(titles(&format!("*{}", &mark[4..])).await.is_empty());
+    for text in ["", " a ", &"a".repeat(101)] {
+        let reply = search(&team.alice.browser, text).await;
+        reply.fails(StatusCode::BAD_REQUEST, "badRequest");
+    }
+
+    // Members may not ask, whether they belong to the company or not.
+    let reply = search(&bob.browser, &mark).await;
+    reply.fails(StatusCode::FORBIDDEN, "forbidden");
+    // Neither may somebody who manages the people, but belongs to another company.
+    let mut team = team;
+    let carol = team
+        .alice
+        .add(team.organization, "carla@example.com", Role::Administrator)
+        .await;
+    let reply = search(&carol.browser, &mark).await;
+    reply.fails(StatusCode::FORBIDDEN, "forbidden");
+    let stranger = Browser::new(&setting.app);
+    stranger.register("mallory@example.com", PASSWORD).await;
+    let mut stranger = stranger;
+    stranger
+        .sign_in("mallory@example.com", PASSWORD)
+        .await
+        .unwrap();
+    let reply = search(&stranger, &mark).await;
+    reply.fails(StatusCode::NOT_FOUND, "notFound");
+}
+
+#[sqlx::test(migrator = "MIGRATOR")]
+async fn a_wrong_setting_is_named(pool: PgPool) {
+    let setting = Setting::new(pool).await;
+    for (changes, code) in [
+        // The port of nobody.
+        (
+            json!({"issuer": "ldaps://127.0.0.1:1"}),
+            "directoryUnreachable",
+        ),
+        // The certificate does not contain this name.
+        (
+            json!({"issuer": "ldaps://localhost:55636"}),
+            "directoryCertificate",
+        ),
+        (json!({"clientSecret": "wrong"}), "directoryAccountRefused"),
+        (
+            json!({"clientId": "cn=nobody,dc=example,dc=com"}),
+            "directoryAccountRefused",
+        ),
+        (
+            json!({"directory": {"filter": "(uid=nobody)"}}),
+            "directoryFindsNobody",
+        ),
+        (json!({"directory": {"filter": "((("}}), "badRequest"),
+        (
+            json!({"directory": {"filter": "(uid=*))"}}),
+            "directoryFindsNobody",
+        ),
+        (
+            json!({"directory": {"base": "ou=nothing,dc=example,dc=com"}}),
+            "directoryFindsNobody",
+        ),
+    ] {
+        let mut changes = changes;
+        // Another address never gets the stored secret.
+        if changes.get("clientSecret").is_none() {
+            changes["clientSecret"] = json!(SEARCH_PASSWORD);
+        }
+        let reply = setting.configure(&changes).await;
+        assert_eq!(reply.error(), code, "{changes}");
+    }
 }

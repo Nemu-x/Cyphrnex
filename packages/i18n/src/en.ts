@@ -388,7 +388,8 @@ export const en = {
     lockAfter: 'Lock without input after',
     minutes_one: '{{count}} minute',
     minutes_other: '{{count}} minutes',
-    lockHint: 'The vault also locks whenever the page is closed or reloaded.',
+    lockHint:
+      'The vault also locks whenever the page is closed or reloaded. The master password is enough to open it again while the session lasts: at most 12 hours, or an hour without use. On a computer that others use, sign out after locking.',
     clearClipboard: 'Clear the clipboard after copying',
     seconds_one: '{{count}} second',
     seconds_other: '{{count}} seconds',
@@ -490,6 +491,7 @@ export const en = {
     name: 'Name',
     choose: 'Organization',
     joinTitle: 'Join an organization',
+    createOrJoin: 'Create or join another organization',
     joinLink: 'Invitation link',
     joinSubmit: 'Join',
     joinHint:
@@ -562,9 +564,9 @@ export const en = {
     unlinkQuestion:
       'Unlink {{name}}? Everybody stays in the group. From then on, you alone decide who belongs to it.',
     linkProvider: 'Directory or provider',
-    linkDirectoryGroup: 'Distinguished name of the group',
+    linkDirectoryGroup: 'Group in the directory',
     linkDirectoryHint:
-      'For example CN=Staff,OU=Groups,DC=example,DC=com. In Active Directory, groups inside this group count as well, but Domain Users and other primary groups do not work.',
+      'Type a part of its name and choose it, or enter its full name, such as CN=Staff,OU=Groups,DC=example,DC=com. In Active Directory, groups inside this group count as well, but Domain Users and other primary groups do not work.',
     linkClaimGroup: 'Object ID of the group',
     linkClaimHint:
       'As the provider states it at sign-in. In Microsoft Entra ID, it is shown on the page of the group. The application there has to send groups in its ID token.',
@@ -587,7 +589,20 @@ export const en = {
     invitePerson: 'Invite',
     alreadyInvited: 'already invited',
     providerDecides: 'decided by the provider',
+    groupsFound: 'Groups found',
+    noGroupFound: 'The directory has no group with this name.',
     newCollection: 'New collection',
+    newCollectionSubmit: 'Create collection',
+    audience: 'Who else may use it',
+    audienceNobody: 'Nobody for now',
+    audienceCompany: 'A group of the company ({{name}})',
+    audienceGroup: 'Group {{name}}',
+    audienceKnown: 'The group {{name}} here already follows it and gets the access.',
+    audienceWrites: 'They may also add and change records',
+    collectionCreated: 'The collection {{name}} was created.',
+    collectionReaders: 'Also have access: {{names}}.',
+    collectionNoReaders:
+      'Nobody of the group is a member of this organization yet. People get the access after they were invited and signed in with their company account.',
     noCollections: 'There are no collections you manage.',
     parent: 'Inside',
     topLevel: 'Top level',
@@ -1010,12 +1025,15 @@ export const en = {
     noAccount: 'Create accounts and recover access in the web vault.',
     matches: 'For this page',
     noMatches: 'No record belongs to {{site}}.',
-    noPage: 'To fill in a login, open its page and click the Cyphrnex icon in the toolbar.',
+    noPage:
+      'To fill in a login, open its page and click the Cyphrnex icon in the toolbar, or right-click an input and choose Cyphrnex.',
     all: 'All records',
     fill: 'Fill in {{name}}',
     fillShort: 'Fill in',
     filled: 'Filled in. Check the page and submit it yourself.',
     fillNothing: 'No suitable input was found on this page.',
+    chooseOne: 'Several records belong to this page. Choose one.',
+    fillMenu: 'Fill in with Cyphrnex',
     fillFailed:
       'The page cannot be filled in. Click the Cyphrnex icon in the toolbar and try again.',
     serverInvalid: 'Enter an https:// address. Plain http:// is accepted for localhost only.',
@@ -1215,6 +1233,14 @@ export const en = {
     emptyGroup:
       'No members of this group can be seen. It is empty, a primary group such as Domain Users, or the account for searching may not read its members.',
     notInDemo: 'The demo cannot do this. Install Cyphrnex to try it.',
+    directoryUnreachable:
+      'The directory cannot be reached. Check its address and port, and whether the server may connect to it.',
+    directoryCertificate:
+      'The certificate of the directory is not trusted. It must belong to the name in the address and be valid, and the server must know who issued it: put the certificate of your authority in certs/ca.crt.',
+    directoryAccountRefused:
+      'The directory refuses the account for searching. Check its full name and its password.',
+    directoryFindsNobody:
+      'The connection works, but nobody was found. Check where people are searched and the filter, for example the full name of the group in it.',
     noSuchGroup: 'There is no such group. Check its name in the directory.',
     lastManager:
       'Someone has to keep managing this collection. Give another person that right first.',

@@ -483,6 +483,8 @@ interface FakeAccountOptions {
   company?: ProvenIdentity;
   /** The company has a directory, which accepts the code as password. */
   directory?: boolean;
+  /** The browser still has a session. */
+  resumed?: boolean;
 }
 
 export function createFakeAccounts(
@@ -494,6 +496,7 @@ export function createFakeAccounts(
     invitation,
     company,
     directory = false,
+    resumed = false,
   }: FakeAccountOptions = {},
 ): Accounts {
   let current = password;
@@ -524,6 +527,7 @@ export function createFakeAccounts(
       invitation
         ? Promise.resolve({ ...invitation, registrationCode: 'code' })
         : Promise.reject(new CodedError('notFound')),
+    resume: () => Promise.resolve(resumed ? vault.suspend() : null),
     async signIn(_email, entered, connectionCode) {
       await Promise.resolve();
       if (entered !== current) throw new CodedError('wrongPassword');

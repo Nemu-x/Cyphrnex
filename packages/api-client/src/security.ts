@@ -9,14 +9,14 @@ export async function provePassword<T>(
   send: Send,
   email: string,
   password: string,
-  finish: (proof: SignIn) => T,
+  finish: (proof: SignIn) => T | Promise<T>,
 ): Promise<T> {
   const proof = SignIn.start(email, password);
   try {
     const challenge = await send('POST', '/api/account/confirm/start', proof.message);
     await nextFrame();
     await send('POST', '/api/account/confirm/finish', proof.finish(challenge));
-    return finish(proof);
+    return await finish(proof);
   } finally {
     proof.free();
   }

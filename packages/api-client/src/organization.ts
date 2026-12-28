@@ -3,6 +3,7 @@ import { CodedError, errorCode } from './errors.ts';
 import type { Request, Send } from './send.ts';
 import type {
   AccessChange,
+  DirectoryGroup,
   ExposureReport,
   GroupLinks,
   LoadEvents,
@@ -112,6 +113,10 @@ export function organization(
     },
     async unlinkGroup(group) {
       await change('DELETE', `${base}/groups/${group}/link`);
+    },
+    async searchGroups(provider, text) {
+      const body = JSON.stringify({ provider, text });
+      return JSON.parse(await send('POST', `${base}/directory-groups`, body)) as DirectoryGroup[];
     },
     async createCollection({ name, parent, inherits }) {
       const message = vault.createCollection(id, parent ?? undefined, inherits, name);

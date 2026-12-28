@@ -484,6 +484,14 @@ export interface GroupLink {
   }[];
 }
 
+/** A group in a directory. */
+export interface DirectoryGroup {
+  /** The distinguished name. */
+  name: string;
+  /** What people call it. */
+  title: string;
+}
+
 export interface GroupLinks {
   providers: SetupState['providers'];
   links: GroupLink[];
@@ -621,6 +629,8 @@ export interface Organization {
   ): Promise<void>;
   /** Everybody stays in the group. */
   unlinkGroup(group: string): Promise<void>;
+  /** Finds groups of a directory by a part of their name. */
+  searchGroups(provider: string, text: string): Promise<DirectoryGroup[]>;
   /** Returns the identifier of the new collection. */
   createCollection(input: {
     name: string;
@@ -1006,6 +1016,11 @@ export interface Accounts {
   provenIdentity(): Promise<ProvenIdentity>;
   /** Looks up an invitation link of an organization. */
   openInvitation(link: string): Promise<InvitationDetails & { registrationCode: string }>;
+  /**
+   * The session that this browser still has, for example after the page was loaded again.
+   * Null if there is none.
+   */
+  resume(): Promise<LockedVault | null>;
   signIn(
     email: string,
     password: string,
