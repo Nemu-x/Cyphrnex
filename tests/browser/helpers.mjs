@@ -113,6 +113,10 @@ export async function administer(page, address = url) {
   } else {
     serverCommand('reset-second-factor', administrator);
   }
+  // The form is behind it if everybody else has to use a company account.
+  const local = page.getByRole('button', { name: 'Sign in as administrator' });
+  await page.getByLabel('Email').or(local).first().waitFor();
+  if (await local.count()) await local.click();
   await signIn(page, administrator);
   await page.getByRole('heading', { name: 'Set up a second factor' }).waitFor();
   await enrolApp(page);
