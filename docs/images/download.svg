@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="190" height="48" viewBox="0 0 190 48" role="img" aria-label="Download">
+  <!-- Accent colours of the theme Graphite, see packages/themes/src/tokens.css -->
+  <rect width="190" height="48" rx="10" fill="#edaac5"/>
+  <path d="M37 14v14m-6-6 6 6 6-6M29 34h16" fill="none" stroke="#251a24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="60" y="30.5" font-family="system-ui, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="600" fill="#251a24" textLength="96">Download</text>
+</svg>

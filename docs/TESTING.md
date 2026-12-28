@@ -69,6 +69,7 @@ GitHub Actions runs the same on Linux with every pull request, except the window
 - 2026-12-26, before 0.4: packaging steps of the release workflow on the development computer, without publishing. Archives for Chrome, Edge, Firefox and Docker were created, images built for AMD64 and ARM64. The workflow itself never ran.
 - 2026-12-26: a copy of a 0.1 installation with 9 accounts and 9 records was migrated to 0.3. All records stayed identical and the server started. Such an installation has no administrator afterwards: use `grant-admin`. Signing in was not part of this.
 - 2026-12-28, `0.10.0-alpha.1`: the published files. Checksums and proofs of origin of all packages and of the image were correct, the image could be loaded without an account, and the deployment archive started an empty server that offered to create the administrator. The published desktop packages were not installed.
+- 2026-12-28, `0.10.0-alpha.2`: the same checks with the same result. The extension for Firefox, built on AMD64 from the published source, was identical to the published one except for the three added license files. Not tried on ARM64.
 
 ## Load
 
