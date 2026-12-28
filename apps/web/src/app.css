@@ -483,7 +483,8 @@
   }
   .nav-primary {
     display: grid;
-    grid-auto-columns: minmax(0, 1fr);
+    /* Fonts of some systems are wide. Long words then take space from short ones. */
+    grid-auto-columns: minmax(min-content, 1fr);
     grid-auto-flow: column;
   }
   .nav-item {
@@ -494,6 +495,7 @@
     overflow: hidden;
     /* Six words side by side, also on narrow phones. */
     font-size: min(10px, 2.7vw);
+    overflow-wrap: normal;
     text-align: center;
   }
   .vault {
