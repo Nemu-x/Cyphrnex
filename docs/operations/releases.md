@@ -21,6 +21,8 @@ The [workflow](../../.github/workflows/release.yml) stops unless the versions ma
 - [Desktop applications](desktop.md#install) for Windows, Linux and macOS.
 - The source, and `SHA256SUMS`.
 
+The text of the release comes from the [changelog](../../CHANGELOG.md) and [release-notes.mjs](../../scripts/release-notes.mjs). A trial shows it in the summary of the run.
+
 Browser stores need a higher number for every upload, so raise the extension version when a second prerelease goes there.
 
 Files and image get an [attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations): proof that this workflow built them from this commit. It says nothing about whether the source is safe. Check it with
