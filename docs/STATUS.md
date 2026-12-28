@@ -30,7 +30,7 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | Rule for exports of an organization | yes. Clients follow it, the server cannot enforce it | | |
 | Event logs with filter and export | yes | | |
 | OpenID Connect | Synthetic provider, also a lying one | Settings and the way to the sign-in page of Microsoft | Public description of Entra ID. **No real sign-in** |
-| LDAP and Active Directory | OpenLDAP with attributes of Active Directory | | **No Active Directory** |
+| LDAP and Active Directory | OpenLDAP with attributes of Active Directory | Signing in and linking an account with a real Active Directory, by the owner on 2026-12-28 | Groups of a real one |
 | Encrypted export | yes | yes | Opened with the program `age` |
 | Import from Psono, also with folders and who has access | An export and rights of a real server (Community Edition), compared with what it allows | | **No Enterprise Edition** |
 | Import from Bitwarden, KeePass, CSV, Google Authenticator | Synthetic files | | **No file written by the real programs** |
@@ -39,7 +39,7 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | Health, readiness, figures for monitoring | yes | | Format accepted by `promtool` of Prometheus 3.8 |
 | Backup and restore | yes | | |
 | Web vault, installable, opens offline | Chromium. Firefox: signing in and records | | No phones, no Safari |
-| Extension in Chrome, Edge and Firefox | yes. The permission dialog only in Firefox | | |
+| Extension in Chrome, Edge and Firefox | yes. The permission dialog only in Firefox | Signed by Mozilla, version 0.10.0 | Clicking the entry in the menu of an input: tests start behind the click |
 | Desktop on Windows and Linux | yes, with [gaps](operations/desktop.md) | | |
 | Images for AMD64 | yes | | ARM64 only started once |
 
@@ -56,6 +56,7 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | --- | --- |
 | Groups of Psono, files, links for people without an account | Groups are listed, not created. People get their rights directly. The others stay behind, see [migration](migration/psono.md#reading-the-rights) |
 | Groups of Active Directory and Entra ID | A group here can follow one there, see [ADR 0022](adr/0022-groups-of-directories.md). Tested with OpenLDAP and a synthetic provider only. Roles never follow, and there is no SCIM. Nothing stops and asks if very many people leave at once |
+| Company accounts without a separate master password | Missing. [Options and proposal](adr/0024-company-accounts-without-a-master-password.md), waits for the owner |
 | Profile of the server during the first setup | It is chosen under **Admin → Rules**, not on the first page |
 | Recovery of a personal vault by a person of trust | Missing on purpose until it has a design. Only the recovery code helps |
 | Deleting the own account | Missing. An administrator does it |

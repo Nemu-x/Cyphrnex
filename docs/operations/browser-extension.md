@@ -1,6 +1,6 @@
 # Browser extension
 
-For Chrome, Edge and other Chromium browsers from version 121, and Firefox from version 140. It is not in any store yet.
+For Chrome, Edge and other Chromium browsers from version 121, and Firefox from version 140. It is in no store yet. For Firefox, there is a file signed by Mozilla.
 
 ## Install
 
@@ -27,9 +27,10 @@ After **Lock**, or ten minutes without input, the master password is enough to c
 
 ## Use
 
-Click the icon in the toolbar on each page first. This gives the extension access to that page.
+Click the icon in the toolbar on each page first, or use the menu of the right mouse button on an input. This gives the extension access to that page.
 
-- **Fill in** a login. You submit the page yourself. If a website asks for username, password and one-time code on separate pages, choose it again on each.
+- **Fill in with Cyphrnex** in the menu of the right mouse button, on an input of the page. If one record belongs to this website, it is filled in at once. If there are several, choose one in the panel. If the panel is locked or closed, it asks you to sign in or unlock first.
+- **Fill in** a login from the panel. You submit the page yourself. If a website asks for username, password and one-time code on separate pages, choose it again on each.
 - **Save login of this page** takes over what you typed there. If a record of this website has the same username, the extension suggests to update its password. It never suggests records that others can read: choose those yourself. The old password stays among the earlier versions in the web vault.
 - **Change password** in a record, or while saving: generate one, choose **Fill into …**, then save it here and submit the page. Filling in is offered only on the website of the record. A generated password that you did not save is lost when the panel locks or closes.
 - **Also use for …** in a record, if a website has a second address. Compare both addresses before you confirm.
@@ -42,7 +43,7 @@ Everything else, such as notes, one-time codes and moving records, is edited in 
 - A record is offered only on exactly the saved origin: scheme, host and port. Subdomains and similar names do not match.
 - Only visible inputs of one form in the main page are read and filled, never embedded frames or fields for payment cards. A page can still hide inputs in ways that the extension does not notice.
 - Keys exist only in the memory of the open, unlocked panel. Only the server address is stored.
-- The extension can access a page only after a click on its icon, and contact only the server that you allowed. This permission lasts until you connect another server or remove the extension.
+- The extension can access a page only after a click on its icon or its entry in the menu, and contact only the server that you allowed. This permission lasts until you connect another server or remove the extension.
 - Closing the panel does not end the session on the server at once. **Sign out** does.
 
 What is processed and where it goes: [privacy](../privacy/browser-extension.md). Decisions behind it: [ADR 0016](../adr/0016-extension-sessions.md).

@@ -44,7 +44,7 @@ GitHub Actions runs the same on Linux with every pull request, except the window
 | Client | State |
 | --- | --- |
 | Web vault in Chromium | Tested automatically on Windows. CI is meant for Linux |
-| Extension in Chrome | Tested automatically: filling in, saving, updating, generator, unlocking, connection code. Not the permission dialog and the toolbar click |
+| Extension in Chrome | Tested automatically: filling in, saving, updating, generator, unlocking, connection code. Not the permission dialog, the toolbar click and the click in the menu of an input: the tests start with what follows them |
 | Extension in Firefox | Automatic, on 2026-12-27 with Firefox 162 on Windows: the build without changes, the question whether it may contact the server, the icon, filling in, saving, locking. Passes the linter of Mozilla without errors |
 | Extension in Edge | The same automatic test as in Chrome, on 2026-12-27 |
 | Web vault in Firefox | Automatic: registration, second factor, saving, reloading, opening a record. Everything else: **not tested** |
@@ -53,7 +53,7 @@ GitHub Actions runs the same on Linux with every pull request, except the window
 | Desktop on macOS | Its code passes compiler and lints for macOS. GitHub builds the package. **Never started** |
 | Web vault on phones | Automatic, emulated in Chromium with 360 × 740 and touch: every page in English and Russian and all themes, for width, size of buttons, broken words, contrast and accessibility, and that it can be installed. Not covered: dialogs and most error messages. Real phones: **not tested** |
 | Safari, iOS, Android | **Not tested** |
-| Identity providers | Synthetic OpenID Connect provider and OpenLDAP. Entra ID, Active Directory, Keycloak, Google: **not tested** |
+| Identity providers | Synthetic OpenID Connect provider and OpenLDAP. Active Directory by hand: signing in and linking, not its groups. Entra ID, Keycloak, Google: **not tested** |
 | Files of other programs | Psono (Community Edition): written by the real program. All others: synthetic ones after public descriptions, **not tested** with files of the real programs |
 | Camera | Simulated one in Chromium. Real cameras, phones, Firefox: **not tested** |
 | Mail servers | Synthetic one only. Microsoft 365, Exchange, Postfix: **not tested** |

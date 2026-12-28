@@ -21,7 +21,7 @@ The operator of the server decides how long it keeps this data and is responsibl
 
 ## Access to web pages
 
-The extension can access the page in the current tab only after you click its icon. Then it reads the address of the page, to find matching records. It reads or changes the login form only when you choose to save, to fill in or to insert a new password. It does not record which pages you visit.
+The extension can access the page in the current tab only after you click its icon or its entry in the menu of an input. Then it reads the address of the page, to find matching records. It reads or changes the login form only when you choose to save, to fill in, also from this menu, or to insert a new password. It does not record which pages you visit.
 
 The permission to contact your server lasts until you connect another server or remove the extension.
 

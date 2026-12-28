@@ -34,6 +34,12 @@ Leaving is different. Taking access away never reveals anything.
 11. Roles, duties and trustees are never taken from a provider.
 12. Links, joining, leaving and the access that follows are in the event log.
 
+**Amendment of 2026-12-28.** The owner asked for sharing with a group of the company in one step:
+
+- **New collection** can be shared with a group while it is created. For a group of the company, the page creates the group here, its link, the collection and the access, and undoes everything if one of them fails. The account that does this needs the same rights and confirmations as for the single steps.
+- In this form, joining without confirmation is **preselected**, with the warning next to it, because sharing with a group of the directory is what the person just asked for. In the form for links it stays off at first.
+- Groups of a directory can be found by a part of their name. Their names tell something about the company, so only administrators of an organization may search who have an account linked with this directory, or manage the server. At most 20 are returned, and what is typed is escaped.
+
 **Invitations** can name groups as well. The person joins them when the client of an administrator confirms the invitation, with the rights and limits of whoever invited. Invitations are independent of any provider.
 
 ## Consequences

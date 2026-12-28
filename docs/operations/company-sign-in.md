@@ -68,6 +68,8 @@ A person sees no shared collections until somebody gives access, directly or thr
 | With the invitation | Tick the groups under **Invite someone**. The person joins them as soon as the invitation is confirmed |
 | Like a group of the company | **Organizations → Groups → Link to a company group** |
 
+**The quickest way to share with a department:** **Organizations → Collections → New collection**, choose **A group of the company**, type a part of its name, for example `helpdesk`, and choose it from the list. That creates the group here, the link, the collection and the access in one step. People have to be members of the organization, invite them once if they are not.
+
 A linked group follows the group there. **Whoever leaves there loses the access here**, unless a collection would have nobody left to manage it. The page says so then. For new people, the switch **Add new people without confirmation** decides:
 
 - Off, as at first: they appear as suggestions, and an administrator adds them.
@@ -87,7 +89,7 @@ Only people who signed in here with their company account are recognized, and on
 
 ### Groups in Active Directory
 
-Enter the distinguished name, for example `CN=Vault,OU=Groups,DC=example,DC=com`. `Get-ADGroup Vault` in PowerShell shows it. Groups within this group count as well.
+Type a part of the name and choose the group from the list. To search, your own account has to be linked with the directory, or you manage the server. Or enter the distinguished name yourself, for example `CN=Vault,OU=Groups,DC=example,DC=com`. `Get-ADGroup Vault` in PowerShell shows it. Groups within this group count as well.
 
 - Compared every hour, and at every sign-in with the directory.
 - Renaming or moving the group is no problem. If it is deleted, or the directory does not answer, everything stays as it is.
@@ -118,7 +120,7 @@ Whoever leaves a linked [group](#groups) loses the access it gives. With a direc
 
 ## When something does not work
 
-The page only says that it failed. The log of the server names the reason: `docker compose logs cyphrnex`.
+When you save a directory, the page says whether the address, the certificate, the account for searching or the filter is wrong. At a sign-in, it only says that it failed. The log of the server names the reason: `docker compose logs cyphrnex`.
 
 | Reason in the log | What to check |
 | --- | --- |

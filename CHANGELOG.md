@@ -4,6 +4,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ## Unreleased
 
+### Changed
+
+- Locking the web vault or loading the page again keeps the session: the master password is enough to go on, without company account and second factor. The keys are still erased. **Sign out** ends the session, use it on shared computers ([decision](docs/adr/0023-sessions-of-the-web-vault.md))
+- Wide screens are used: settings, administration and organizations stand in columns, and forms next to the lists they belong to
+
+### Added
+
+- A new collection can be shared with a group while it is created. For a group of Active Directory or another provider, one step creates group, link and access
+- Groups of a directory are found by typing a part of their name
+- Extension: **Fill in with Cyphrnex** in the menu of an input. Needs the new permission for menus
+- When a directory cannot be saved, the page says whether address, certificate, account or filter is wrong
+
+### Fixed
+
+- An organization is opened after it was created. With several, the first one stayed open
+
+### Security
+
+- Restoring a backup ends all sessions. A session that was ended after the backup, for example because it was stolen, worked again for up to twelve hours after it began
+
 ## 0.10.0-alpha.2 - 2026-12-28
 
 **Do not store real secrets.** This is the version for the store of Mozilla.
