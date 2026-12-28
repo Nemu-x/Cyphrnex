@@ -1,3 +1,4 @@
+import { createI18n, languages } from '@cyphrnex/i18n';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 import { isTarget, manifest, type Target } from './manifest.ts';
@@ -8,6 +9,15 @@ function extensionManifest(target: Target): Plugin {
     generateBundle() {
       const source = `${JSON.stringify(manifest(target), null, 2)}\n`;
       this.emitFile({ type: 'asset', fileName: 'manifest.json', source });
+      // The browser itself shows this one, in its own language.
+      for (const { id } of languages) {
+        const message = createI18n(id).t('extension.fillMenu');
+        this.emitFile({
+          type: 'asset',
+          fileName: `_locales/${id}/messages.json`,
+          source: `${JSON.stringify({ fill: { message } }, null, 2)}\n`,
+        });
+      }
     },
   };
 }

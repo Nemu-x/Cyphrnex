@@ -6,7 +6,7 @@ import {
   fakePersonal,
 } from '@cyphrnex/api-client/fake';
 import { draftOf } from '@cyphrnex/vault-ui';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -255,7 +255,7 @@ describe('changing a password', () => {
     await user.click(button('Change password'));
     await user.type(within(screen.getByRole('form')).getByLabelText('Password'), 'generated');
     tab = { id: 1, url: 'https://evil.example.test' };
-    onMessage('pageGranted', { id: 'own' });
+    onMessage({ kind: 'granted' }, { id: 'own' });
     await screen.findByRole('button', { name: 'Fill into portal.example.test' });
     await user.click(button('Fill into portal.example.test'));
     await screen.findByText(/cannot be filled in/);
@@ -309,7 +309,7 @@ describe('using a record for another site', () => {
     screen.getByText(/^Used so far for/);
     // The tab moves on while the person reads the question.
     tab = { id: 1, url: 'https://evil.example.test' };
-    onMessage('pageGranted', { id: 'own' });
+    onMessage({ kind: 'granted' }, { id: 'own' });
     await waitFor(() => Promise.resolve());
     await user.click(button('Yes, it is the right page'));
     await waitFor(() => {
@@ -340,10 +340,10 @@ describe('using a record for another site', () => {
 it('ignores messages of others', async () => {
   await open(createFakeVault([login()]));
   tab = { id: 1, url: 'https://evil.example.test' };
-  onMessage('pageGranted', { id: 'foreign' });
+  onMessage({ kind: 'granted' }, { id: 'foreign' });
   await new Promise((resolve) => setTimeout(resolve, 20));
   button('Fill in Portal');
-  onMessage('pageGranted', { id: 'own' });
+  onMessage({ kind: 'granted' }, { id: 'own' });
   await screen.findByText(/No record belongs to/);
 });
 
@@ -362,4 +362,43 @@ it('has no accessibility problems', async () => {
   await check();
   await user.click(button('Lock'));
   await check();
+});
+
+describe('the menu of an input', () => {
+  const ask = (tabId: number, sender = 'own') => {
+    act(() => {
+      onMessage({ kind: 'fill', tabId }, { id: sender });
+    });
+  };
+
+  it('fills the only login of the page', async () => {
+    await open(
+      createFakeVault([login(), login({ title: 'Other', urls: ['https://b.test'], otps: [] })]),
+    );
+    ask(1);
+    expect(await screen.findByText(/Filled in\./)).toBeTruthy();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.origin).toBe(SITE);
+    expect(requests[0]?.request).toMatchObject({ kind: 'fill', login: { username: 'alice' } });
+  });
+
+  it('never chooses between several, and ignores other tabs and senders', async () => {
+    const vault = createFakeVault([login(), login({ title: 'Second', otps: [] })]);
+    await open(vault);
+    // Another window has its own panel.
+    ask(2);
+    ask(1, 'foreign');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText(/Choose one/)).toBeNull();
+    ask(1);
+    expect(await screen.findByText(/Several records belong to this page/)).toBeTruthy();
+    expect(requests).toEqual([]);
+  });
+
+  it('says if no login belongs to the page', async () => {
+    await open(createFakeVault([login({ urls: ['https://portal.example.test.evil.test'] })]));
+    ask(1);
+    expect(await screen.findByText(/No record belongs to/)).toBeTruthy();
+    expect(requests).toEqual([]);
+  });
 });
