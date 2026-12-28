@@ -65,7 +65,9 @@ The package is bundled, so Mozilla wants the source and a build with the same re
 >
 > The result is in `apps/browser-extension/dist/firefox`. The release adds only the licence files.
 
-Whether two builds are identical on different computers has **not been checked**.
+Two builds from scratch in Docker gave identical WebAssembly on 2026-12-28, on one computer with AMD64. ARM64, which Mozilla uses, has **not been checked**. A build of the WebAssembly without Docker differs, because it contains paths of the computer.
+
+**Do not submit `0.10.0-alpha.1`:** its WebAssembly contains the time of the build, so nobody can build the same file again.
 
 ## Check of the package
 

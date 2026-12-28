@@ -329,17 +329,41 @@ async fn limits_hold_also_for_parallel_uploads(pool: PgPool) {
     let files: Vec<_> = (0..4)
         .map(|_| alice.vault.seal_file("c.bin", &largest[..400_000]).unwrap())
         .collect();
+    // Whoever holds this lock makes all uploads into the collection wait.
+    let mut gate = pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))")
+        .bind(personal)
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let fourth = async {
+        let waiting = "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+            AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
+        while sqlx::query_scalar::<_, i64>(waiting)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            < 3
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let reply = alice.upload(personal, &files[3]).await;
+        gate.commit().await.unwrap();
+        reply
+    };
     let (a, b, c, d) = tokio::join!(
         alice.upload(personal, &files[0]),
         alice.upload(personal, &files[1]),
         alice.upload(personal, &files[2]),
-        alice.upload(personal, &files[3]),
+        fourth,
     );
-    let full = [&a, &b, &c, &d]
+    // Nobody may send more than three files at the same time.
+    assert_eq!(d.error(), "tooManyAttempts");
+    let (stored, refused): (Vec<_>, Vec<_>) = [&a, &b, &c]
         .into_iter()
-        .filter(|reply| reply.error() == "storageFull")
-        .count();
-    assert_eq!(full, 2);
+        .partition(|reply| reply.status.is_success());
+    assert_eq!(stored.len(), 2);
+    assert_eq!(refused[0].error(), "storageFull");
     // Each collection has space of its own, and 0 allows no files at all.
     let organization = alice.create_organization("Example Ltd").await;
     let shared = alice.create_collection(organization, None, false).await;

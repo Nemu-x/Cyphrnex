@@ -3,7 +3,13 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 // wasm-bindgen reads metadata that `strip = "symbols"` removes, and strips names itself.
-const env = { ...process.env, CARGO_PROFILE_RELEASE_STRIP: 'debuginfo' };
+// rust-embed, a dependency of age, stores the time its files were unpacked. A fixed one gives
+// the same result everywhere.
+const env = {
+  ...process.env,
+  CARGO_PROFILE_RELEASE_STRIP: 'debuginfo',
+  SOURCE_DATE_EPOCH: '0',
+};
 const run = (command, args) => execFileSync(command, args, { stdio: 'inherit', env });
 
 const [, required] = /wasm-bindgen = "=([\d.]+)"/.exec(readFileSync('Cargo.toml', 'utf8'));
