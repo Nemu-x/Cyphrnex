@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
 import * as containers from './containers.mjs';
 import { docker, extract, host, insert, logs, presented, visitDuring } from './containers.mjs';
-import { administer, password } from './helpers.mjs';
+import { administer, networkSettled, password } from './helpers.mjs';
 
 const network = 'cyphrnex-test-manual';
 const server = `${network}-server`;
@@ -139,6 +139,7 @@ test('manual certificates in a closed network', { timeout: 300_000 }, async (t) 
 
   await t.test('mistakes are named, and change nothing', async () => {
     await containers.eventually(server, async () => inServer('entrypoint', 'health') === '');
+    await networkSettled();
     await administer(page, address);
     await page.getByText(/There is no certificate yet/).waitFor();
     await page.getByText(present.fingerprint256).waitFor();

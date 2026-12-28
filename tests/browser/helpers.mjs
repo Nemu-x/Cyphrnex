@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 
 /** Defaults match deploy/docker/test.env. */
 export const url = process.env.CYPHRNEX_URL ?? 'http://localhost:8089';
@@ -10,6 +11,13 @@ const administrator = 'admin@example.test';
 /** Synthetic data. Every run uses a new account, so runs do not affect each other. */
 export const password = 'synthetic horse battery staple';
 export const newEmail = () => `${randomUUID()}@example.test`;
+
+/**
+ * Has to be awaited between starting a container and using a browser. On Linux, containers
+ * change the network interfaces of the host for some seconds, and Chromium then ends its
+ * requests with ERR_NETWORK_CHANGED.
+ */
+export const networkSettled = () => setTimeout(4000);
 
 /** Fails the test on script errors and on violations of the content security policy. */
 export function collectProblems(page) {
