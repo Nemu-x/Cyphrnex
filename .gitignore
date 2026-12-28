@@ -35,3 +35,6 @@ secrets/
 .DS_Store
 Thumbs.db
 proptest-regressions/
+
+# Written by scripts/desktop-licenses.mjs
+/apps/desktop/src-tauri/licenses/

@@ -17,11 +17,11 @@ Updated 2026-12-27. Everything is experimental. **Do not store real secrets.** W
 | Authenticator | Codes, countdown, search, adding by secret, link, picture or camera, also exports of Google Authenticator. Shows the QR code of a record again after the master password |
 | Web interface | Four themes, English and Russian, phone layout, installable. Automatic locking. Opens offline, but the vault itself needs the server |
 | Browser extension | Chrome, Edge, Firefox: search, copy, codes, filling in on request, saving and updating logins, generator. Connects with a code from the web vault where a passkey or company account is needed. Tested in all three. Not in any store |
-| Desktop application | Windows and Linux: everything of the web vault except company sign-in and passkeys, tray icon, shortcuts. Its code does not come from the server. Private builds without signatures. **macOS prepared, never built** |
+| Desktop application | Windows and Linux: everything of the web vault except company sign-in and passkeys, tray icon, shortcuts. Its code does not come from the server. Packages without signatures. **macOS: never tried** |
 | Docker | One image with Nginx for AMD64 and ARM64, plus PostgreSQL. Encrypted scheduled backups with tested restore. Own certificate, one from an authority with ACME, or none behind a proxy |
 | Email | Invitations and notices through your own mail server. **Tested with a synthetic one only** |
 | Demo | The interface with invented data for GitHub Pages, [without server and encryption](DEVELOPMENT.md#demo) |
-| Releases | Workflow for image, extension archives, deployment files and checksums. **Never run** |
+| Releases | Workflow for image, extension archives, desktop applications, deployment files and checksums, with proof of their origin |
 | SAML, Safari | Not started, after the first beta |
 
 The encryption is **not externally reviewed**. Test coverage and untested platforms: [testing](TESTING.md). Known weaknesses: [review of 0.2](architecture/audit-0.2.md), [review of 0.3](architecture/audit-0.3.md), [review of 0.4](architecture/audit-0.4.md), [review of 0.5](architecture/audit-0.5.md), [review of 0.6](architecture/audit-0.6.md), [review of 0.7](architecture/audit-0.7.md), [review of 0.8](architecture/audit-0.8.md), [review of 0.9](architecture/audit-0.9.md).
@@ -38,10 +38,11 @@ Each milestone ends with something that can be started and tried locally in Dock
 | **0.4 Company sign-in** | OpenID Connect, Entra ID, LDAP and Active Directory, then SAML 2.0. Identity providers and email in the administration. Certificates through ACME | Done. SAML comes [after the first beta](adr/0014-saml.md) |
 | **0.5 Migration** | Psono with dry run and comparison of rights, Bitwarden, CSV, KeePass, encrypted export. Camera and several QR codes at once, showing a QR code again | Done |
 | **0.6 Clients** | Extension saves and updates logins, generates passwords, is ready for the stores. Stricter web app | Done. Nothing submitted to a store |
-| **0.7 Desktop** | Windows, macOS, Linux with Tauri | Done for Windows and Linux. macOS needs a Mac or paid minutes, see [decisions](#decisions-needed) |
+| **0.7 Desktop** | Windows, macOS, Linux with Tauri | Done for Windows and Linux. For macOS, GitHub builds a package that nobody has tried |
 | **0.8 Completeness** | Encrypted attachments, bulk changes, templates, export rules, search. Designs for sending, emergency access, stored passkeys, command line, SCIM and webhooks | Done, except the designs, which moved behind 0.9 |
 | **0.9 Hardening** | Complete review, clean-room run of all functions, [release readiness](RELEASE-READINESS.md) | |
-| **1.0.0-beta.1** | First public release, only with the approval of the owner | |
+| **0.10.0-alpha.1** | First public release, ordered by the owner on 2026-12-28 | |
+| **1.0.0-beta.1** | After trying it with real products, only with the approval of the owner | |
 | **1.0** | Meant for after an external cryptographic review and security audit, which are not planned at the moment | |
 
 Safari and native mobile applications follow later. Phones use the installable web app.
@@ -120,8 +121,8 @@ Not complete. Done so far:
 | Decision | Blocks |
 | --- | --- |
 | Publish the repository or buy GitHub Pro | Enforcing the [branch rules](operations/releases.md#branch-rules), free verifiable build attestations |
-| A Mac with Xcode, or approval for paid minutes on GitHub | Building and testing the desktop application for macOS |
-| Certificates for signing on Windows and macOS (paid yearly) | Giving the desktop application to other people |
+| Somebody with a Mac | Trying the desktop application for macOS |
+| Certificates for signing on Windows and macOS (paid yearly) | Installing the desktop application without warnings |
 | Access to a Mac with Xcode, and an Apple Developer membership (paid yearly) | Building, testing and distributing the Safari extension |
 | Sign the extension at Mozilla and publish it in the stores | Installing it permanently in Firefox, and simply everywhere else |
 | Who performs the external cryptographic review | Storing real secrets |

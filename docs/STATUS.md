@@ -47,9 +47,8 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 
 | Feature | What is missing |
 | --- | --- |
-| Desktop on macOS | Never built |
+| Desktop on macOS | Built by GitHub, never started |
 | Installer for Windows, `.rpm` | Built, never installed |
-| Workflow for releases on GitHub | Never ran, because it publishes. The one for checks runs with every change |
 
 ## Incomplete or missing
 
@@ -84,7 +83,7 @@ The plan of 2026-12-27 names four priorities. *Done* means written, tested autom
 | 3 | Fresh installation, update, return to an older version | Done once each, [see](TESTING.md#done-once-by-hand). From 0.8 and 0.9 to the current state |
 | 3 | Load with up to 1,000 people | Done on the development computer, [results and limits](TESTING.md#load) |
 | 3 | Preparation of an independent audit | [Guide for reviewers](architecture/review-guide.md) with keys, flows and open questions. **The audit itself: not planned at the moment** |
-| 3 | List of components (SBOM), releases built locally, archives for the stores | Built locally with [one command](operations/releases.md#build-without-publishing). The workflow on GitHub never ran |
+| 3 | List of components (SBOM), releases built locally, archives for the stores | Built locally with [one command](operations/releases.md#build-without-publishing), and on GitHub |
 
 ## Checks of this review
 

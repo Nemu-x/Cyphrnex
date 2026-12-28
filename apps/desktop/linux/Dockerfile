@@ -29,7 +29,7 @@ RUN --mount=type=cache,target=/src/apps/desktop/src-tauri/target,id=desktop-linu
 # The interface is the same everywhere and was built before.
 RUN --mount=type=cache,target=/src/apps/desktop/src-tauri/target,id=desktop-linux \
     rm -rf src-tauri/target/release/bundle \
-    && pnpm tauri build --bundles deb,rpm --config '{"build":{"beforeBuildCommand":null}}' -- --locked \
+    && pnpm tauri build --bundles deb,rpm --config src-tauri/bundle.conf.json --config '{"build":{"beforeBuildCommand":null}}' -- --locked \
     && mkdir /packages \
     && find src-tauri/target/release/bundle -maxdepth 2 -type f \( -name '*.deb' -o -name '*.rpm' \) \
       -exec cp {} /packages/ \;

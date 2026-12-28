@@ -4,9 +4,10 @@
 
 ## Before the first submission
 
-- [ ] Approval of the owner, public repository, contact address for the entries
+- [x] Public repository
+- [ ] Approval of the owner, contact address for the entries
 - [ ] Developer accounts: Chrome Web Store (paid once), Microsoft Partner Center, addons.mozilla.org
-- [ ] Privacy policy at a public address, from [this draft](../privacy/browser-extension.md)
+- [x] Privacy policy [at a public address](https://github.com/Nemu-x/Cyphrnex/blob/main/docs/privacy/browser-extension.md)
 - [ ] Remove "not for real secrets" from the description only after the external review
 - [ ] A server with synthetic data and an account for the reviewers. They cannot test the extension without one
 - [ ] Screenshots with synthetic data, 1280 × 800. `SCREENSHOTS=<directory> node --test tests/browser/extension.test.mjs` creates one of the panel

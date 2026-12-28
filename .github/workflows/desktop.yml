@@ -1,8 +1,8 @@
 name: Desktop
 
-# Private packages for testing, started by hand only: macOS and Windows cost a multiple of the
-# minutes. Nothing is published, see docs/operations/desktop.md.
+# Packages for every system, by hand or as a part of a release. Publishes nothing itself.
 on:
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -50,7 +50,8 @@ jobs:
         run: |
           cargo clippy --all-targets --locked -- -D warnings
           cargo test --locked
-      - run: pnpm --filter @cyphrnex/desktop tauri build -- --locked
+      - run: node scripts/desktop-licenses.mjs
+      - run: pnpm --filter @cyphrnex/desktop tauri build --config src-tauri/bundle.conf.json -- --locked
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.name }}
