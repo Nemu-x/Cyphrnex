@@ -54,8 +54,22 @@ export function totp(secret, steps = 0) {
 
 /** Sets up an authenticator app on the current page. Returns its secret and the backup codes. */
 export async function enrolApp(page) {
+  const failed = [];
+  const onFailed = (request) =>
+    failed.push(`${new URL(request.url()).pathname}: ${request.failure()?.errorText}`);
+  page.on('requestfailed', onFailed);
   await page.getByRole('button', { name: 'Set up', exact: true }).click();
-  const secret = await page.locator('.recovery-code').textContent();
+  const secret = await page
+    .locator('.recovery-code')
+    .textContent()
+    .catch(async (cause) => {
+      // Without this, the log only says that nothing appeared.
+      const shown = await page.getByRole('main').innerText({ timeout: 1000 });
+      throw new Error(`No secret. Shown: ${shown}\nFailed requests: ${failed.join(', ')}`, {
+        cause,
+      });
+    });
+  page.off('requestfailed', onFailed);
   await page.getByLabel('Code shown by the app').fill(totp(secret));
   await page.getByRole('button', { name: 'Activate' }).click();
   await page.getByRole('heading', { name: 'Backup codes' }).waitFor();
