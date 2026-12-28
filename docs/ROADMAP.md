@@ -43,6 +43,7 @@ Each milestone ends with something that can be started and tried locally in Dock
 | **0.9 Hardening** | Complete review, clean-room run of all functions, [release readiness](RELEASE-READINESS.md) | |
 | **0.10.0-alpha.1** | First public release, [published](https://github.com/Nemu-x/Cyphrnex/releases/tag/v0.10.0-alpha.1) on 2026-12-28 | |
 | **0.10.0-alpha.2** | Version for the store of Mozilla, [published](https://github.com/Nemu-x/Cyphrnex/releases/tag/v0.10.0-alpha.2) on 2026-12-28 | |
+| **1.0.0-alpha.1** | Passkeys that open the vault, more comfortable web vault. Further alphas follow until the owner calls it a beta | |
 | **1.0.0-beta.1** | After trying it with real products, only with the approval of the owner | |
 | **1.0** | Meant for after an external cryptographic review and security audit, which are not planned at the moment | |
 
@@ -121,7 +122,6 @@ Not complete. Done so far:
 
 | Decision | Blocks |
 | --- | --- |
-| How vaults open [without a separate master password](adr/0024-company-accounts-without-a-master-password.md) | Signing in with only the company account |
 | Publish the repository or buy GitHub Pro | Enforcing the [branch rules](operations/releases.md#branch-rules), free verifiable build attestations |
 | Somebody with a Mac | Trying the desktop application for macOS |
 | Certificates for signing on Windows and macOS (paid yearly) | Installing the desktop application without warnings |

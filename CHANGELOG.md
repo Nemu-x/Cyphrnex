@@ -2,7 +2,11 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow semantic versioning.
 
-## Unreleased
+## 1.0.0-alpha.1 - 2026-12-29
+
+**Do not store real secrets.** A passkey opens the vault instead of the master password, and the web vault got more comfortable. The number says where this leads, not that it is finished: there is no review from outside. **Make a backup before the update:** earlier versions cannot use the database afterwards.
+
+The extension has the number 0.99.1, because stores accept each number only once and 1.0.0 is for the final version.
 
 ### Changed
 
@@ -11,6 +15,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- **A passkey opens the vault** in the web vault, for example with Windows Hello: when it is locked, and after signing in with the company account. It also confirms sensitive changes. The master password and the recovery code stay as other ways in. Passkeys that exist already have to be removed and added again ([decision](docs/adr/0024-company-accounts-without-a-master-password.md))
 - With the rule **Sign in only through the company account**, the page for signing in shows only the providers, and a separate way for administrators with their local account
 - A new collection can be shared with a group while it is created. For a group of Active Directory or another provider, one step creates group, link and access
 - Groups of a directory are found by typing a part of their name
@@ -20,6 +25,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 ### Fixed
 
 - An organization is opened after it was created. With several, the first one stayed open
+- After changing the master password, a vault that was locked in the same session did not open with the new one until signing out
 
 ### Security
 
