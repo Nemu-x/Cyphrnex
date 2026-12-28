@@ -26,6 +26,7 @@ mod load;
 mod mail;
 mod metrics;
 mod ownership;
+mod passkeys;
 mod password;
 mod review;
 mod routes;

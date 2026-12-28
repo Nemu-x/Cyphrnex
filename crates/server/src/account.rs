@@ -226,7 +226,8 @@ pub(crate) async fn security(
     .await?;
     let passkeys = sqlx::query(
         "SELECT id, name, extract(epoch FROM created_at)::bigint AS created_at,
-            extract(epoch FROM last_used_at)::bigint AS last_used_at
+            extract(epoch FROM last_used_at)::bigint AS last_used_at,
+            wrapped_account_key IS NOT NULL AS unlocks
          FROM passkeys WHERE account_id = $1 ORDER BY passkeys.created_at, id",
     )
     .bind(account.id)
@@ -239,6 +240,7 @@ pub(crate) async fn security(
             name: row.try_get("name")?,
             created_at: row.try_get("created_at")?,
             last_used_at: row.try_get("last_used_at")?,
+            unlocks: row.try_get("unlocks")?,
         })
     })
     .collect::<Result<_, sqlx::Error>>()?;

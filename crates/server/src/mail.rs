@@ -51,6 +51,7 @@ enum Text {
     FactorsChanged,
     FactorsReset,
     WrongSecondFactor,
+    WrongPasskey,
     BackupCodeUsed,
     ConnectionCodeUsed,
     CompanySignInMissing,
@@ -70,6 +71,7 @@ impl Text {
             "factorsChanged" => Self::FactorsChanged,
             "factorsReset" => Self::FactorsReset,
             "wrongSecondFactor" => Self::WrongSecondFactor,
+            "wrongPasskey" => Self::WrongPasskey,
             "backupCodeUsed" => Self::BackupCodeUsed,
             "connectionCodeUsed" => Self::ConnectionCodeUsed,
             "companySignInMissing" => Self::CompanySignInMissing,
@@ -114,6 +116,11 @@ impl Text {
             (MailLanguage::En, Self::WrongSecondFactor) => (
                 "Wrong code after your master password",
                 "Someone entered your master password correctly, but not the second factor.",
+            ),
+            (MailLanguage::En, Self::WrongPasskey) => (
+                "Wrong passkey for your vault",
+                "Someone signed in with your company account, or used a browser in which you are \
+                 signed in, and tried to open your vault with a wrong passkey. It stayed closed.",
             ),
             (MailLanguage::En, Self::BackupCodeUsed) => (
                 "A backup code was used",
@@ -204,6 +211,11 @@ impl Text {
                 "Неверный код после вашего мастер-пароля",
                 "Кто-то правильно ввёл ваш мастер-пароль, но не прошёл проверку второго фактора.",
             ),
+            (MailLanguage::Ru, Self::WrongPasskey) => (
+                "Неверный passkey для вашего хранилища",
+                "Кто-то вошёл через ваш аккаунт компании или в браузере, где открыт ваш сеанс, и \
+                 пытался открыть хранилище неверным passkey. Оно осталось закрытым.",
+            ),
             (MailLanguage::Ru, Self::BackupCodeUsed) => (
                 "Использован резервный код",
                 "Кто-то ввёл ваш мастер-пароль и один из ваших резервных кодов. Этот код больше \
@@ -238,6 +250,16 @@ impl Text {
             }
             (MailLanguage::Ru, Self::Invitation) => {
                 "Никто и никогда не спросит ваш мастер-пароль в письме."
+            }
+            (MailLanguage::En, Self::WrongPasskey) => {
+                "If this was not you, change the password of your company account, end sessions \
+                 you do not know in the settings, and tell an administrator. Open the vault as \
+                 usual, this message contains no link on purpose."
+            }
+            (MailLanguage::Ru, Self::WrongPasskey) => {
+                "Если это были не вы, смените пароль аккаунта компании, завершите незнакомые \
+                 сеансы в настройках и сообщите администратору. Откройте хранилище как обычно: \
+                 ссылки в этом письме нет намеренно."
             }
             (
                 MailLanguage::En,
@@ -686,8 +708,8 @@ async fn collect_notices(pool: &PgPool) -> Result<(), sqlx::Error> {
         "SELECT id FROM events
          WHERE id > $1 AND id <= $2 AND at > now() - interval '1 day'
            AND kind IN ('passwordChanged', 'recoveryCodeRenewed', 'accountRecovered',
-            'factorsChanged', 'factorsReset', 'wrongSecondFactor', 'backupCodeUsed',
-            'connectionCodeUsed', 'companySignInMissing', 'accessRecoveryRequested',
+            'factorsChanged', 'factorsReset', 'wrongSecondFactor', 'wrongPasskey',
+            'backupCodeUsed', 'connectionCodeUsed', 'companySignInMissing', 'accessRecoveryRequested',
             'accessRecoveryOpened')
          ORDER BY id",
     )
@@ -705,7 +727,7 @@ async fn collect_notices(pool: &PgPool) -> Result<(), sqlx::Error> {
                 AND a.id = CASE WHEN e.kind IN ('factorsReset', 'accessRecoveryRequested',
                     'accessRecoveryOpened') THEN e.subject_id ELSE e.actor_id END
              WHERE e.id = $1
-               AND NOT (e.kind IN ('wrongSecondFactor', 'companySignInMissing')
+               AND NOT (e.kind IN ('wrongSecondFactor', 'wrongPasskey', 'companySignInMissing')
                 AND EXISTS (SELECT 1 FROM mail_notices n
                     WHERE n.account_id = a.id AND n.kind = e.kind
                       AND CASE WHEN n.sent_at IS NULL THEN n.at > now() - interval '1 day'
