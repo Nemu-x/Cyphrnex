@@ -1,6 +1,23 @@
 # Desktop application
 
-For Windows 10 and 11, Linux with WebKitGTK 4.1 (for example Ubuntu 22.04, Debian 12 or newer), and macOS. **Experimental, private builds only.** There are no downloads, and the packages are not signed. What was tested: [clients](../TESTING.md#clients).
+For Windows 10 and 11, Linux with WebKitGTK 4.1 (for example Ubuntu 22.04, Debian 12 or newer), and macOS. **Experimental, do not store real secrets.** The packages are not signed by a known publisher. What was tested: [clients](../TESTING.md#clients).
+
+## Install
+
+Download the package for your system from the [releases](https://github.com/Nemu-x/Cyphrnex/releases). Check first that it was built from this source, with the [program of GitHub](https://cli.github.com):
+
+```sh
+gh attestation verify <file> --repo Nemu-x/Cyphrnex
+```
+
+| System | Package | |
+| --- | --- | --- |
+| Windows | `Cyphrnex_<version>_x64-setup.exe` | Installs for the current user. Windows warns about an unknown publisher. Only if the check above succeeded, choose **More info** and **Run anyway** |
+| Debian, Ubuntu | `Cyphrnex_<version>_amd64.deb` | `sudo apt install ./Cyphrnex_<version>_amd64.deb` |
+| Fedora and others | `Cyphrnex-<version>-1.x86_64.rpm` | `sudo dnf install ./Cyphrnex-<version>-1.x86_64.rpm`. **Never tried** |
+| macOS, Apple silicon | `Cyphrnex_<version>_aarch64.dmg` | **Never tried on a Mac.** macOS refuses the first start. Only if the check above succeeded, allow it under **System Settings → Privacy & Security** |
+
+If the check fails, or you did not download the file from there, do not go around these warnings.
 
 ## Build
 
@@ -10,9 +27,11 @@ The [requirements for development](../DEVELOPMENT.md#requirements) are necessary
 | --- | --- | --- |
 | Windows | `pnpm --filter @cyphrnex/desktop tauri build` | Installer for the current user in `apps/desktop/src-tauri/target/release/bundle/nsis`. Needs the C++ build tools of Visual Studio |
 | Linux, from any system with Docker | `node scripts/build-desktop-linux.mjs` | `.deb` and `.rpm` in `apps/desktop/linux/packages` |
-| macOS | `pnpm --filter @cyphrnex/desktop tauri build` on a Mac with Xcode | `.dmg`. **Never built yet** |
+| macOS | `pnpm --filter @cyphrnex/desktop tauri build` on a Mac with Xcode | `.dmg` |
 
-The workflow *Desktop* on GitHub builds all of them after a manual start. It never ran, and runners with macOS cost ten times the minutes in private repositories.
+Before you give a package to anyone, run `node scripts/desktop-licenses.mjs` and add `--config src-tauri/bundle.conf.json` to the command of Tauri. The package then contains the license texts, which the licenses ask for. The command for Linux does so by itself.
+
+The workflow *Desktop* on GitHub builds all of them after a manual start, and every release uses it.
 
 ## Use
 

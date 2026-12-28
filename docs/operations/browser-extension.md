@@ -4,10 +4,10 @@ For Chrome, Edge and other Chromium browsers from version 121, and Firefox from 
 
 ## Install
 
-Build it with `pnpm --filter @cyphrnex/browser-extension build`, or unpack the archive for your browser from a release.
+Download the archive for your browser from the [releases](https://github.com/Nemu-x/Cyphrnex/releases) and unpack it into a folder that stays. Or build it with `pnpm --filter @cyphrnex/browser-extension build`, then it is in `apps/browser-extension/dist`. It does not update itself.
 
-- **Chrome, Edge:** open `chrome://extensions` or `edge://extensions`, turn on developer mode, choose **Load unpacked** and select `apps/browser-extension/dist/chrome` or `dist/edge`.
-- **Firefox:** open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and select `manifest.json` in `dist/firefox`. Firefox removes it when it closes. Permanent installation needs a signature from Mozilla.
+- **Chrome, Edge:** open `chrome://extensions` or `edge://extensions`, turn on developer mode, choose **Load unpacked** and select the folder.
+- **Firefox:** open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and select `manifest.json` in the folder. Firefox removes it when it closes. Permanent installation needs a signature from Mozilla.
 
 Click the Cyphrnex icon in the toolbar and enter the address of your server, for example `http://localhost:8088`.
 

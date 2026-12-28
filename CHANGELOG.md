@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ## Unreleased
 
+## 0.10.0-alpha.1 - 2026-12-28
+
+First public release. **Do not store real secrets.** Contains everything that was planned for 0.2 to 0.10. Extension and desktop application need a server of the same version.
+
 ### Fixed
 
 - Exports written by Psono 4.9.9 itself are read completely. Two of its fields were reported as lost, and encrypted files were not recognized
@@ -18,6 +22,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- Packages of the desktop application contain the license texts of everything in them
+- Signed proofs that files and image were built on GitHub from this source
 - [Demo](docs/DEVELOPMENT.md#demo) of the interface with an invented company, for GitHub Pages
 - Invitations can name groups. The person joins them at once and sees what these groups see
 - Groups can follow a group of Active Directory, Entra ID or another provider. Whoever leaves there loses the access here. New people are suggested, or added without confirmation if you allow that for the group, with [instructions](docs/operations/company-sign-in.md#groups)
@@ -52,7 +58,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 - Warning by email before a certificate expires
 - Optional figures for monitoring in the format of Prometheus
 - The extension fills in one-time codes that a page does not mark as such, also into single digits
-- Desktop application for Windows and Linux, prepared for macOS: the web vault with its own code instead of code from the server, tray icon, shortcuts, clipboard kept out of the history of the system. Private builds only
+- Desktop application for Windows and Linux, prepared for macOS: the web vault with its own code instead of code from the server, tray icon, shortcuts, clipboard kept out of the history of the system. The packages are not signed by a known publisher
 - Browser extension: save logins, update passwords, generate passwords and fill them into a page, use a record for another website, refresh
 - Connect the browser extension with a code from the web vault, also with passkeys and required company accounts
 - Import from Psono, Bitwarden, KeePass (XML), CSV and QR codes, with preview, comparison with the vault, verification and undo
