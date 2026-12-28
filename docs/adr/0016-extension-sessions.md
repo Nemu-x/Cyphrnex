@@ -28,7 +28,7 @@ The extension cannot use passkeys of the web vault, because they belong to its a
 ## Consequences
 
 - Somebody who is tricked into reading out both the master password and a code loses the account to the attacker for up to twelve hours. The web vault warns next to the code. The same is true for codes of authenticator apps.
-- A thief of the memory of a locked panel gets a token. It cannot decrypt anything or change passwords and second factors. It can read encrypted data and email addresses, move records to the trash, restore or erase them, end sessions, and do what else the server allows without the master password. If the server cannot be reached while locking, a confirmation stays valid for up to ten minutes.
+- A thief of the memory of a locked panel gets a token. It cannot decrypt anything or change passwords and second factors. It can read encrypted data and email addresses, move records to the trash, restore or erase them, end sessions, and do what else the server allows without the master password or a passkey. If the server cannot be reached while locking, a confirmation stays valid for up to ten minutes.
 - Checks for hidden inputs find the usual tricks, not all. Protection against a hostile page comes from the exact origin alone.
 - Closing the panel means signing in completely again.
 - People must remember to save logins, because nothing asks them.

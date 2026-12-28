@@ -7,7 +7,7 @@
 ## Already decided by the project owner
 
 - A personal recovery code is the default. Organization recovery is optional, enabled explicitly and visible to members.
-- A separate master password is required even when signing in through Microsoft 365 or LDAP. [ADR 0024](0024-company-accounts-without-a-master-password.md) proposes to change this.
+- A separate master password is required even when signing in through Microsoft 365 or LDAP. Amended on 2026-12-29: a passkey can open the vault instead, see [ADR 0024](0024-company-accounts-without-a-master-password.md).
 
 ## Decisions
 

@@ -57,7 +57,7 @@ GitHub Actions runs the same on Linux with every pull request, except the window
 | Files of other programs | Psono (Community Edition): written by the real program. All others: synthetic ones after public descriptions, **not tested** with files of the real programs |
 | Camera | Simulated one in Chromium. Real cameras, phones, Firefox: **not tested** |
 | Mail servers | Synthetic one only. Microsoft 365, Exchange, Postfix: **not tested** |
-| Passkeys | Virtual authenticator only. Real security keys and phones: **not tested** |
+| Passkeys, also for opening the vault | Virtual authenticator only. Windows Hello was tried on a separate page. Real security keys, phones and Touch ID: **not tested** |
 
 ## Done once by hand
 

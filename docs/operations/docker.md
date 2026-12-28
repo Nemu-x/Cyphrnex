@@ -164,7 +164,7 @@ It changes rights only. A forgotten master password still needs the recovery cod
 
 ## Before somebody forgets the master password or leaves
 
-**Personal vaults** open only with the master password or the recovery code. Without both they are lost, and no administrator can help. Everybody should write the code down.
+**Personal vaults** open only with the master password, a passkey that was added for it, or the recovery code. Without them they are lost, and no administrator can help. Everybody should write the code down.
 
 **Records of a company** should not depend on one person. Prepare this before people start:
 
