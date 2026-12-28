@@ -4,7 +4,9 @@
 
 Open-source, self-hosted password and access management for individuals and IT teams.
 
-**[Try the demo](https://nemu-x.github.io/Cyphrnex/)** · [Download](https://github.com/Nemu-x/Cyphrnex/releases) · [Install](#install) · [What works](docs/STATUS.md) · [Security](#security)
+[![Download](docs/images/download.svg)](https://github.com/Nemu-x/Cyphrnex/releases)
+
+**[Try the demo](https://nemu-x.github.io/Cyphrnex/)** · [Install](#install) · [What works](docs/STATUS.md) · [Security](#security)
 
 > [!WARNING]
 > **Experimental. Do not store real secrets.** Nobody outside the project has reviewed the encryption or audited the security, and no such review is planned at the moment. If you use Cyphrnex anyway, you do so at your own risk.
@@ -12,6 +14,20 @@ Open-source, self-hosted password and access management for individuals and IT t
 [![The web vault with a login, its one-time code and shared collections](docs/images/web-vault.png)](https://nemu-x.github.io/Cyphrnex/)
 
 The demo is only the interface with an invented company. It runs in your browser without a server, and forgets everything when you reload the page.
+
+## Download
+
+Open the **[releases](https://github.com/Nemu-x/Cyphrnex/releases)** and take the newest version. Its table has a link for each of these:
+
+| For | File |
+| --- | --- |
+| **Server** with Docker | `docker.zip`, see [Install](#install) |
+| **Windows** | `setup.exe` |
+| **Linux** | `.deb` or `.rpm` |
+| **macOS** with Apple silicon | `.dmg`, never tried on a Mac |
+| **Chrome, Edge, Firefox** | `chrome.zip`, `edge.zip`, `firefox.zip` |
+
+Start with the server, the other programs connect to it. Phones need no download, only the address of your server.
 
 ## What it does
 

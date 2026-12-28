@@ -42,6 +42,7 @@ Each milestone ends with something that can be started and tried locally in Dock
 | **0.8 Completeness** | Encrypted attachments, bulk changes, templates, export rules, search. Designs for sending, emergency access, stored passkeys, command line, SCIM and webhooks | Done, except the designs, which moved behind 0.9 |
 | **0.9 Hardening** | Complete review, clean-room run of all functions, [release readiness](RELEASE-READINESS.md) | |
 | **0.10.0-alpha.1** | First public release, [published](https://github.com/Nemu-x/Cyphrnex/releases/tag/v0.10.0-alpha.1) on 2026-12-28 | |
+| **0.10.0-alpha.2** | Version for the store of Mozilla, [published](https://github.com/Nemu-x/Cyphrnex/releases/tag/v0.10.0-alpha.2) on 2026-12-28 | |
 | **1.0.0-beta.1** | After trying it with real products, only with the approval of the owner | |
 | **1.0** | Meant for after an external cryptographic review and security audit, which are not planned at the moment | |
 
