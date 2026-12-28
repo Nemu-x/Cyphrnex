@@ -69,6 +69,9 @@ export const en = {
     companyOptional: 'Or prove first who you are with your company account:',
     companyKeepLink: 'Open the invitation link again after you come back.',
     companyProven: '{{name}} confirmed you as {{email}}. Now enter your master password.',
+    companyPasskey: '{{name}} confirmed you as {{email}}. Now open your vault.',
+    passkey: 'Open the vault with a passkey',
+    passkeyElse: 'Or with your master password, for example if the passkey does not work:',
     companyRegister: '{{name}} confirmed you as {{email}}. You can create your account now.',
     companyUnknown:
       '{{name}} confirmed you as {{email}}, but there is no account for this address. Ask an administrator for an invitation.',
@@ -88,13 +91,18 @@ export const en = {
     requiredHint:
       'This server requires a second factor in addition to your master password. Your vault opens after this step.',
     heading: 'Second factor',
-    hint: 'Asked for after the master password. It protects your account if someone learns the password. It is not part of the encryption.',
+    hint: 'Asked for after the master password. It protects your account if someone learns the password. A passkey can also open the vault instead of the master password, if browser and device support that.',
     app: 'Authenticator app',
     active: 'Active',
     inactive: 'Not set up',
     setUpApp: 'Set up',
     remove: 'Remove',
     passkey: 'Passkey',
+    passkeyUnlocks: 'Passkey, opens the vault',
+    onePasskey:
+      'Only one passkey opens your vault. Add a second one, for example on your phone. Keep your master password and recovery code: a passkey can be lost with its device, or after a system update.',
+    passkeyOnlyFactor:
+      'A passkey without “opens the vault” is only a second factor. If it is older than this function, remove it and add it again. Not every browser and device can open the vault.',
     neverUsed: 'never used',
     lastUsed: 'last used {{time}}',
     backupCodes: 'Backup codes',
@@ -118,6 +126,7 @@ export const en = {
   security: {
     confirm: 'Confirm it is you',
     confirmHint: 'Enter your master password to continue.',
+    confirmWithPasskey: 'Use a passkey instead',
     sessions: 'Active sessions',
     unknownClient: 'Unknown browser',
     thisSession: 'this session',
@@ -822,7 +831,7 @@ export const en = {
   },
   providers: {
     title: 'Company accounts',
-    hint: 'People prove who they are at an OpenID Connect provider, such as Microsoft Entra ID, or with the password of a directory, such as Active Directory. The master password stays necessary, because no provider can open a vault.',
+    hint: 'People prove who they are at an OpenID Connect provider, such as Microsoft Entra ID, or with the password of a directory, such as Active Directory. The vault still needs the master password or a passkey, because no provider can open it.',
     callback: 'Register this redirect address at the provider: {{address}}',
     add: 'Add provider',
     change: 'Change',
@@ -876,6 +885,7 @@ export const en = {
     accountCreated: 'Account created',
     signedIn: 'Signed in',
     wrongSecondFactor: 'Wrong second factor',
+    wrongPasskey: 'Wrong passkey for the vault',
     backupCodeUsed: 'Backup code used',
     connectionCodeCreated: 'Connection code created',
     connectionCodeUsed: 'Connection code used',
@@ -973,6 +983,7 @@ export const en = {
   locked: {
     title: 'Vault locked',
     unlock: 'Unlock',
+    unlockWithPasskey: 'Unlock with a passkey',
     signOut: 'Sign out',
     sessionEnded: 'The session has ended. Please sign in again.',
   },
@@ -1287,6 +1298,7 @@ export const en = {
       'This master password is easy to guess. Use several random words or more unusual characters.',
     confirmationRequired: 'Confirm your master password first.',
     invalidRules: 'These settings of the generator are not possible.',
+    passkeyCannotOpen: 'This browser or passkey cannot open the vault. Use your master password.',
     passkeyFailed: 'The browser did not use a passkey. Try again or choose another way.',
     passkeysUnavailable:
       'Passkeys need https:// and a domain name. They are not available at this address.',

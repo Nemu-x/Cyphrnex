@@ -40,6 +40,7 @@ kinds! {
     AccountCreated = "accountCreated",
     SignedIn = "signedIn",
     WrongSecondFactor = "wrongSecondFactor",
+    WrongPasskey = "wrongPasskey",
     BackupCodeUsed = "backupCodeUsed",
     ConnectionCodeCreated = "connectionCodeCreated",
     ConnectionCodeUsed = "connectionCodeUsed",

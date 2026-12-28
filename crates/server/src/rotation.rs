@@ -162,6 +162,11 @@ pub(crate) async fn replace(
     if changed.rows_affected() == 0 {
         return Err(ApiError::Conflict);
     }
+    // They would open the old key. The passkeys stay as second factors.
+    sqlx::query("UPDATE passkeys SET wrapped_account_key = NULL WHERE account_id = $1")
+        .bind(account)
+        .execute(&mut *connection)
+        .await?;
 
     let present = material(connection, account).await?;
     let same = |present: Vec<Uuid>, new: Vec<Uuid>| {

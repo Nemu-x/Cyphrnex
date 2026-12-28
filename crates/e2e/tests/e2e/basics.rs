@@ -809,6 +809,7 @@ async fn a_page_loaded_again_needs_only_the_master_password(pool: PgPool) {
     let expected = protocol::SessionOwner {
         account: vault.account(),
         email: "alice@example.com".into(),
+        passkey: false,
     };
     assert_eq!(owner(&alice).await, Some(expected));
 

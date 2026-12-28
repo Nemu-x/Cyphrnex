@@ -10,7 +10,7 @@ A path from nothing to a server with a name of its own, in the order that avoids
 ## What you need
 
 - A Linux server (AMD64) with Docker and Compose 2.24 or later, and a disk with space for backups. The first start of a small team needs less than 1 GB of memory.
-- A name such as `vault.example.com` that leads to the server, also from inside of the company network. **Choose it for good:** passkeys work only under this name.
+- A name such as `vault.example.com` that leads to the server, also from inside of the company network. **Choose it for good:** passkeys work only under this name. Do not run other applications under the same name on another port, or under subdomains of it, because they could ask for the same passkeys.
 - A certificate for it, or port 80 open to the internet for Let's Encrypt.
 - The correct time on the server. One-time codes and certificates depend on it.
 

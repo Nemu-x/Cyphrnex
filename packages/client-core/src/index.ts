@@ -6,6 +6,7 @@ export {
   generatePassword,
   Import,
   Invitation,
+  openWithPasskey,
   otpLinks,
   passwordStrength,
   readQrCodes,

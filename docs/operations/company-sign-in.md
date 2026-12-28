@@ -3,14 +3,14 @@
 > [!WARNING]
 > Tested with a synthetic OpenID Connect provider and with OpenLDAP, not with a real Microsoft Entra ID, Active Directory, Keycloak or Google. This includes groups.
 
-People prove who they are at an OpenID Connect provider of the company, or with the password of its directory. **The master password stays necessary**, because nobody but its owner can open a vault. Why: [ADR 0010](../adr/0010-company-sign-in.md).
+People prove who they are at an OpenID Connect provider of the company, or with the password of its directory. That does not open a vault: it needs the master password, or a [passkey](#every-day-without-the-master-password) that replaces it every day. Why: [ADR 0010](../adr/0010-company-sign-in.md).
 
 ## Connect a provider
 
 1. In Cyphrnex, open **Admin**, **Company accounts**, **Add provider**. It shows the redirect address, `https://<your address>/api/auth/company/<number>/callback`. Every provider has its own, so none can pass on the answer of another one.
 2. Register an application at the provider with this redirect address, see below for Entra ID.
 3. Enter issuer, client ID, client secret and the email domains of your company. Saving checks that the provider answers.
-4. Sign out, choose **Continue with …** and then enter your master password. This links both accounts.
+4. Sign out, choose **Continue with …** and then enter your master password. This links both accounts. Only then can a passkey replace the master password.
 5. When it works, you can switch on **Sign in only through the company account** under **Admin → Rules for everyone**. The page for signing in then shows only the buttons of your providers. Administrators of the server choose **Sign in as administrator** below them, with email, master password and second factor. The server refuses this way to everybody else. Tell people first: the browser extension then needs a [code from the web vault](browser-extension.md#sign-in).
 
 Administrators can always sign in without the provider, with their second factor.
@@ -57,6 +57,16 @@ If you can, connect an OpenID Connect provider instead, such as Entra ID or AD F
 Saving only works if the filter finds somebody. People need an email address (`mail`) in the directory.
 
 **Disabling accounts** happens every hour, for linked people who are missing, disabled or no longer match the filter. **A filter that is too narrow therefore disables people.** Enable them again under **Admin**. Administrators are never disabled this way.
+
+## Every day without the master password
+
+Everybody can do this for themselves, in the web vault. It needs `https://` and a device with Windows Hello, Touch ID, a phone or a security key whose passkeys support the extension `prf`.
+
+1. Open **Settings**, and add a passkey under **Second factor**. Behind its name stands **opens the vault**. If not, this browser or device cannot do it, and the passkey is only a second factor.
+2. From now on, choose **Continue with …**, prove the company account, and then **Open the vault with a passkey**. A locked vault opens with **Unlock with a passkey**.
+3. Add a second passkey, for example on a phone. Keep the master password and the recovery code: a passkey can stop working, for example after an update of Windows.
+
+Passkeys that were added before this function existed have to be removed and added again. The extension and the desktop application still ask for the master password. Why and how: [ADR 0024](../adr/0024-company-accounts-without-a-master-password.md).
 
 ## Groups
 
@@ -107,8 +117,8 @@ With `compose.yaml` alone, mount the directory yourself: `./certs:/certs:ro`.
 | Situation | Effect |
 | --- | --- |
 | The provider or directory does not answer | Open sessions go on for up to twelve hours. New ones: people sign in without it unless the company account is required. Administrators always can. If it takes long, an administrator can switch the rule off for the time |
-| Somebody loses the company account | As above. **Unlink company account** if they get a new one. The vault itself is not affected, because only the master password opens it |
-| The provider was taken over by an attacker | It can claim to be anybody, but cannot open a vault without the master password, and an existing account is never linked without it. It can create new, empty accounts if you allow that for people of the company, and keep people out if the company account is required |
+| Somebody loses the company account | As above. **Unlink company account** if they get a new one. The vault itself is not affected, because only the master password or a passkey opens it |
+| The provider was taken over by an attacker | It can claim to be anybody, but cannot open a vault without the master password or a passkey, and an existing account is never linked without it. It can create new, empty accounts if you allow that for people of the company, and keep people out if the company account is required |
 | The rule for company accounts changes | It applies to the next sign-in, not to open sessions |
 | No administrator can sign in | [Commands on the server](docker.md#when-no-administrator-can-sign-in) |
 

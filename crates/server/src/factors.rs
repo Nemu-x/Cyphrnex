@@ -2,7 +2,8 @@
 //!
 //! They protect the sign-in to this server. They have nothing to do with the
 //! authenticator entries people keep in their vaults, which the server cannot read.
-//! No factor replaces the master password, which alone opens the vault.
+//! A passkey can do more: it can keep a copy of the account key that only it opens, and
+//! replace the master password. See ADR 0024.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -12,8 +13,8 @@ use axum::{
     http::StatusCode,
 };
 use cyphrnex_protocol::{
-    BackupCodes, PasskeyConfirm, PasskeyEnrolment, SecondFactorChallenge, SecondFactorFinish,
-    TotpConfirm, TotpEnrolment,
+    BackupCodes, Bytes, PasskeyAnswer, PasskeyChallenge, PasskeyConfirm, PasskeyEnrolment,
+    SecondFactorChallenge, SecondFactorFinish, TotpConfirm, TotpEnrolment,
 };
 use data_encoding::BASE32_NOPAD;
 use serde_json::Value;
@@ -29,7 +30,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     AppState,
-    auth::Credentials,
+    auth::{self, Credentials},
     connection,
     error::ApiError,
     events::{Event, Kind},
@@ -53,6 +54,7 @@ pub(crate) struct FactorState {
     webauthn: Option<Webauthn>,
     totp_enrolments: Attempts<(Uuid, TotpSecret)>,
     passkey_enrolments: Attempts<(Uuid, PasskeyRegistration)>,
+    pub(crate) unlocks: Attempts<PendingUnlock>,
 }
 
 impl FactorState {
@@ -69,8 +71,17 @@ impl FactorState {
             webauthn,
             totp_enrolments: Attempts::new(Duration::from_secs(15 * 60)),
             passkey_enrolments: Attempts::new(Duration::from_secs(5 * 60)),
+            unlocks: Attempts::new(Duration::from_secs(5 * 60)),
         }
     }
+}
+
+/// A vault that waits for the passkey that opens it.
+pub(crate) struct PendingUnlock {
+    pub(crate) credentials: Credentials,
+    /// The locked session, or none if somebody signs in after proving a company account.
+    pub(crate) session: Option<Uuid>,
+    challenge: PasskeyAuthentication,
 }
 
 /// A sign-in that waits for the second factor.
@@ -172,7 +183,9 @@ pub(crate) async fn verify(
         // A challenge is answered once.
         (None, Some(credential)) => match (&state.factors.webauthn, pending.passkey.take()) {
             (Some(webauthn), Some(challenge)) => {
-                verify_passkey(webauthn, connection, account, &challenge, credential).await
+                verify_passkey(webauthn, connection, account, &challenge, credential)
+                    .await
+                    .map(|used| used.is_some())
             }
             _ => Ok(false),
         },
@@ -262,12 +275,12 @@ async fn verify_passkey(
     account: Uuid,
     challenge: &PasskeyAuthentication,
     credential: &Value,
-) -> Result<bool, ApiError> {
+) -> Result<Option<Uuid>, ApiError> {
     let Ok(credential) = serde_json::from_value::<PublicKeyCredential>(credential.clone()) else {
         return Err(ApiError::BadRequest);
     };
     let Ok(result) = webauthn.finish_passkey_authentication(&credential, challenge) else {
-        return Ok(false);
+        return Ok(None);
     };
     // It may have been removed since the challenge.
     for (id, mut passkey) in passkeys(connection, account).await? {
@@ -278,10 +291,75 @@ async fn verify_passkey(
                 .bind(credential)
                 .execute(connection)
                 .await?;
-            return Ok(true);
+            return Ok(Some(id));
         }
     }
-    Ok(false)
+    Ok(None)
+}
+
+/// Asks for one of the passkeys that open the vault. Fails if there is none.
+pub(crate) async fn ask_to_unlock(
+    state: &AppState,
+    connection: &mut PgConnection,
+    credentials: Credentials,
+    session: Option<Uuid>,
+) -> Result<PasskeyChallenge, ApiError> {
+    let webauthn = state
+        .factors
+        .webauthn
+        .as_ref()
+        .ok_or(ApiError::PasskeysUnavailable)?;
+    let opening: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM passkeys WHERE account_id = $1 AND wrapped_account_key IS NOT NULL",
+    )
+    .bind(credentials.account)
+    .fetch_all(&mut *connection)
+    .await?;
+    let mut allowed = passkeys(connection, credentials.account).await?;
+    allowed.retain(|(id, _)| opening.contains(id));
+    if allowed.is_empty() {
+        return Err(ApiError::NotFound);
+    }
+    let allowed: Vec<_> = allowed.into_iter().map(|(_, passkey)| passkey).collect();
+    let (options, challenge) = webauthn
+        .start_passkey_authentication(&allowed)
+        .map_err(|_| ApiError::Internal)?;
+    let options = to_json(&options)?;
+    let attempt = state.factors.unlocks.insert(PendingUnlock {
+        credentials,
+        session,
+        challenge,
+    });
+    Ok(PasskeyChallenge { attempt, options })
+}
+
+/// Checks the answer to [`ask_to_unlock`]. Returns the account key that only this passkey
+/// opens, or nothing for a wrong answer.
+pub(crate) async fn unlocked(
+    state: &AppState,
+    connection: &mut PgConnection,
+    pending: &PendingUnlock,
+    answer: &PasskeyAnswer,
+) -> Result<Option<Bytes>, ApiError> {
+    let webauthn = state.factors.webauthn.as_ref();
+    let webauthn = webauthn.ok_or(ApiError::PasskeysUnavailable)?;
+    let account = pending.credentials.account;
+    let used = verify_passkey(
+        webauthn,
+        connection,
+        account,
+        &pending.challenge,
+        &answer.passkey,
+    );
+    let Some(used) = used.await? else {
+        return Ok(None);
+    };
+    let wrapped: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT wrapped_account_key FROM passkeys WHERE id = $1")
+            .bind(used)
+            .fetch_one(connection)
+            .await?;
+    Ok(wrapped.map(Bytes))
 }
 
 pub(crate) async fn start_totp(
@@ -415,15 +493,37 @@ pub(crate) async fn finish_passkey(
         .ok_or(ApiError::PasskeysUnavailable)?
         .finish_passkey_registration(&credential, &registration)
         .map_err(|_| ApiError::WrongCode)?;
+    if let Some(unlock) = &body.unlock {
+        auth::check_wrapped(&[&unlock.wrapped_account_key])?;
+    }
     let mut transaction = state.pool.begin().await?;
-    sqlx::query("INSERT INTO passkeys (id, account_id, name, credential) VALUES ($1, $2, $3, $4)")
-        .bind(Uuid::new_v4())
-        .bind(account.id)
-        .bind(name)
-        .bind(serde_json::to_string(&passkey).map_err(|_| ApiError::Internal)?)
-        .execute(&mut *transaction)
-        .await?;
+    sqlx::query(
+        "INSERT INTO passkeys (id, account_id, name, credential, wrapped_account_key)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(account.id)
+    .bind(name)
+    .bind(serde_json::to_string(&passkey).map_err(|_| ApiError::Internal)?)
+    .bind(
+        body.unlock
+            .as_ref()
+            .map(|unlock| &unlock.wrapped_account_key.0),
+    )
+    .execute(&mut *transaction)
+    .await?;
+    // Locks the account, so that its key cannot be replaced in between.
     let (token, codes) = factors_changed(&mut transaction, &account).await?;
+    if let Some(unlock) = &body.unlock {
+        let version: i64 =
+            sqlx::query_scalar("SELECT key_version::bigint FROM accounts WHERE id = $1")
+                .bind(account.id)
+                .fetch_one(&mut *transaction)
+                .await?;
+        if version != i64::from(unlock.key_version) {
+            return Err(ApiError::Conflict);
+        }
+    }
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM passkeys WHERE account_id = $1")
         .bind(account.id)
         .fetch_one(&mut *transaction)

@@ -16,10 +16,10 @@ if (read('git', 'status', '--porcelain')) throw new Error('Commit all changes fi
 const commit = read('git', 'rev-parse', 'HEAD');
 const [, version] = /^version = "([\w.-]+)"$/m.exec(readFileSync('Cargo.toml', 'utf8'));
 const versionOf = (file) => JSON.parse(readFileSync(file, 'utf8')).version;
-// Stores accept numbers only.
-const numbers = version.split('-')[0];
+// Stores accept numbers only, and each one once: prereleases must not use the final one.
+const numbers = version.startsWith('1.0.0-') ? /^0\.99\.\d+$/ : version.split('-')[0];
 const extension = versionOf('apps/browser-extension/package.json');
-if (extension !== numbers) {
+if (!(numbers instanceof RegExp ? numbers.test(extension) : extension === numbers)) {
   throw new Error(`the extension has version ${extension} instead of ${numbers}`);
 }
 if (!readFileSync('CHANGELOG.md', 'utf8').includes(`## ${version}`)) {

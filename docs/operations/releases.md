@@ -4,13 +4,13 @@ Every release is a prerelease as long as there was no external review, and none 
 
 ## Publish
 
-1. Set the version in `Cargo.toml` and `apps/desktop/src-tauri/Cargo.toml` (for example `0.10.0-alpha.1`) and in `apps/browser-extension/package.json` (numbers only, `0.10.0`). Give the changelog a section for it.
+1. Set the version in `Cargo.toml` and `apps/desktop/src-tauri/Cargo.toml` (for example `1.0.0-alpha.1`) and in `apps/browser-extension/package.json` (numbers only: `0.99.1`, `0.99.2` and so on for prereleases of 1.0.0, which itself gets `1.0.0`). Give the changelog a section for it.
 2. Merge into `main` and wait for CI. Then start the workflow *Release* by hand: it builds everything, publishes nothing and keeps the files for a week. A published tag can neither be moved nor deleted.
 3. Test backup, update and restore from the previous version.
 4. Tag that commit and push the tag:
 
    ```sh
-   git tag v0.10.0-alpha.1 && git push origin v0.10.0-alpha.1
+   git tag v1.0.0-alpha.1 && git push origin v1.0.0-alpha.1
    ```
 
 The [workflow](../../.github/workflows/release.yml) stops unless the versions match and the commit is on `main` with green CI. It then publishes:
@@ -23,7 +23,7 @@ The [workflow](../../.github/workflows/release.yml) stops unless the versions ma
 
 The text of the release comes from the [changelog](../../CHANGELOG.md) and [release-notes.mjs](../../scripts/release-notes.mjs). A trial shows it in the summary of the run.
 
-Browser stores need a higher number for every upload, so raise the extension version when a second prerelease goes there.
+Browser stores need a higher number for every upload, so raise the extension version with each prerelease.
 
 Files and image get an [attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations): proof that this workflow built them from this commit. It says nothing about whether the source is safe. Check it with
 

@@ -1,7 +1,7 @@
 //! Signing in through an identity provider of a company, with OpenID Connect or a directory.
 //!
-//! It only proves who somebody is. The vault still opens with the master password alone,
-//! because no provider may hold a key. See ADR 0010 and ADR 0011.
+//! It only proves who somebody is. The vault still needs the master password or a passkey,
+//! because no provider may hold a key. See ADR 0010, ADR 0011 and ADR 0024.
 
 use std::{
     collections::HashMap,
@@ -887,6 +887,8 @@ pub(crate) async fn result(
     let proven = proven(&state, &headers).ok_or(ApiError::AttemptExpired)?;
     let row = sqlx::query(
         "SELECT p.name, p.registers, a.email,
+            EXISTS (SELECT 1 FROM passkeys k WHERE k.account_id = a.id
+                AND wrapped_account_key IS NOT NULL) AS passkey,
             EXISTS (SELECT 1 FROM accounts WHERE email = $3) AS taken
          FROM identity_providers p
          LEFT JOIN identities i ON i.provider_id = p.id AND i.subject = $2
@@ -908,7 +910,25 @@ pub(crate) async fn result(
         email: linked.unwrap_or(proven.email),
         registered,
         registers: !registered && row.try_get("registers")?,
+        passkey: row.try_get("passkey")?,
     }))
+}
+
+/// The account that is linked with an identity, as long as the provider stays the same.
+pub(crate) async fn linked(
+    connection: &mut PgConnection,
+    proven: &Proven,
+) -> Result<Option<Uuid>, ApiError> {
+    Ok(sqlx::query_scalar(
+        "SELECT account_id FROM identities i JOIN identity_providers p ON p.id = i.provider_id
+         WHERE provider_id = $1 AND subject = $2 AND enabled AND issuer = $3 AND client_id = $4",
+    )
+    .bind(proven.provider)
+    .bind(&proven.subject)
+    .bind(&proven.issuer)
+    .bind(&proven.client_id)
+    .fetch_optional(connection)
+    .await?)
 }
 
 /// Whether the person at the provider and the account belong together. Called after the
@@ -919,16 +939,7 @@ async fn belongs(
     proven: &Proven,
     account: Uuid,
 ) -> Result<bool, ApiError> {
-    let linked: Option<Uuid> = sqlx::query_scalar(
-        "SELECT account_id FROM identities i JOIN identity_providers p ON p.id = i.provider_id
-         WHERE provider_id = $1 AND subject = $2 AND enabled AND issuer = $3 AND client_id = $4",
-    )
-    .bind(proven.provider)
-    .bind(&proven.subject)
-    .bind(&proven.issuer)
-    .bind(&proven.client_id)
-    .fetch_optional(&mut *connection)
-    .await?;
+    let linked = linked(&mut *connection, proven).await?;
     if let Some(linked) = linked {
         return Ok(linked == account);
     }

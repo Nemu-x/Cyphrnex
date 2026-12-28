@@ -4,6 +4,8 @@ Status: **accepted** within the approved roadmap, 2026-12-26. Reversible except 
 
 ## Decision
 
+Amended on 2026-12-29 by [ADR 0024](0024-company-accounts-without-a-master-password.md): a passkey can also open the vault and confirm sensitive changes.
+
 1. **A second factor protects the sign-in, not the encryption.** It is checked by the server after OPAQUE has verified the master password. Until then the server releases no key material and no records. It does not help against someone who holds the database *and* the server secret.
 2. **Factors:** authenticator apps (TOTP, RFC 6238), any number of passkeys, and ten single-use backup codes with 80 random bits each. Passkeys require user verification, so holding a device is not enough. Email and SMS codes are left out: they are weaker, and email is not required to run Cyphrnex.
 3. **Administrators always need one**, others if a rule says so. Whoever lacks a required factor can only set one up; everything else is denied on the server.

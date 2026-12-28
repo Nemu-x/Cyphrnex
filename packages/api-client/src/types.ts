@@ -719,7 +719,14 @@ export interface Administration {
 /** Times are seconds since 1970. */
 export interface SecurityOverview {
   totp: boolean;
-  passkeys: { id: string; name: string; createdAt: number; lastUsedAt: number | null }[];
+  passkeys: {
+    id: string;
+    name: string;
+    createdAt: number;
+    lastUsedAt: number | null;
+    /** Whether it opens the vault, instead of only being a second factor. */
+    unlocks: boolean;
+  }[];
   /** Number of unused codes. */
   backupCodes: number;
   sessions: {
@@ -764,6 +771,9 @@ export interface AccountSecurity {
   removeTotp(): Promise<void>;
   /** Returns new backup codes, or none if there are some already. */
   addPasskey(name: string): Promise<string[]>;
+  /** Whether a passkey can replace the master password in `confirm` in this browser. */
+  canConfirmWithPasskey(): Promise<boolean>;
+  confirmWithPasskey(): Promise<void>;
   removePasskey(id: string): Promise<void>;
   renewBackupCodes(): Promise<string[]>;
   /** Connects the browser extension. Works once, for five minutes. */
@@ -888,6 +898,9 @@ export interface LockedVault {
   readonly email: string;
   /** Needs the master password only. Fails with `unauthenticated` when the session is over. */
   unlock(password: string): Promise<OpenVault>;
+  /** Whether a passkey of the account opens it in this browser. */
+  canUsePasskey(): Promise<boolean>;
+  unlockWithPasskey(): Promise<OpenVault>;
   signOut(): Promise<void>;
 }
 
@@ -1001,6 +1014,8 @@ export interface ProvenIdentity {
   registered: boolean;
   /** An account can be created without an invitation. */
   registers: boolean;
+  /** Whether `signInWithPasskey` can open the vault in this browser. */
+  passkey: boolean;
 }
 
 export interface Accounts {
@@ -1027,6 +1042,8 @@ export interface Accounts {
     /** From the web vault, instead of the second factor and the company account. */
     connectionCode?: string,
   ): Promise<{ vault: OpenVault } | { secondFactor: SecondFactor }>;
+  /** After the company vouched for the person. Needs no master password. */
+  signInWithPasskey(): Promise<OpenVault>;
   register(input: {
     email: string;
     /** Setup code of the server for the first account, later a personal invitation. */

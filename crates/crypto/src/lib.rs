@@ -22,8 +22,8 @@ mod recovery;
 mod sealed;
 
 pub use account::{
-    unwrap_account_key, unwrap_account_key_with_recovery, wrap_account_key,
-    wrap_account_key_for_recovery,
+    unwrap_account_key, unwrap_account_key_with_passkey, unwrap_account_key_with_recovery,
+    wrap_account_key, wrap_account_key_for_passkey, wrap_account_key_for_recovery,
 };
 pub use collection::{
     SealedCollectionKey, decrypt_collection_name, encrypt_collection_name, unwrap_personal_key,
@@ -36,7 +36,7 @@ pub use corporate::{
 };
 pub use error::CryptoError;
 pub use identity::{SealingKeyPair, SealingPublicKey, SigningKeyPair, SigningPublicKey};
-pub use keys::{AccountKey, CollectionKey, RecoveryKey, UnlockKey};
+pub use keys::{AccountKey, CollectionKey, PasskeyKey, RecoveryKey, UnlockKey};
 pub use organization::{
     Identity, InvitationSecret, management_context, pin_organization, pinned_organization,
     unwrap_organization_key, wrap_organization_key,

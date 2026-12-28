@@ -7,9 +7,9 @@ Status: **implemented**, except trusted devices, see the [implementation status]
 Two separate steps, always:
 
 1. **Sign in** proves identity to the server: local password, OIDC or LDAP, plus a second factor ([ADR 0007](../adr/0007-second-factors-and-sessions.md)). The result is a session that may fetch ciphertext.
-2. **Unlock** produces keys on the device, from the master password. The server cannot perform or observe it.
+2. **Unlock** produces keys on the device, from the master password or from what a passkey computes ([ADR 0024](../adr/0024-company-accounts-without-a-master-password.md)). The server cannot perform or observe it.
 
-SSO therefore never unlocks a vault by itself. Unlocking without a master password, for example through trusted devices or WebAuthn PRF, needs its own ADR.
+SSO therefore never unlocks a vault by itself. Trusted devices need their own ADR.
 
 LDAP has a particular weakness: the server sees the directory password. The master password must be different from it, and the interface has to say so.
 

@@ -9,10 +9,10 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use cyphrnex_protocol::{
-    AccountKeys, Bytes, LoginChallenge, LoginFinish, LoginResult, LoginStart, PasswordCredential,
-    RecoverAccount, RecoverChallenge, RecoverFinish, RecoverLookup, RecoverStart,
-    RecoveryCredential, RegisterFinish, RegisterStart, RegistrationChallenge, SecondFactorFinish,
-    Session, SessionOwner, normalize_email,
+    AccountKeys, Bytes, LoginChallenge, LoginFinish, LoginResult, LoginStart, PasskeyAnswer,
+    PasskeyChallenge, PasswordCredential, RecoverAccount, RecoverChallenge, RecoverFinish,
+    RecoverLookup, RecoverStart, RecoveryCredential, RegisterFinish, RegisterStart,
+    RegistrationChallenge, SecondFactorFinish, Session, SessionOwner, normalize_email,
     password::{KdfParams, ServerSignIn, registration_record},
 };
 use sha2::{Digest, Sha256};
@@ -29,7 +29,7 @@ use crate::{
     factors::{self, PendingFactor},
     limits::{Attempts, Limiter},
     policies, rotation,
-    session::{self, ConfirmedAccount, CurrentAccount},
+    session::{self, ConfirmedAccount, CurrentAccount, NewToken},
     vault::unsigned,
 };
 
@@ -41,6 +41,8 @@ const MAX_PER_ACCOUNT: u32 = 50;
 /// Wrong second factors within [`WINDOW`] for one account from anywhere. Only someone
 /// who knows the password can cause them.
 const MAX_SECOND_FACTORS: u32 = 10;
+/// Wrong passkeys within [`WINDOW`], after the company account was proven or within a session.
+const MAX_PASSKEYS: u32 = 10;
 const WINDOW: Duration = Duration::from_secs(15 * 60);
 /// An encrypted key: format, nonce, key and tag.
 const WRAPPED_KEY_LEN: usize = 73;
@@ -54,6 +56,9 @@ pub(crate) struct AuthState {
     limiter: Limiter,
     /// Separate, so that strangers can never fill it.
     second_factor_limiter: Limiter,
+    /// Separate again: a company account alone must not stop anybody who knows the master
+    /// password.
+    passkey_limiter: Limiter,
 }
 
 struct PendingRegistration {
@@ -98,6 +103,7 @@ impl Default for AuthState {
             second_factors: Attempts::new(Duration::from_secs(5 * 60)),
             limiter: Limiter::new(WINDOW),
             second_factor_limiter: Limiter::new(WINDOW),
+            passkey_limiter: Limiter::new(WINDOW),
         }
     }
 }
@@ -398,7 +404,8 @@ pub(crate) async fn login_finish(
         };
         return Ok(Json(result).into_response());
     }
-    let response = open_session(&mut transaction, credentials.account, &headers, None).await?;
+    let response =
+        open_session(&mut transaction, credentials.account, &headers, None, None).await?;
     transaction.commit().await?;
     company::used(&state, &headers);
     company::follow_groups(&state, proven.as_ref(), credentials.account).await;
@@ -432,7 +439,7 @@ async fn connect(
         .detail(&session::describe(headers))
         .record(&mut transaction)
         .await?;
-    let response = open_session(&mut transaction, account, headers, since).await?;
+    let response = open_session(&mut transaction, account, headers, since, None).await?;
     transaction.commit().await?;
     limiter.forgive(&subject);
     Ok(response)
@@ -474,7 +481,8 @@ pub(crate) async fn second_factor(
     if let Err(error) = company::check(&mut transaction, proven.as_ref(), account).await {
         return Err(refused_by_company(&state, transaction, account, error).await);
     }
-    let response = open_session(&mut transaction, credentials.account, &headers, None).await?;
+    let response =
+        open_session(&mut transaction, credentials.account, &headers, None, None).await?;
     transaction.commit().await?;
     company::used(&state, &headers);
     company::follow_groups(&state, proven.as_ref(), credentials.account).await;
@@ -522,6 +530,126 @@ async fn check_credentials(
     }
 }
 
+async fn current_credentials(
+    connection: &mut PgConnection,
+    account: Uuid,
+) -> Result<Credentials, ApiError> {
+    let version = sqlx::query_scalar("SELECT credentials_version FROM accounts WHERE id = $1")
+        .bind(account)
+        .fetch_one(connection)
+        .await?;
+    Ok(Credentials { account, version })
+}
+
+/// Asks for a passkey to open the vault of a session that was locked.
+pub(crate) async fn unlock_start(
+    State(state): State<AppState>,
+    account: CurrentAccount,
+) -> Result<Json<PasskeyChallenge>, ApiError> {
+    let mut connection = state.pool.acquire().await?;
+    let credentials = current_credentials(&mut connection, account.id).await?;
+    factors::ask_to_unlock(&state, &mut connection, credentials, Some(account.session))
+        .await
+        .map(Json)
+}
+
+/// Opens it. A passkey asks for a finger, a face or a PIN on a device that the person holds, so
+/// this confirms the session like the master password does.
+pub(crate) async fn unlock_finish(
+    State(state): State<AppState>,
+    account: CurrentAccount,
+    Json(body): Json<PasskeyAnswer>,
+) -> Result<(NewToken, Json<Session>), ApiError> {
+    let (mut transaction, wrapped) =
+        check_passkey(&state, &body, account.id, Some(account.session)).await?;
+    sqlx::query("UPDATE sessions SET confirmed_at = now() WHERE id = $1")
+        .bind(account.session)
+        .execute(&mut *transaction)
+        .await?;
+    let token = account.replace_token(&mut transaction).await?;
+    let mut session = describe_session(&mut transaction, account.id).await?;
+    session.wrapped_account_key = wrapped;
+    transaction.commit().await?;
+    Ok((token, Json(session)))
+}
+
+/// Asks for a passkey instead of the master password. Only for somebody who has just proven
+/// the company account that is linked: nobody else learns whether there are passkeys.
+pub(crate) async fn passkey_start(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<PasskeyChallenge>, ApiError> {
+    let proven = company::proven(&state, &headers).ok_or(ApiError::AttemptExpired)?;
+    let mut connection = state.pool.acquire().await?;
+    let account = company::linked(&mut connection, &proven)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let credentials = current_credentials(&mut connection, account).await?;
+    factors::ask_to_unlock(&state, &mut connection, credentials, None)
+        .await
+        .map(Json)
+}
+
+/// Signs in with the company account and a passkey: something the company vouches for, and a
+/// device with a finger, a face or a PIN.
+pub(crate) async fn passkey_finish(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<PasskeyAnswer>,
+) -> Result<Response, ApiError> {
+    let proven = company::proven(&state, &headers).ok_or(ApiError::AttemptExpired)?;
+    let account = company::linked(&mut *state.pool.acquire().await?, &proven)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let (mut transaction, wrapped) = check_passkey(&state, &body, account, None).await?;
+    // Asked again: the link may have been removed since.
+    if company::linked(&mut transaction, &proven).await? != Some(account) {
+        return Err(ApiError::AttemptExpired);
+    }
+    let response = open_session(&mut transaction, account, &headers, None, Some(wrapped)).await?;
+    transaction.commit().await?;
+    company::used(&state, &headers);
+    company::follow_groups(&state, Some(&proven), account).await;
+    Ok(response)
+}
+
+/// Checks a passkey that opens the vault. Each question can be answered once, and only where
+/// it was asked.
+async fn check_passkey(
+    state: &AppState,
+    body: &PasskeyAnswer,
+    account: Uuid,
+    session: Option<Uuid>,
+) -> Result<(sqlx::Transaction<'static, sqlx::Postgres>, Bytes), ApiError> {
+    let pending = state
+        .factors
+        .unlocks
+        .take(body.attempt)
+        .filter(|pending| pending.credentials.account == account && pending.session == session)
+        .ok_or(ApiError::AttemptExpired)?;
+    let subject = session.map_or_else(
+        || format!("company:{account}"),
+        |session| format!("session:{session}"),
+    );
+    let limiter = &state.auth.passkey_limiter;
+    if !limiter.allow(&subject, MAX_PASSKEYS) {
+        tracing::warn!(%account, "too many passkeys");
+        return Err(ApiError::TooManyAttempts);
+    }
+    let mut transaction = state.pool.begin().await?;
+    check_credentials(&mut transaction, pending.credentials).await?;
+    let Some(wrapped) = factors::unlocked(state, &mut transaction, &pending, body).await? else {
+        tracing::warn!(%account, "wrong passkey");
+        Event::by(account, Kind::WrongPasskey)
+            .record(&mut transaction)
+            .await?;
+        transaction.commit().await?;
+        return Err(ApiError::WrongCode);
+    };
+    limiter.forgive(&subject);
+    Ok((transaction, wrapped))
+}
+
 /// Who is signed in here, or nobody. For a page that was loaded again: it lost the keys, but
 /// the session still exists. Tells nothing else, because the master password is not proven.
 pub(crate) async fn owner(
@@ -533,15 +661,23 @@ pub(crate) async fn owner(
         Err(ApiError::Unauthenticated) => return Ok(Json(None)),
         Err(error) => return Err(error),
     };
-    let email = sqlx::query_scalar("SELECT email FROM accounts WHERE id = $1")
-        .bind(account)
-        .fetch_one(&state.pool)
-        .await?;
-    Ok(Json(Some(SessionOwner { account, email })))
+    let row = sqlx::query(
+        "SELECT email, EXISTS (SELECT 1 FROM passkeys WHERE account_id = $1
+            AND wrapped_account_key IS NOT NULL) AS passkey
+         FROM accounts WHERE id = $1",
+    )
+    .bind(account)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(Json(Some(SessionOwner {
+        account,
+        email: row.try_get("email")?,
+        passkey: row.try_get("passkey")?,
+    })))
 }
 
 /// The same that a sign-in returns, for opening the vault again within a session. Like
-/// there, only after the master password was proven.
+/// there, only after the master password or a passkey was proven.
 pub(crate) async fn reopen(
     State(state): State<AppState>,
     account: ConfirmedAccount,
@@ -582,8 +718,12 @@ async fn open_session(
     account: Uuid,
     headers: &HeaderMap,
     since: Option<i64>,
+    passkey: Option<Bytes>,
 ) -> Result<Response, ApiError> {
     let mut session = describe_session(&mut *connection, account).await?;
+    if let Some(wrapped) = passkey {
+        session.wrapped_account_key = wrapped;
+    }
     let token = session::create(&mut *connection, account, headers, since).await?;
     Event::by(account, Kind::SignedIn)
         .detail(&session::describe(headers))

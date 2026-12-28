@@ -141,6 +141,54 @@ function serverCommand(...command) {
   compose('cyphrnex-test', ['exec', '--no-TTY', 'cyphrnex', 'cyphrnex-server', ...command]);
 }
 
+/**
+ * Gives the page a synthetic device for passkeys, like Windows Hello. `leaked` tells which of
+ * the secrets it computed for the page were in a request.
+ */
+export async function addAuthenticator(page) {
+  const session = await page.context().newCDPSession(page);
+  await session.send('WebAuthn.enable');
+  const { authenticatorId } = await session.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      ctap2Version: 'ctap2_1',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      hasPrf: true,
+    },
+  });
+  const sent = [];
+  page.on('request', (request) =>
+    sent.push(request.url() + JSON.stringify(request.headers()) + (request.postData() ?? '')),
+  );
+  const secrets = new Set();
+  await page.exposeFunction('computedSecret', (secret) => secrets.add(secret));
+  const watch = () => {
+    const usual = globalThis.PublicKeyCredential.prototype.getClientExtensionResults;
+    globalThis.PublicKeyCredential.prototype.getClientExtensionResults = function () {
+      const results = usual.call(this);
+      const first = results.prf?.results?.first;
+      if (first) globalThis.computedSecret(Array.from(new Uint8Array(first)).join());
+      return results;
+    };
+  };
+  await page.addInitScript(watch);
+  await page.evaluate(watch);
+  return {
+    verify: (isUserVerified) =>
+      session.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified }),
+    secrets,
+    leaked: () =>
+      [...secrets].filter((secret) => {
+        const bytes = Buffer.from(secret.split(',').map(Number));
+        const forms = [secret, ...['base64', 'base64url', 'hex'].map((as) => bytes.toString(as))];
+        return forms.some((form) => sent.some((text) => text.includes(form.replace(/=+$/, ''))));
+      }),
+  };
+}
+
 /** After locking or loading the page again, while the session still exists. */
 export async function unlock(page, secret = password) {
   await page.getByRole('button', { name: 'Unlock', exact: true }).waitFor();

@@ -27,6 +27,8 @@ const PUBLIC: &[&str] = &[
     "POST /api/auth/login/finish",
     "POST /api/auth/login/second-factor",
     "POST /api/auth/login/start",
+    "POST /api/auth/passkey/finish",
+    "POST /api/auth/passkey/start",
     "POST /api/auth/recover/finish",
     "POST /api/auth/recover/lookup",
     "POST /api/auth/recover/start",

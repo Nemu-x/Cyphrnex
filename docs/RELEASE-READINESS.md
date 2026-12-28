@@ -1,6 +1,6 @@
 # Release readiness
 
-What has to be true before `1.0.0-beta.1`. Earlier versions like `0.10.0-alpha.1` are published to be tried, not because this list is complete. Updated with every milestone, last on 2026-12-28 during 0.10. **Nothing is published without the approval of the owner.**
+What has to be true before `1.0.0-beta.1`. Earlier versions like `1.0.0-alpha.1` are published to be tried, not because this list is complete. Updated with every milestone, last on 2026-12-28 during 0.10. **Nothing is published without the approval of the owner.**
 
 | Requirement | State |
 | --- | --- |

@@ -29,7 +29,12 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\([0-9A-Za-z.-]*\)"$/\1/p' Cargo.toml)
           grep -qx "version = \"$version\"" apps/desktop/src-tauri/Cargo.toml
-          test "$(jq -r .version apps/browser-extension/package.json)" = "${version%%-*}"
+          extension=$(jq -r .version apps/browser-extension/package.json)
+          # Stores accept a number once, so prereleases must not use the one of the final version.
+          case "$version" in
+            1.0.0-*) [[ "$extension" =~ ^0\.99\.[0-9]+$ ]] ;;
+            *) test "$extension" = "${version%%-*}" ;;
+          esac
           grep -q "^## $version" CHANGELOG.md
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Compare the tag, and require a commit on main that passed CI

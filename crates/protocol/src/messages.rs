@@ -350,6 +350,32 @@ messages! {
         registered: bool,
         /// Whether an account can be created without an invitation.
         registers: bool,
+        /// Whether a passkey of the account opens its vault.
+        passkey: bool,
+    }
+
+    /// Asks for a passkey that opens the vault.
+    PasskeyChallenge {
+        /// Identifies this attempt.
+        attempt: Uuid,
+        /// Request options for `navigator.credentials.get`.
+        options: Value,
+    }
+
+    /// Answers [`PasskeyChallenge`].
+    PasskeyAnswer {
+        /// From [`PasskeyChallenge`].
+        attempt: Uuid,
+        /// The credential from `navigator.credentials.get`, without what `prf` returned.
+        passkey: Value,
+    }
+
+    /// The account key, encrypted for one passkey.
+    PasskeyKey {
+        /// Version of the account key.
+        key_version: u32,
+        /// Opened with a key that only the passkey can compute.
+        wrapped_account_key: Bytes,
     }
 
     /// Name and password for a directory. This password is not the master password.
@@ -706,6 +732,8 @@ messages! {
         created_at: i64,
         /// Unix time.
         last_used_at: Option<i64>,
+        /// Whether it opens the vault, instead of only being a second factor.
+        unlocks: bool,
     }
 
     /// Whose session a page finds after it was loaded again.
@@ -715,6 +743,8 @@ messages! {
         account: Uuid,
         /// Its email address.
         email: String,
+        /// Whether a passkey opens the vault.
+        passkey: bool,
     }
 
     /// An active session.
@@ -763,8 +793,10 @@ messages! {
         attempt: Uuid,
         /// Name chosen by the person.
         name: String,
-        /// The credential from `navigator.credentials.create`.
+        /// The credential from `navigator.credentials.create`, without what `prf` returned.
         credential: Value,
+        /// If the passkey shall also open the vault.
+        unlock: Option<PasskeyKey>,
     }
 
     /// New backup codes. Empty if the earlier ones stay valid.

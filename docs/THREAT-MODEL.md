@@ -5,7 +5,7 @@ Status: 2026-12-27, for the planned system. Controls for SAML and signed release
 ## What we protect
 
 1. Record contents, TOTP secrets, recovery codes and attachments
-2. Keys: master password, account keys, collection keys
+2. Keys: master password, output of passkeys, account keys, collection keys
 3. Access rights: who can read, change and share what
 4. Metadata: titles, URLs, who shares with whom
 5. Server secrets: TLS keys, DNS tokens, SMTP and identity provider credentials
@@ -36,9 +36,10 @@ Within the device, there are two further boundaries. The extension: web pages an
 | Trustee of an organization | Read records of others, take them away | Approvals of other trustees, one collection, limited time, second factor, notice to the person, event log. No personal vault, no export, no erasing, no workspace of their own as target | **One who also controls the server**, for records of the organization. Copying what they read |
 | Holder of an invitation link | Join in place of the invited person | Works once, for seven days, only for the invited address, shown only once | Whoever has both the link and the server can join under a false key |
 | Compromised server or administrator | Read vaults | Ciphertext-only storage, authenticated public keys, signed desktop and extension releases | **Serving malicious web code that captures the master password** |
-| Identity provider, or someone who controls it | Take over accounts | Proves identity only, the master password stays necessary, links by subject instead of address, listed domains | Creating new accounts if allowed, locking out everyone except administrators. Taking people out of linked groups. **Reading what a group reads whose link adds people without confirmation**, with the account of any member of the organization, see [ADR 0022](adr/0022-groups-of-directories.md) |
+| Identity provider, or someone who controls it | Take over accounts | Proves identity only, the master password or a passkey stays necessary, links by subject instead of address, listed domains | Creating new accounts if allowed, locking out everyone except administrators. Taking people out of linked groups. **Reading what a group reads whose link adds people without confirmation**, with the account of any member of the organization, see [ADR 0022](adr/0022-groups-of-directories.md) |
 | Compromised server with a connected directory | Collect company passwords | Encrypted connections, nothing stored or logged, OpenID Connect recommended instead | **Reading the directory passwords that people type while it is compromised** |
 | Colleague with a stolen master password | Sign in as somebody else | With a required company account: the identity must belong to the account | Without that rule, only the second factor helps |
+| Thief of a device with a passkey | Open the vault | Fingerprint, face or PIN for each use, company account or running session in addition, limited attempts, passkeys can be removed one by one | Whoever knows the PIN and the company password. Another application under the same host name or a subdomain, together with a stolen database. **Synchronized passkeys are as safe as the account they are synchronized with** |
 | Script injection (XSS) | Steal an unlocked vault | Strict CSP with Trusted Types, no raw HTML, no third-party scripts, isolated page, short unlock time | Full access to an unlocked vault if it succeeds |
 | Script injection into the desktop application | Control the computer, send away an open vault | The same policy, no code from the server, no network, no files, no other pages, ten narrow commands | Reading an open vault, and sending it away by choosing another server |
 | Malicious website | Trigger autofill, forge requests, get itself added to a record | Exact origin matching, user action before filling, a question with both addresses before a website is added, no permanent script in pages, SameSite cookies and CSRF checks, no framing | User deceived into copying manually or into confirming a wrong address |

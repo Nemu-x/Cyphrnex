@@ -8,6 +8,8 @@ Companies want to use the accounts they have, for example in Microsoft Entra ID,
 
 ## Decision
 
+Amended on 2026-12-29 by [ADR 0024](0024-company-accounts-without-a-master-password.md): after a linked identity was proven, a passkey can replace the master password.
+
 1. **A provider proves an identity and nothing else.** It opens no vault and creates no session. With the rule "company account required", a sign-in needs the provider *and* the master password, and the second factor if there is one.
 2. **OpenID Connect with the authorization code flow**, PKCE, state and nonce, through the library `openidconnect`. Only asymmetric signatures are accepted. Providers need HTTPS, except on the same machine. The server follows no redirects, checks every address before a request, and gives each provider a redirect address of its own, so that none can use the answers of another one.
 3. **An identity is the pair of provider and subject**, never an email address. The address is used once, to find the account that belongs to a new identity.

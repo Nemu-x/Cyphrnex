@@ -22,6 +22,7 @@ Random values come from the operating system or the browser's `crypto.getRandomV
 ```
 master password --OPAQUE + Argon2id--> export key --HKDF--> unlock key --.
 recovery code (160 random bits) --HKDF--> recovery key ------------------+--> each wraps the account key
+output of a passkey (WebAuthn prf, 32 bytes) --HKDF--> passkey key ------+
                                                                           |
 account key (random) --wraps--> X25519 and Ed25519 private keys <---------+
                      '--wraps--> personal vault key, which nothing else can open
@@ -50,11 +51,13 @@ A personal vault is a collection with a single member.
 | Identity | OPAQUE with the master password, then MFA | Identity provider, then MFA if configured |
 | Unlock | Same OPAQUE exchange provides the unlock key | Separate OPAQUE exchange with the master password |
 
-The server releases ciphertext only after OPAQUE has succeeded. A stolen corporate account alone therefore yields neither keys nor ciphertext to attack offline.
+The server releases ciphertext only after OPAQUE or a passkey has succeeded. A stolen corporate account alone therefore yields neither keys nor ciphertext to attack offline.
+
+**A passkey** can take the place of the second exchange, and of the master password when a locked vault is opened, see [ADR 0024](../adr/0024-company-accounts-without-a-master-password.md). The extension `prf` of WebAuthn computes 32 bytes that only this passkey can compute. HKDF derives a key from them for this purpose (36) and account, which wraps the account key (purpose 35). The input is the fixed text `cyphrnex/v1/unlock`. The server checks the passkey before it hands out the wrapped key, and never receives the output.
 
 **Changing the master password** registers a new OPAQUE record and rewraps the account key. Other sessions end, and attempts that started earlier fail. Data is not re-encrypted. If somebody may know the old password, the person can replace the keys in the same step.
 
-**Replacing the account key** creates a new account key, new keys for the personal vault and a new recovery code. The client encrypts the private keys and the remembered keys of organizations again. Each earlier vault key is encrypted with its successor, so older records stay readable without encrypting them again. The server accepts all of it or nothing, and ends every session. The two key pairs stay the same, because certificates and signatures refer to them, which [limits](../adr/0019-organization-recovery.md#limits) what this achieves.
+**Replacing the account key** creates a new account key, new keys for the personal vault and a new recovery code. The client encrypts the private keys and the remembered keys of organizations again. Each earlier vault key is encrypted with its successor, so older records stay readable without encrypting them again. The server accepts all of it or nothing, forgets the keys wrapped for passkeys, and ends every session. The two key pairs stay the same, because certificates and signatures refer to them, which [limits](../adr/0019-organization-recovery.md#limits) what this achieves.
 
 ### The server's OPAQUE secret
 
@@ -139,7 +142,7 @@ An export is a file in the format of [age](https://age-encryption.org/v1) with a
 
 - Keys exist only in the memory of the client core. Locking erases them. JavaScript receives single values on reveal or copy.
 - Version 1 keeps no vault data on the device after locking and needs a connection to unlock. Offline access gets its own design.
-- Unlocking by device key or biometrics is not included and gets its own ADR.
+- Keys kept on a device are not included and get their own ADR.
 
 ## Known limits
 

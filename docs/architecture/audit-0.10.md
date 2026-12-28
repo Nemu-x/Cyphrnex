@@ -77,3 +77,16 @@ Found on 2026-12-28 by the test of backups, after [locking no longer ended the s
 | Severity | Finding | Fix |
 | --- | --- | --- |
 | **Medium** | Backups contain the sessions of the moment. After restoring one, sessions worked again that had been ended meanwhile, for example because they were stolen, for up to twelve hours after they began and an hour after their last use before the backup. They could read encrypted data, not decrypt it | Restoring ends all sessions. Tested, the test failed before |
+
+## Passkeys that open the vault
+
+An automated review on 2026-12-29 read [the change](../adr/0024-company-accounts-without-a-master-password.md) before the merge. It ran nothing. It found no way to open a vault or to get a session without the passkey and the linked company account, or an existing session.
+
+| Severity | Finding | Fix |
+| --- | --- | --- |
+| **Medium** | Wrong passkeys counted together with wrong second factors. Whoever controlled only the company account could stop the owner from signing in with the master password, administrators too | Counted separately. Tested |
+| Low | The email about a wrong passkey said that somebody knows the master password, gave the wrong advice, and could take the place of a true warning for an hour | An event and a text of its own. Tested |
+| Low | After an error, the secret of the passkey stayed in memory until the browser cleaned up | Erased in every case, except for a copy that some browsers make, see the decision |
+| Low | Other applications under the same host name or its subdomains can ask for the same secret | Cannot be changed. Documented for operators and in the threat model |
+| Low | Several texts still said that only the master password opens a vault | Corrected |
+| Low, not security | Found by the browser tests: after changing the master password, or opening the vault with a passkey, a locked vault did not open with the master password until signing out | The keys are asked for again each time. Tested, the test failed before |

@@ -129,6 +129,25 @@ impl SignIn {
     }
 }
 
+/// Reads what the `prf` extension of a passkey returned.
+fn prf_output(secret: Vec<u8>) -> Result<Zeroizing<[u8; 32]>> {
+    let secret = Zeroizing::new(secret);
+    let mut output = Zeroizing::new([0; 32]);
+    if secret.len() != output.len() {
+        return Err(internal());
+    }
+    output.copy_from_slice(&secret);
+    Ok(output)
+}
+
+/// Opens the vault with a passkey and the session the server returned for it.
+#[wasm_bindgen(js_name = openWithPasskey)]
+pub fn open_with_passkey(secret: Vec<u8>, session: &str) -> Result<Vault> {
+    cyphrnex_client::open_with_passkey(&*prf_output(secret)?, &read(session)?)
+        .map(Vault)
+        .map_err(to_js)
+}
+
 /// Setting a new master password with a recovery code.
 #[wasm_bindgen]
 pub struct Recovery {
@@ -278,6 +297,13 @@ impl Vault {
             message: write(&message)?,
             recovery_code: None,
         })
+    }
+
+    /// Encrypts the account key for a passkey.
+    #[wasm_bindgen(js_name = wrapForPasskey)]
+    pub fn wrap_for_passkey(&self, secret: Vec<u8>) -> Result<String> {
+        let key = cyphrnex_client::wrap_for_passkey(&self.0, &*prf_output(secret)?);
+        write(&key.map_err(to_js)?)
     }
 
     /// Creates a new recovery code.

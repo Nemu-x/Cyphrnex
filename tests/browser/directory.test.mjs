@@ -9,8 +9,17 @@ import { chromium } from 'playwright-core';
 
 // This test has a server of its own, because it needs another certificate authority.
 process.env.CYPHRNEX_URL = 'http://localhost:8093';
-const { administer, collectProblems, compose, createAccount, networkSettled, signIn, url } =
-  await import('./helpers.mjs');
+const {
+  addAuthenticator,
+  administer,
+  collectProblems,
+  compose,
+  createAccount,
+  leave,
+  networkSettled,
+  signIn,
+  url,
+} = await import('./helpers.mjs');
 
 const server = 'cyphrnex-test-company';
 const directory = 'cyphrnex-test-directory';
@@ -122,17 +131,35 @@ test('people sign in with the password of a directory', { timeout: 120_000 }, as
   await t.test('an employee creates an account and signs in', async () => {
     const page = await open();
     const problems = collectProblems(page);
+    const prove = async () => {
+      await page.getByRole('button', { name: 'Continue with Example Ltd' }).click();
+      await page.getByLabel(/user name at the company/).fill('grace');
+      const secret = page.getByLabel('Password of the company account', { exact: true });
+      await secret.fill('synthetic directory password');
+      await screenshot(page, 'directory');
+      await page.getByRole('button', { name: 'Continue', exact: true }).click();
+      await page.getByText('Example Ltd confirmed you as grace@example.test.').waitFor();
+    };
     await page.goto(url);
-    await page.getByRole('button', { name: 'Continue with Example Ltd' }).click();
-    await page.getByLabel(/user name at the company/).fill('grace');
-    const secret = page.getByLabel('Password of the company account', { exact: true });
-    await secret.fill('synthetic directory password');
-    await screenshot(page, 'directory');
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.getByText('Example Ltd confirmed you as grace@example.test.').waitFor();
+    await prove();
     await createAccount(page, null);
     await signIn(page, 'grace@example.test');
     await page.getByText('Your vault is empty.').waitFor();
+
+    // From now on, the company account and a passkey are enough.
+    const device = await addAuthenticator(page);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByLabel('Name for a new passkey').fill('Synthetic laptop');
+    await page.getByRole('button', { name: 'Add passkey' }).click();
+    await page.getByRole('button', { name: 'I saved the codes' }).click();
+    await page.getByText('Passkey, opens the vault').waitFor();
+    await leave(page);
+    await prove();
+    await screenshot(page, 'company-passkey');
+    await page.getByRole('button', { name: 'Open the vault with a passkey' }).click();
+    await page.getByText('Your vault is empty.').waitFor();
+    assert.equal(device.secrets.size, 1);
+    assert.deepEqual(device.leaked(), []);
     assert.deepEqual(problems, []);
   });
 });

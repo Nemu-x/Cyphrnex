@@ -179,6 +179,9 @@ export function Welcome({ accounts, link, expired = false, onOpen }: Props) {
       ? 'welcome.invitationCode'
       : 'welcome.recoveryCode';
 
+  /** The company vouched for the person, and the passkey opens the vault. */
+  const byPasskey = identity?.passkey === true && identity.registered && mode === 'signIn';
+
   // Its answer comes back to a browser. The desktop application needs a code instead.
   const providers = !desktop && mode === 'signIn' && !identity ? (company?.providers ?? []) : [];
   const companyRule = company?.companySignInRequired === true && providers.length > 0;
@@ -349,17 +352,36 @@ export function Welcome({ accounts, link, expired = false, onOpen }: Props) {
           {identity && (
             <p role="note">
               {t(
-                identity.registered
-                  ? 'welcome.companyProven'
-                  : identity.registers
-                    ? 'welcome.companyRegister'
-                    : 'welcome.companyUnknown',
+                byPasskey
+                  ? 'welcome.companyPasskey'
+                  : identity.registered
+                    ? 'welcome.companyProven'
+                    : identity.registers
+                      ? 'welcome.companyRegister'
+                      : 'welcome.companyUnknown',
                 { name: identity.provider, email: identity.email },
               )}
             </p>
           )}
           {desktop && <p className="hint">{server}</p>}
           {status}
+          {byPasskey && (
+            <>
+              <button
+                type="button"
+                className="primary wide"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    onOpen(await accounts.signInWithPasskey());
+                  })
+                }
+              >
+                {t('welcome.passkey')}
+              </button>
+              <p className="hint">{t('welcome.passkeyElse')}</p>
+            </>
+          )}
           <div className="form-field">
             <label htmlFor={`${id}-email`}>{t('field.email')}</label>
             <input
@@ -401,7 +423,11 @@ export function Welcome({ accounts, link, expired = false, onOpen }: Props) {
             <ConnectionCodeField value={connectionCode} onChange={setConnectionCode} />
           )}
           {problem}
-          <button type="submit" className="primary wide" disabled={busy}>
+          <button
+            type="submit"
+            className={`${byPasskey ? 'secondary' : 'primary'} wide`}
+            disabled={busy}
+          >
             {t(busy ? 'common.working' : `welcome.${mode}Submit`)}
           </button>
         </form>

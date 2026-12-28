@@ -27,4 +27,4 @@ An ADR records one decision, the evidence behind it and its consequences. *Propo
 | [0021](0021-ownership-and-corporate-recovery.md) | Three kinds of ownership, trustees open collections and never personal vaults | Ordered by the owner, external review pending |
 | [0022](0022-groups-of-directories.md) | Groups follow those of a provider: leaving is automatic, joining only where allowed | Accepted, external review pending |
 | [0023](0023-sessions-of-the-web-vault.md) | Locking and loading the page again keep the session, not the keys | Accepted |
-| [0024](0024-company-accounts-without-a-master-password.md) | Company accounts without a separate master password | **Proposed**, needs the owner |
+| [0024](0024-company-accounts-without-a-master-password.md) | Opening the vault with a passkey instead of the master password | Accepted, step 1 implemented |

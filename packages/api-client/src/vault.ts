@@ -3,6 +3,7 @@ import {
   generatePassword,
   Invitation,
   loadClientCore,
+  openWithPasskey,
   passwordStrength,
   type Vault,
 } from '@cyphrnex/client-core';
@@ -11,7 +12,7 @@ import { createBulk } from './bulk.ts';
 import { errorCode, type ErrorCode } from './errors.ts';
 import { createFiles } from './files.ts';
 import { organization } from './organization.ts';
-import { accountSecurity, provePassword } from './security.ts';
+import { accountSecurity, hasPasskey, openPasskey, provePassword } from './security.ts';
 import type { Request, Send } from './send.ts';
 import { createTransfer } from './transfer.ts';
 import type {
@@ -39,31 +40,42 @@ const UPKEEP_ROUNDS = 4;
 
 /**
  * A vault without its keys, whose session still exists. `released` ends once the server has
- * forgotten the last confirmation, and `describe` returns the session after a new one.
+ * forgotten the last confirmation.
  */
 export function lockedVault(
   send: Send,
   email: string,
   released: Promise<unknown>,
-  describe: () => Promise<Session>,
+  web: boolean,
 ): LockedVault {
+  async function loaded(next: OpenVault) {
+    try {
+      if (!next.enrolmentRequired) await next.reload();
+    } catch (error) {
+      next.suspend();
+      throw error;
+    }
+    return next;
+  }
   return {
     email,
     async unlock(password) {
       await loadClientCore();
       // Otherwise it could take back the new confirmation.
       await released;
-      const next = await provePassword(send, email, password, async (proof) => {
-        const session = await describe();
-        return openVault(proof.open(JSON.stringify(session)), send, session);
-      });
-      try {
-        if (!next.enrolmentRequired) await next.reload();
-      } catch (error) {
-        next.suspend();
-        throw error;
-      }
-      return next;
+      return provePassword(send, email, password, async (proof) => {
+        // Asked for again: the master password may have been changed since the last time.
+        const session = JSON.parse(await send('GET', '/api/account/session')) as Session;
+        return openVault(proof.open(JSON.stringify(session)), send, session, web);
+      }).then(loaded);
+    },
+    canUsePasskey: () => hasPasskey(send, web),
+    async unlockWithPasskey() {
+      await loadClientCore();
+      await released;
+      return openPasskey(send, '/api/account/unlock', (secret, text) =>
+        openVault(openWithPasskey(secret, text), send, JSON.parse(text) as Session, web),
+      ).then(loaded);
     },
     async signOut() {
       await send('POST', '/api/auth/logout');
@@ -77,7 +89,8 @@ export function forgetConfirmation(send: Send) {
   return send('DELETE', '/api/account/confirm').catch(() => undefined);
 }
 
-export function openVault(vault: Vault, send: Send, session: Session): OpenVault {
+/** `web` is false for clients that are not at the address of the web vault. */
+export function openVault(vault: Vault, send: Send, session: Session, web: boolean): OpenVault {
   let rejected = 0;
   let suspicious: string[] = [];
   let upkeepError: ErrorCode | null = null;
@@ -146,7 +159,7 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
     email: vault.email,
     policies: session.policies,
     administration: session.administrator ? administration(send) : null,
-    security: accountSecurity(vault, send),
+    security: accountSecurity(vault, send, web),
     get enrolmentRequired() {
       return enrolmentRequired;
     },
@@ -256,13 +269,9 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
     suspend() {
       const { email } = vault;
       erase();
-      // Contains the keys only encrypted with the master password.
-      const kept: Session = { ...session, enrolmentRequired };
       // Whoever finds the token of a locked client must not change how the account is opened.
       const released = forgetConfirmation(send);
-      // Outdated: the sender knows the current one.
-      delete kept.token;
-      return lockedVault(send, email, released, () => Promise.resolve(kept));
+      return lockedVault(send, email, released, web);
     },
     async lock() {
       if (locked) return;

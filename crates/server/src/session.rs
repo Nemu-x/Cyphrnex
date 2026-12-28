@@ -32,8 +32,8 @@ pub(crate) struct CurrentAccount {
     wants_token: bool,
 }
 
-/// The account also proved recently that it knows the master password. Needed for
-/// every change of how the account is opened.
+/// The account also proved recently that it knows the master password, or has a passkey
+/// that opens the vault. Needed for every change of how the account is opened.
 pub(crate) struct ConfirmedAccount {
     pub(crate) id: Uuid,
     pub(crate) session: Uuid,

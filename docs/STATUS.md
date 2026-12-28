@@ -21,7 +21,7 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | Duties of security officers and auditors | yes | | |
 | Deleting accounts by administrators | yes | | |
 | Authenticator apps, backup codes | yes | | No real app |
-| Passkeys | Virtual ones in Chromium | | No real key or phone |
+| Passkeys | Virtual ones in Chromium | | No real key or phone. The extension that opens vaults was tried with Windows Hello in Chromium and Firefox, on a separate page |
 | Records, earlier versions, trash, security report, generator | yes | yes | |
 | Changing, moving, erasing several records at once | yes | | |
 | Search language, filters, own templates | yes | | |
@@ -56,7 +56,7 @@ Checked against source, database schema, requests and tests on 2026-12-27, for t
 | --- | --- |
 | Groups of Psono, files, links for people without an account | Groups are listed, not created. People get their rights directly. The others stay behind, see [migration](migration/psono.md#reading-the-rights) |
 | Groups of Active Directory and Entra ID | A group here can follow one there, see [ADR 0022](adr/0022-groups-of-directories.md). Tested with OpenLDAP and a synthetic provider only. Roles never follow, and there is no SCIM. Nothing stops and asks if very many people leave at once |
-| Company accounts without a separate master password | Missing. [Options and proposal](adr/0024-company-accounts-without-a-master-password.md), waits for the owner |
+| Company accounts without a master password | A passkey [replaces it every day](adr/0024-company-accounts-without-a-master-password.md) in the web vault. It still has to be chosen at the beginning, and cannot be removed |
 | Profile of the server during the first setup | It is chosen under **Admin → Rules**, not on the first page |
 | Recovery of a personal vault by a person of trust | Missing on purpose until it has a design. Only the recovery code helps |
 | Deleting the own account | Missing. An administrator does it |

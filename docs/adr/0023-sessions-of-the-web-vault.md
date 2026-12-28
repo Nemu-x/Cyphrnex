@@ -24,6 +24,6 @@ The extension and the desktop application already keep the session of a locked v
 
 ## Consequences
 
-- Whoever takes over an unlocked computer after the vault was locked finds a session. Without the master password, it shows the email address and encrypted data, and allows what the server accepts without a new confirmation, like moving records to the trash. It decrypts nothing. Before, this was only so while the vault was open.
+- Whoever takes over an unlocked computer after the vault was locked finds a session. Without the master password or a passkey, it shows the email address and encrypted data, and allows what the server accepts without a new confirmation, like moving records to the trash. It decrypts nothing. Before, this was only so while the vault was open.
 - On a shared computer, people have to choose **Sign out**. Locking is not enough.
 - Somebody whose company account was disabled can unlock until the session ends, as with an open vault. Disabling the account under **Admin** ends it at once.

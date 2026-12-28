@@ -98,6 +98,8 @@ pub(crate) enum Purpose {
     PreviousRecoveryKeySignature = 32,
     CollectionEscrow = 33,
     CollectionEscrowSignature = 34,
+    AccountKeyForPasskey = 35,
+    DerivePasskeyKey = 36,
 }
 
 /// Builds an encoding field by field.

@@ -122,6 +122,29 @@ describe('account', () => {
     expect(screen.getByLabelText('Email')).toBeTruthy();
   });
 
+  it('opens with a passkey, which also confirms changes', async () => {
+    const vault = sampleVault();
+    await vault.security.confirm(PASSWORD);
+    await vault.security.addPasskey('Laptop');
+    const user = userEvent.setup();
+    render(<App accounts={createFakeAccounts(vault, PASSWORD, { resumed: true })} />);
+    await user.click(await screen.findByRole('button', { name: 'Unlock with a passkey' }));
+    expect(await screen.findByRole('navigation')).toBeTruthy();
+
+    const renew = vi
+      .spyOn(vault.security, 'renewBackupCodes')
+      .mockRejectedValueOnce(new CodedError('confirmationRequired'));
+    const confirm = vi.spyOn(vault.security, 'confirmWithPasskey');
+    await user.click(button('Settings'));
+    expect(await screen.findByText(/Only one passkey opens your vault/)).toBeTruthy();
+    expect(screen.getByText(/Passkey, opens the vault/)).toBeTruthy();
+    await user.click(button('Create new codes'));
+    await user.click(await screen.findByRole('button', { name: 'Use a passkey instead' }));
+    expect(await screen.findByRole('heading', { name: 'Backup codes' })).toBeTruthy();
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(renew).toHaveBeenCalledTimes(2);
+  });
+
   it('leads to the sign-in if the server cannot say whether there is a session', async () => {
     const accounts = createFakeAccounts(sampleVault(), PASSWORD);
     accounts.resume = () => Promise.reject(new CodedError('network'));
@@ -136,6 +159,7 @@ describe('company account', () => {
     email: 'alice@example.com',
     registered: true,
     registers: false,
+    passkey: false,
   };
   function open(hash: string, changes: Partial<typeof company> | null) {
     window.history.replaceState(null, '', `/${hash}`);
@@ -191,6 +215,25 @@ describe('company account', () => {
     await user.type(screen.getByLabelText('Master password'), PASSWORD);
     await user.click(button('Sign in and unlock'));
     expect(await screen.findByRole('navigation')).toBeTruthy();
+  });
+
+  it('opens the vault with a passkey instead, and keeps the master password as another way', async () => {
+    const user = userEvent.setup();
+    const accounts = open('#company=done', { passkey: true });
+    const usual = accounts.signInWithPasskey.bind(accounts);
+    accounts.signInWithPasskey = () => Promise.reject(new CodedError('passkeyCannotOpen'));
+    await user.click(await screen.findByRole('button', { name: 'Open the vault with a passkey' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Use your master password');
+    expect(screen.getByLabelText('Master password')).toBeTruthy();
+    accounts.signInWithPasskey = usual;
+    await user.click(button('Open the vault with a passkey'));
+    expect(await screen.findByRole('navigation')).toBeTruthy();
+  });
+
+  it('offers no passkey to somebody without an account', async () => {
+    open('#company=done', { registered: false, passkey: true });
+    expect(await screen.findByText(/there is no account/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /passkey/ })).toBeNull();
   });
 
   it('allows to register without a code only if the server says so', async () => {
