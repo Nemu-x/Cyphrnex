@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 
 /** Defaults match deploy/docker/test.env. */
 export const url = process.env.CYPHRNEX_URL ?? 'http://localhost:8089';
@@ -10,6 +11,13 @@ const administrator = 'admin@example.test';
 /** Synthetic data. Every run uses a new account, so runs do not affect each other. */
 export const password = 'synthetic horse battery staple';
 export const newEmail = () => `${randomUUID()}@example.test`;
+
+/**
+ * Has to be awaited between starting a container and using a browser. On Linux, containers
+ * change the network interfaces of the host for some seconds, and Chromium then ends its
+ * requests with ERR_NETWORK_CHANGED.
+ */
+export const networkSettled = () => setTimeout(4000);
 
 /** Fails the test on script errors and on violations of the content security policy. */
 export function collectProblems(page) {
@@ -54,8 +62,22 @@ export function totp(secret, steps = 0) {
 
 /** Sets up an authenticator app on the current page. Returns its secret and the backup codes. */
 export async function enrolApp(page) {
+  const failed = [];
+  const onFailed = (request) =>
+    failed.push(`${new URL(request.url()).pathname}: ${request.failure()?.errorText}`);
+  page.on('requestfailed', onFailed);
   await page.getByRole('button', { name: 'Set up', exact: true }).click();
-  const secret = await page.locator('.recovery-code').textContent();
+  const secret = await page
+    .locator('.recovery-code')
+    .textContent()
+    .catch(async (cause) => {
+      // Without this, the log only says that nothing appeared.
+      const shown = await page.getByRole('main').innerText({ timeout: 1000 });
+      throw new Error(`No secret. Shown: ${shown}\nFailed requests: ${failed.join(', ')}`, {
+        cause,
+      });
+    });
+  page.off('requestfailed', onFailed);
   await page.getByLabel('Code shown by the app').fill(totp(secret));
   await page.getByRole('button', { name: 'Activate' }).click();
   await page.getByRole('heading', { name: 'Backup codes' }).waitFor();

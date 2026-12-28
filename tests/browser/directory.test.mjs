@@ -9,7 +9,7 @@ import { chromium } from 'playwright-core';
 
 // This test has a server of its own, because it needs another certificate authority.
 process.env.CYPHRNEX_URL = 'http://localhost:8093';
-const { administer, collectProblems, compose, createAccount, signIn, url } =
+const { administer, collectProblems, compose, createAccount, networkSettled, signIn, url } =
   await import('./helpers.mjs');
 
 const server = 'cyphrnex-test-company';
@@ -82,6 +82,7 @@ test('people sign in with the password of a directory', { timeout: 120_000 }, as
   });
   start(certificates);
   await waitForServer();
+  await networkSettled();
   const browser = await chromium.launch({ channel: 'chromium' });
   t.after(() => browser.close());
   const open = async () => {
