@@ -178,7 +178,7 @@ jobs:
           name: client-core
           path: packages/client-core/generated
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @cyphrnex/browser-extension build
+      - run: pnpm --filter @cyphrnex/browser-extension --filter @cyphrnex/demo build
       - run: pnpm exec playwright-core install --with-deps --no-shell chromium
       - run: pnpm test:browser
       - name: Show server logs

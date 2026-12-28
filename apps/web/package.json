@@ -6,6 +6,7 @@
   "exports": {
     "./App.tsx": "./src/App.tsx",
     "./app.css": "./src/app.css",
+    "./Welcome.tsx": "./src/Welcome.tsx",
     "./platform.ts": "./src/platform.ts",
     "./preferences.ts": "./src/preferences.ts"
   },

@@ -7,7 +7,7 @@ node scripts/check.mjs --no-stack   # without Docker images, browsers and deskto
 
 The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *skipped* for each check. Requirements are in [development](DEVELOPMENT.md). All data is synthetic. **Never use a real installation or a real export for tests.**
 
-> GitHub Actions does not start at the moment: the account has a billing problem, and private repositories use paid minutes. Until that is solved or the repository is public, the local script decides.
+> GitHub Actions does not start at the moment: the account has a billing problem, and private repositories use paid minutes. Public ones do not. Until then, the local script decides.
 
 ## What is tested
 
@@ -30,6 +30,7 @@ The script runs what CI runs and prints *passed*, *FAILED*, *could not run* or *
 | Interface | Components with a stand-in for the server, accessibility with axe | `apps/{web,browser-extension}/src/**/*.test.tsx` |
 | Contrast, translations | Every theme and every key | `packages/themes`, `packages/i18n` |
 | Whole system | Chromium against the Docker stack: web vault, passkeys, teams with two people, company account with groups, directory with an own certificate authority, extension, offline start | `tests/browser` |
+| Demo | Works from a folder without a server, sends nothing to other addresses, stores preferences only, asks for no password. Access of groups | `apps/demo/src`, `tests/browser/demo.test.mjs` |
 | Email | A mail server that also refuses, disappears and hides its encryption: settings, invitations, notices. A provider of tokens that refuses, redirects and answers nonsense | `crates/e2e/tests/e2e/mail.rs` |
 | Certificates and proxies | Pebble, the test server of Let's Encrypt, with proofs over HTTP and a stand-in for Cloudflare: renewal without interruption, rollback, an unreachable authority. Invented addresses | `tests/browser/certificates.test.mjs` |
 | Certificates in the administration | A network without any way out: temporary certificate, request signed by an authority, replacement during visits, mistakes, a certificate that Nginx refuses, return to files, no key in answers and logs | `tests/browser/manual-certificates.test.mjs` |

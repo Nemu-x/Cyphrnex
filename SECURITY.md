@@ -1,10 +1,10 @@
 # Security policy
 
-Cyphrnex is experimental and has not been audited. Do not store real secrets in it. There are no supported releases yet; fixes go to `main`.
+Cyphrnex is experimental. Nobody outside the project has reviewed or audited it. Do not store real secrets in it. There are no supported releases yet; fixes go to `main`.
 
 ## Reporting a vulnerability
 
-Please do not open a public issue. Contact the maintainer, [Nemu-x](https://github.com/Nemu-x), privately. Once the repository is public, use **Security → Report a vulnerability** on GitHub.
+Please do not open a public issue. [Report it privately on GitHub](https://github.com/Nemu-x/Cyphrnex/security/advisories/new), also found under **Security → Report a vulnerability**.
 
 Include the affected commit, the steps to reproduce with synthetic data, and the impact you expect. Do not include real secrets, and test only on installations you own.
 

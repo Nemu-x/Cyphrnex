@@ -3,7 +3,11 @@
 Open-source, self-hosted password and access management for individuals and IT teams.
 
 > [!WARNING]
-> **Early development. Do not store real secrets.** A personal vault works, but its encryption has not been reviewed externally, and important parts are missing.
+> **Experimental. Do not store real secrets.** Nobody outside the project has reviewed the encryption or audited the security, and no such review is planned at the moment. If you use Cyphrnex anyway, you do so at your own risk. [What works, and what was never tested](docs/STATUS.md).
+
+## Demo
+
+**[Click through the interface](https://nemu-x.github.io/Cyphrnex/)** with an invented company. It runs in your browser only, without a server and without encryption, and forgets everything when you reload the page. Do not enter real passwords there either.
 
 ## Goals
 

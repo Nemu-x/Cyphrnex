@@ -24,7 +24,7 @@ import {
   type RecordOrder,
   type View,
 } from '@cyphrnex/vault-ui';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
 import { Administration } from './Administration.tsx';
 import { Authenticator } from './Authenticator.tsx';
 import { BulkActions } from './BulkActions.tsx';
@@ -51,23 +51,31 @@ import { Frame, Welcome } from './Welcome.tsx';
 
 const server = connect();
 
+/** For showing the interface without a server and without signing in. */
+interface Demo {
+  banner: 'demo.banner';
+  /** Takes the place of signing in. */
+  Start: ComponentType<{ onOpen: (vault: OpenVault) => void }>;
+}
+
 interface AppProps {
   accounts?: Accounts;
   platform?: Platform;
+  demo?: Demo;
 }
 
-export function App({ accounts = server, platform = browser }: AppProps) {
+export function App({ accounts = server, platform = browser, demo }: AppProps) {
   const [i18n] = useState(() => createI18n(loadLanguage()));
   return (
     <I18nextProvider i18n={i18n}>
       <PlatformContext value={platform}>
-        <Main accounts={accounts} />
+        <Main accounts={accounts} demo={demo} />
       </PlatformContext>
     </I18nextProvider>
   );
 }
 
-function Main({ accounts }: { accounts: Accounts }) {
+function Main({ accounts, demo }: { accounts: Accounts; demo: Demo | undefined }) {
   const { t, i18n } = useTranslation();
   const [theme, setTheme] = useState(loadTheme);
   const [vault, setVault] = useState<OpenVault | null>(null);
@@ -160,7 +168,7 @@ function Main({ accounts }: { accounts: Accounts }) {
 
   return (
     <div className="shell">
-      <header className="preview-banner">{t('preview.banner')}</header>
+      <header className="preview-banner">{t(demo?.banner ?? 'preview.banner')}</header>
       {locked ? (
         <Frame>
           <UnlockForm
@@ -172,6 +180,8 @@ function Main({ accounts }: { accounts: Accounts }) {
             }}
           />
         </Frame>
+      ) : !vault && demo ? (
+        <demo.Start onOpen={open} />
       ) : !vault ? (
         <Welcome accounts={accounts} link={link} expired={expired} onOpen={open} />
       ) : (

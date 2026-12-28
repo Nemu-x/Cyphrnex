@@ -20,6 +20,7 @@ Updated 2026-12-27. Everything is experimental. **Do not store real secrets.** W
 | Desktop application | Windows and Linux: everything of the web vault except company sign-in and passkeys, tray icon, shortcuts. Its code does not come from the server. Private builds without signatures. **macOS prepared, never built** |
 | Docker | One image with Nginx for AMD64 and ARM64, plus PostgreSQL. Encrypted scheduled backups with tested restore. Own certificate, one from an authority with ACME, or none behind a proxy |
 | Email | Invitations and notices through your own mail server. **Tested with a synthetic one only** |
+| Demo | The interface with invented data for GitHub Pages, [without server and encryption](DEVELOPMENT.md#demo) |
 | Releases | Workflow for image, extension archives, deployment files and checksums. **Never run** |
 | SAML, Safari | Not started, after the first beta |
 
@@ -41,7 +42,7 @@ Each milestone ends with something that can be started and tried locally in Dock
 | **0.8 Completeness** | Encrypted attachments, bulk changes, templates, export rules, search. Designs for sending, emergency access, stored passkeys, command line, SCIM and webhooks | Done, except the designs, which moved behind 0.9 |
 | **0.9 Hardening** | Complete review, clean-room run of all functions, [release readiness](RELEASE-READINESS.md) | |
 | **1.0.0-beta.1** | First public release, only with the approval of the owner | |
-| **1.0** | After an external cryptographic review and security audit | |
+| **1.0** | Meant for after an external cryptographic review and security audit, which are not planned at the moment | |
 
 Safari and native mobile applications follow later. Phones use the installable web app.
 

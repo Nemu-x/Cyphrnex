@@ -1,4 +1,4 @@
-/** Codes from crates/client-wasm and crates/server, plus those of this package. */
+/** Codes from crates/client-wasm and crates/server, plus those of this package and of the demo. */
 export const errorCodes = [
   'accountDisabled',
   'attemptExpired',
@@ -50,6 +50,7 @@ export const errorCodes = [
   'noSuchGroup',
   'notEmpty',
   'notFound',
+  'notInDemo',
   'passkeyFailed',
   'passkeysUnavailable',
   'passphraseNeeded',
