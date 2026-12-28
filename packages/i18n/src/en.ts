@@ -2,6 +2,18 @@ export const en = {
   preview: {
     banner: 'Experimental. Not reviewed externally. Do not enter real secrets.',
   },
+  demo: {
+    banner:
+      'Demo with invented data. Do not enter real passwords. Reloading the page forgets everything.',
+    title: 'Look around',
+    intro:
+      'You are alice@example.com, who runs the passwords of an invented company. Open records, change them, add people to groups and see who gains access.',
+    warning:
+      'This is only the interface: there is no server and no encryption here. Nothing you enter leaves this page, and nothing is kept. Still, do not enter real passwords.',
+    hint: 'If something asks for the master password, type anything. Any six digits work as a code. The codes of the records are invented too. Files of other programs, exports, email and certificates need a server.',
+    open: 'Open the demo',
+    source: 'Source code and installation on GitHub',
+  },
   common: {
     save: 'Save',
     saving: 'Saving…',
@@ -1202,6 +1214,7 @@ export const en = {
       'The company group says otherwise about one of these people. Change it there, or unlink the group.',
     emptyGroup:
       'No members of this group can be seen. It is empty, a primary group such as Domain Users, or the account for searching may not read its members.',
+    notInDemo: 'The demo cannot do this. Install Cyphrnex to try it.',
     noSuchGroup: 'There is no such group. Check its name in the directory.',
     lastManager:
       'Someone has to keep managing this collection. Give another person that right first.',
