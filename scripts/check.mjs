@@ -38,7 +38,15 @@ const groups = [
     ['Lint', 'pnpm lint'],
     ['Interface tests', 'pnpm test'],
     ['Web and extension builds', 'pnpm build'],
-    ...(withStack ? [['Docker image and stack', `${compose} up --detach --wait --build`]] : []),
+    // Empty like in CI. Organizations of earlier runs would add up until Nginx slows them down.
+    ...(withStack
+      ? [
+          [
+            'Docker image and stack',
+            `${compose} down --volumes && ${compose} up --detach --wait --build`,
+          ],
+        ]
+      : []),
   ],
   // Contains the interface that was built above.
   [
