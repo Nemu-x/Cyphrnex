@@ -121,6 +121,11 @@ function createFakeSecurity(): AccountSecurity {
   }
   return {
     overview: () => Promise.resolve(structuredClone(state)),
+    canConfirmWithPasskey: () => Promise.resolve(state.passkeys.some(({ unlocks }) => unlocks)),
+    async confirmWithPasskey() {
+      await Promise.resolve();
+      password = '';
+    },
     async confirm(entered) {
       await Promise.resolve();
       if (entered === 'wrong') throw new CodedError('wrongPassword');
@@ -158,7 +163,7 @@ function createFakeSecurity(): AccountSecurity {
       }),
     addPasskey: (name) =>
       change(() => {
-        state.passkeys.push({ id: name, name, createdAt: 1, lastUsedAt: null });
+        state.passkeys.push({ id: name, name, createdAt: 1, lastUsedAt: null, unlocks: true });
         return firstCodes();
       }),
     removePasskey: (id) =>
@@ -463,6 +468,12 @@ export function createFakeVault(
           locked = false;
           return vault;
         },
+        canUsePasskey: () => vault.security.canConfirmWithPasskey(),
+        async unlockWithPasskey() {
+          await Promise.resolve();
+          locked = false;
+          return vault;
+        },
         signOut: () => Promise.resolve(),
       };
     },
@@ -548,6 +559,7 @@ export function createFakeAccounts(
         },
       };
     },
+    signInWithPasskey: () => Promise.resolve(vault),
     register: ({ password: next }) => pending(next),
     recover: ({ password: next }) => pending(next),
   };

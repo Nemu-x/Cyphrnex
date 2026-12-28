@@ -9,7 +9,7 @@ const session = { administrator: false, policies: fakePolicies, enrolmentRequire
 function setUp(send: (method: string, path: string) => Promise<string>) {
   const free = vi.fn();
   const vault = { account: 'a', email: 'alice@example.com', free } as unknown as Vault;
-  return { free, open: openVault(vault, send, { ...session, token: 'synthetic-token' }) };
+  return { free, open: openVault(vault, send, { ...session, token: 'synthetic-token' }, true) };
 }
 
 describe('locking with a session that stays', () => {

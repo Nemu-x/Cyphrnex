@@ -55,6 +55,7 @@ export const errorCodes = [
   'notEmpty',
   'notFound',
   'notInDemo',
+  'passkeyCannotOpen',
   'passkeyFailed',
   'passkeysUnavailable',
   'passphraseNeeded',

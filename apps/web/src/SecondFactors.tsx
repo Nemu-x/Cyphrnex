@@ -34,6 +34,7 @@ export function SecondFactors({ security, overview, required, onChanged }: Props
   const [backupCodes, setBackupCodes] = useState<string[]>([]);
   const { totp, passkeys } = overview;
   const enabled = totp || passkeys.length > 0;
+  const opening = passkeys.filter(({ unlocks }) => unlocks).length;
   const isLast = required && Number(totp) + passkeys.length === 1;
 
   async function finish(codes: string[]) {
@@ -125,7 +126,7 @@ export function SecondFactors({ security, overview, required, onChanged }: Props
             <span className="entry-text">
               <b>{passkey.name}</b>
               <span>
-                {t('secondFactor.passkey')} ·{' '}
+                {t(passkey.unlocks ? 'secondFactor.passkeyUnlocks' : 'secondFactor.passkey')} ·{' '}
                 {passkey.lastUsedAt === null
                   ? t('secondFactor.neverUsed')
                   : t('secondFactor.lastUsed', { time: date(passkey.lastUsedAt) })}
@@ -169,6 +170,8 @@ export function SecondFactors({ security, overview, required, onChanged }: Props
         )}
       </ul>
       {isLast && <p className="hint">{t('secondFactor.lastRequired')}</p>}
+      {opening === 1 && <p className="hint">{t('secondFactor.onePasskey')}</p>}
+      {passkeys.length > opening && <p className="hint">{t('secondFactor.passkeyOnlyFactor')}</p>}
       {enrolment && (
         <form
           className="form"
