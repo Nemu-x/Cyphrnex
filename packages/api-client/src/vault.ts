@@ -2,6 +2,7 @@ import {
   generatePassphrase,
   generatePassword,
   Invitation,
+  loadClientCore,
   passwordStrength,
   type Vault,
 } from '@cyphrnex/client-core';
@@ -17,6 +18,7 @@ import type {
   CollectionSummary,
   Finding,
   InvitationDetails,
+  LockedVault,
   OpenVault,
   OrganizationSummary,
   Policies,
@@ -34,6 +36,46 @@ export interface Session {
 
 /** Confirming a member makes the next round possible, which hands over the keys. */
 const UPKEEP_ROUNDS = 4;
+
+/**
+ * A vault without its keys, whose session still exists. `released` ends once the server has
+ * forgotten the last confirmation, and `describe` returns the session after a new one.
+ */
+export function lockedVault(
+  send: Send,
+  email: string,
+  released: Promise<unknown>,
+  describe: () => Promise<Session>,
+): LockedVault {
+  return {
+    email,
+    async unlock(password) {
+      await loadClientCore();
+      // Otherwise it could take back the new confirmation.
+      await released;
+      const next = await provePassword(send, email, password, async (proof) => {
+        const session = await describe();
+        return openVault(proof.open(JSON.stringify(session)), send, session);
+      });
+      try {
+        if (!next.enrolmentRequired) await next.reload();
+      } catch (error) {
+        next.suspend();
+        throw error;
+      }
+      return next;
+    },
+    async signOut() {
+      await send('POST', '/api/auth/logout');
+    },
+  };
+}
+
+/** Asks the server to forget that the master password was proven a moment ago. */
+export function forgetConfirmation(send: Send) {
+  // Without a connection, the confirmation ends by itself after ten minutes.
+  return send('DELETE', '/api/account/confirm').catch(() => undefined);
+}
 
 export function openVault(vault: Vault, send: Send, session: Session): OpenVault {
   let rejected = 0;
@@ -217,30 +259,10 @@ export function openVault(vault: Vault, send: Send, session: Session): OpenVault
       // Contains the keys only encrypted with the master password.
       const kept: Session = { ...session, enrolmentRequired };
       // Whoever finds the token of a locked client must not change how the account is opened.
-      // Without a connection, the confirmation ends by itself after ten minutes.
-      const released = send('DELETE', '/api/account/confirm').catch(() => undefined);
+      const released = forgetConfirmation(send);
       // Outdated: the sender knows the current one.
       delete kept.token;
-      return {
-        email,
-        async unlock(password) {
-          const text = JSON.stringify(kept);
-          // Otherwise it could take back the new confirmation.
-          await released;
-          const opened = await provePassword(send, email, password, (proof) => proof.open(text));
-          const next = openVault(opened, send, kept);
-          try {
-            if (!enrolmentRequired) await next.reload();
-          } catch (error) {
-            next.suspend();
-            throw error;
-          }
-          return next;
-        },
-        async signOut() {
-          await send('POST', '/api/auth/logout');
-        },
-      };
+      return lockedVault(send, email, released, () => Promise.resolve(kept));
     },
     async lock() {
       if (locked) return;

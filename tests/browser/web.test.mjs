@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import qrcode from 'qrcode-generator';
-import { collectProblems, newEmail, password, register, signIn, url } from './helpers.mjs';
+import { collectProblems, leave, newEmail, password, register, signIn, url } from './helpers.mjs';
 
 test('the web vault works against the real stack', { timeout: 60_000 }, async (t) => {
   const browser = await chromium.launch({ channel: 'chromium' });
@@ -44,11 +44,34 @@ test('the web vault works against the real stack', { timeout: 60_000 }, async (t
     await screenshot('record');
   });
 
-  await t.test('lock, sign in again and find the record', async () => {
-    const loggedOut = page.waitForResponse(/logout/);
+  await t.test('lock or load again, and need only the master password', async () => {
+    const unlock = async (typed) => {
+      await page.getByText(email).waitFor();
+      assert.equal(await page.getByText('Example portal').count(), 0);
+      await page.getByLabel('Master password', { exact: true }).fill(typed);
+      await page.getByRole('button', { name: 'Unlock' }).click();
+    };
     await page.getByRole('button', { name: 'Lock', exact: true }).click();
-    assert.equal(await page.getByText('Example portal').count(), 0);
-    await loggedOut;
+    await unlock('wrong password of somebody');
+    await page.getByText('is wrong').waitFor();
+    await unlock(password);
+    await page.getByRole('button', { name: /Example portal/ }).waitFor();
+
+    await page.reload();
+    await page.getByRole('button', { name: 'Unlock' }).waitFor();
+    // The cookie of the page alone opens nothing.
+    const refused = await page.evaluate(async () => {
+      const answer = await fetch('/api/account/session');
+      return [answer.status, await answer.json()];
+    });
+    assert.deepEqual(refused, [403, { error: 'confirmationRequired' }]);
+    problems.splice(0);
+    await unlock(password);
+    await page.getByRole('button', { name: /Example portal/ }).waitFor();
+  });
+
+  await t.test('sign out, sign in again and find the record', async () => {
+    await leave(page);
     assert.equal((await context.cookies()).length, 0, 'the session has ended');
     await signIn(page, email);
     await page.getByRole('button', { name: /Example portal/ }).click();
@@ -96,7 +119,7 @@ test('the web vault works against the real stack', { timeout: 60_000 }, async (t
   });
 
   await t.test('recover access with the code', async () => {
-    await page.getByRole('button', { name: 'Lock', exact: true }).click();
+    await leave(page);
     await page.getByRole('button', { name: 'Forgot the master password?' }).click();
     const changed = `${password} changed`;
     await page.getByLabel('Email').fill(email);

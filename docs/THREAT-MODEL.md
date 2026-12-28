@@ -27,7 +27,7 @@ Within the device, there are two further boundaries. The extension: web pages an
 | Attacker | Goal | Required controls | What remains possible |
 | --- | --- | --- | --- |
 | Anonymous network user | Guess passwords, enumerate accounts, exhaust resources | Rate limits per account and address, uniform responses, size and time limits, MFA | Slow distributed guessing of weak passwords |
-| Thief of a password, session or recovery code | Take over an account | Second factor, master password again for sensitive changes, versioned credentials, list of sessions | A stolen session can read ciphertext until it ends; an old recovery code works until it is renewed |
+| Thief of a password, session or recovery code | Take over an account | Second factor, master password again for sensitive changes, versioned credentials, list of sessions | A stolen session can read ciphertext until it ends. A locked web vault keeps its session, see [ADR 0023](adr/0023-sessions-of-the-web-vault.md); an old recovery code works until it is renewed |
 | Database or backup thief | Decrypt vaults offline | Client-side encryption, memory-hard key derivation, encrypted backups | Offline guessing of weak master passwords; readable metadata |
 | Member of another organization | Cross-tenant access | Tenant id in every query, central authorization, denial tests | Unknown bugs |
 | Member of the same organization | Exceed their rights | Per-collection keys, server-enforced writes and sharing | Copying anything they may read |

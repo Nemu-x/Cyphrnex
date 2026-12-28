@@ -41,7 +41,8 @@
 
 | Permission | Reason |
 | --- | --- |
-| `activeTab` | Address of the current page after a click on the icon, to find its records |
+| `activeTab` | Address of the current page after a click on the icon or the menu entry, to find its records |
+| `contextMenus` | The entry **Fill in with Cyphrnex** in the menu of an input. It gives no access to pages |
 | `scripting` | Filling in and reading the login form after a click in the panel. The function is part of the package |
 | `sidePanel` (Chromium) | The interface |
 | Optional access to websites | Asked for one address only: the server that the person enters. It is unknown in advance |

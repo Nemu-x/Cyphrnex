@@ -11,7 +11,7 @@ Updated 2026-12-27. Everything is experimental. **Do not store real secrets.** W
 | Administration | First administrator at the first start, invitations, disabling accounts, rules, state of the backups, commands for emergencies |
 | Personal vault | Twelve record types with own fields, notes, tags, websites and one-time codes. Earlier versions, trash, generator with one click, security report, own templates, search with filters, changes of several records at once. Encrypted files, which exports do not contain |
 | Import and export | Psono, Bitwarden, KeePass (XML), CSV, QR codes and own exports, with preview, comparison, verification and undo. Export encrypted with a passphrase. **Importers tested with synthetic files only**, for Psono written by the real program. Folders of Psono keep who has access |
-| Company accounts | OpenID Connect or a directory (LDAP, Active Directory) in addition to the master password, optionally required, optionally with creation of accounts. Disables accounts of people who left the directory. **Tested with a synthetic provider and OpenLDAP only** |
+| Company accounts | OpenID Connect or a directory (LDAP, Active Directory) in addition to the master password, optionally required, optionally with creation of accounts. Disables accounts of people who left the directory. **Tested with a synthetic provider and OpenLDAP**, signing in also with a real Active Directory |
 | Teams | Organizations with roles, invitations by link, groups, nested collections with inherited or own lists, inspection of access with reasons, preview before anyone gains access, automatic handover and replacement of keys, moving records, event log with filter and export |
 | Ownership | Personal vaults, workspaces that belong to the organization, shared collections. Trustees open single collections of the organization with approvals and a time limit, never personal vaults. Offboarding, and an overview of secrets that former members may know |
 | Authenticator | Codes, countdown, search, adding by secret, link, picture or camera, also exports of Google Authenticator. Shows the QR code of a record again after the master password |
@@ -121,10 +121,11 @@ Not complete. Done so far:
 
 | Decision | Blocks |
 | --- | --- |
+| How vaults open [without a separate master password](adr/0024-company-accounts-without-a-master-password.md) | Signing in with only the company account |
 | Publish the repository or buy GitHub Pro | Enforcing the [branch rules](operations/releases.md#branch-rules), free verifiable build attestations |
 | Somebody with a Mac | Trying the desktop application for macOS |
 | Certificates for signing on Windows and macOS (paid yearly) | Installing the desktop application without warnings |
 | Access to a Mac with Xcode, and an Apple Developer membership (paid yearly) | Building, testing and distributing the Safari extension |
-| Sign the extension at Mozilla and publish it in the stores | Installing it permanently in Firefox, and simply everywhere else |
+| Publish the extension in the stores. Mozilla has signed version 0.10.0 | Installing it simply |
 | Who performs the external cryptographic review | Storing real secrets |
 | A test installation of Psono Enterprise, or its version, see [migration](migration/psono.md) | Knowing whether its rights are stored in the same way |

@@ -29,7 +29,7 @@ describe('account', () => {
   it('explains a wrong password and keeps the vault closed', async () => {
     const user = userEvent.setup();
     render(<App accounts={createFakeAccounts(sampleVault(), PASSWORD)} />);
-    await user.type(screen.getByLabelText('Email'), 'alice@example.com');
+    await user.type(await screen.findByLabelText('Email'), 'alice@example.com');
     await user.type(screen.getByLabelText('Master password'), 'wrong');
     await user.click(button('Sign in and unlock'));
     expect((await screen.findByRole('alert')).textContent).toContain('is wrong');
@@ -40,7 +40,7 @@ describe('account', () => {
     const user = userEvent.setup();
     const accounts = createFakeAccounts(createFakeVault(), 'unused');
     render(<App accounts={accounts} />);
-    await user.click(button('I have an invitation'));
+    await user.click(await screen.findByRole('button', { name: 'I have an invitation' }));
     await user.type(screen.getByLabelText('Email'), 'alice@example.com');
     await user.type(screen.getByLabelText('Invitation code'), 'code');
     await user.type(screen.getByLabelText('Master password'), PASSWORD);
@@ -70,27 +70,63 @@ describe('account', () => {
   });
 
   it('locks on request and after ten minutes without input', async () => {
-    const vault = sampleVault();
-    const lock = vi.spyOn(vault, 'lock');
-    const user = await unlock(vault);
+    const user = await unlock();
     await user.click(button('Lock'));
-    expect(lock).toHaveBeenCalledOnce();
     expect(document.body.innerHTML).not.toContain('GitHub');
+    // The session stays, so nothing but the master password is needed.
+    expect(screen.queryByLabelText('Email')).toBeNull();
+    await user.type(screen.getByLabelText('Master password'), 'wrong');
+    await user.click(button('Unlock'));
+    expect((await screen.findByRole('alert')).textContent).toContain('is wrong');
+    await user.clear(screen.getByLabelText('Master password'));
+    await user.type(screen.getByLabelText('Master password'), PASSWORD);
+    await user.click(button('Unlock'));
+    expect(await screen.findByRole('navigation')).toBeTruthy();
     cleanup();
 
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-    const second = sampleVault();
-    const autoLock = vi.spyOn(second, 'lock');
-    await unlock(second);
+    await unlock();
     act(() => {
       vi.advanceTimersByTime(9 * 60_000);
     });
-    expect(autoLock).not.toHaveBeenCalled();
+    expect(screen.getByRole('navigation')).toBeTruthy();
     act(() => {
       vi.advanceTimersByTime(70_000);
     });
-    expect(autoLock).toHaveBeenCalledOnce();
     expect(screen.queryByRole('navigation')).toBeNull();
+    expect(button('Unlock')).toBeTruthy();
+  });
+
+  it('asks only for the master password after the page was loaded again', async () => {
+    const user = userEvent.setup();
+    const options = { resumed: true, secondFactor: true };
+    render(<App accounts={createFakeAccounts(sampleVault(), PASSWORD, options)} />);
+    expect(await screen.findByText('alice@example.com')).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain('GitHub');
+    await user.type(screen.getByLabelText('Master password'), PASSWORD);
+    await user.click(button('Unlock'));
+    expect(await screen.findByRole('navigation')).toBeTruthy();
+    cleanup();
+
+    // The session ended meanwhile.
+    render(<App accounts={createFakeAccounts(sampleVault(), PASSWORD, options)} />);
+    await user.type(await screen.findByLabelText('Master password'), 'expired');
+    await user.click(button('Unlock'));
+    expect(await screen.findByText(/session has ended/)).toBeTruthy();
+    expect(screen.getByLabelText('Email')).toBeTruthy();
+    cleanup();
+
+    // Somebody else can sign in.
+    render(<App accounts={createFakeAccounts(sampleVault(), PASSWORD, options)} />);
+    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+    expect(screen.getByLabelText('Email')).toBeTruthy();
+  });
+
+  it('leads to the sign-in if the server cannot say whether there is a session', async () => {
+    const accounts = createFakeAccounts(sampleVault(), PASSWORD);
+    accounts.resume = () => Promise.reject(new CodedError('network'));
+    render(<App accounts={accounts} />);
+    expect(await screen.findByLabelText('Email')).toBeTruthy();
   });
 });
 
@@ -159,7 +195,7 @@ describe('company account', () => {
 
   it('explains a failure', async () => {
     open('#company=failed', null);
-    expect((await screen.findByRole('alert')).textContent).toContain('did not work');
+    expect(await screen.findByText(/did not work/)).toBeTruthy();
   });
 });
 
@@ -167,7 +203,7 @@ describe('second factor', () => {
   it('is asked for after the password', async () => {
     const user = userEvent.setup();
     render(<App accounts={createFakeAccounts(sampleVault(), PASSWORD, { secondFactor: true })} />);
-    await user.type(screen.getByLabelText('Email'), 'alice@example.com');
+    await user.type(await screen.findByLabelText('Email'), 'alice@example.com');
     await user.type(screen.getByLabelText('Master password'), PASSWORD);
     await user.click(button('Sign in and unlock'));
     const code = await screen.findByLabelText('Code from your authenticator app');
@@ -186,7 +222,7 @@ describe('second factor', () => {
     const user = userEvent.setup();
     const vault = createFakeVault([login('GitHub', 'dev-team')], { enrolmentRequired: true });
     render(<App accounts={createFakeAccounts(vault, PASSWORD)} />);
-    await user.type(screen.getByLabelText('Email'), 'alice@example.com');
+    await user.type(await screen.findByLabelText('Email'), 'alice@example.com');
     await user.type(screen.getByLabelText('Master password'), PASSWORD);
     await user.click(button('Sign in and unlock'));
     await screen.findByRole('heading', { name: 'Set up a second factor' });

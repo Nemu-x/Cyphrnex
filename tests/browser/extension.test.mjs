@@ -12,6 +12,7 @@ import {
   password,
   register,
   signIn,
+  unlock,
   url,
 } from './helpers.mjs';
 
@@ -137,6 +138,21 @@ for (const [target, channel] of Object.entries(browsers)) {
         }
       });
 
+      await t.test('fill in from the menu of an input', async () => {
+        // Rejects if there is no such entry. Tests cannot open the menu of the browser itself.
+        await worker.evaluate(() => chrome.contextMenus.update('fill', {}));
+        await login.locator('#name').fill('');
+        await login.locator('#password').fill('');
+        await login.bringToFront();
+        await worker.evaluate(async () => {
+          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          await chrome.runtime.sendMessage({ kind: 'fill', tabId: tab.id });
+        });
+        await login.waitForFunction(() => document.querySelector('#password').value !== '');
+        assert.equal(await login.locator('#name').inputValue(), 'synthetic-user');
+        assert.equal(await login.locator('#password').inputValue(), secret);
+      });
+
       /** The panel is a tab here, so using it like a person would change the current page. */
       const type = (label, value) =>
         panel.getByLabel(label, { exact: true }).evaluate((input, text) => {
@@ -190,7 +206,8 @@ for (const [target, channel] of Object.entries(browsers)) {
         const settings = await context.newPage();
         const settingsProblems = collectProblems(settings);
         await settings.goto(url);
-        await signIn(settings, email);
+        // The session from the beginning still exists.
+        await unlock(settings);
         await settings.getByRole('button', { name: 'Settings', exact: true }).click();
         await settings.getByRole('button', { name: 'Create code' }).waitFor();
         settings.setDefaultTimeout(10_000);

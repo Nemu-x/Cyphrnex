@@ -38,7 +38,7 @@ export async function unlock(vault: OpenVault = sampleVault(), platform?: Platfo
   render(
     <App accounts={createFakeAccounts(vault, PASSWORD)} {...(platform ? { platform } : {})} />,
   );
-  await user.type(screen.getByLabelText('Email'), 'alice@example.com');
+  await user.type(await screen.findByLabelText('Email'), 'alice@example.com');
   await user.type(screen.getByLabelText('Master password'), PASSWORD);
   await user.click(screen.getByRole('button', { name: 'Sign in and unlock' }));
   await screen.findByRole('navigation');

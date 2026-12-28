@@ -42,7 +42,7 @@ interface Props {
 
 export function Panel({ vault, onLock }: Props) {
   const { t } = useTranslation();
-  const page = usePage();
+  const page = usePage(answerMenu);
   const [records, setRecords] = useState(() => activeRecords(vault.records()));
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -52,15 +52,15 @@ export function Panel({ vault, onLock }: Props) {
     typed: { username: string; password: string };
   } | null>(null);
   const [result, setResult] = useState<
-    'filled' | 'fillNothing' | 'fillFailed' | 'saved' | 'refreshFailed' | null
+    'filled' | 'fillNothing' | 'fillFailed' | 'chooseOne' | 'saved' | 'refreshFailed' | null
   >(null);
   const searchRef = useRef<HTMLInputElement>(null);
   useAutoLock(onLock, Math.min(LOCK_MINUTES, vault.policies.maxLockMinutes));
 
   const visible = filterRecords(records, { by: 'all' }, query);
-  const matches = page
-    ? records.filter((record) => !isTemplate(record) && belongsTo(record, page.origin))
-    : [];
+  const matchesOf = ({ origin }: Page) =>
+    records.filter((record) => !isTemplate(record) && belongsTo(record, origin));
+  const matches = page ? matchesOf(page) : [];
   const selected = records.find((record) => record.id === selectedId);
   const writable = new Set(
     vault
@@ -96,6 +96,16 @@ export function Panel({ vault, onLock }: Props) {
     } catch {
       setResult('fillFailed');
     }
+  }
+
+  /** The person chose the entry in the menu of an input. */
+  function answerMenu(target: Page) {
+    // What is typed there would get lost.
+    if (saving) return;
+    setSelectedId(null);
+    const [only, ...others] = matchesOf(target);
+    if (only && others.length === 0) void fillIn(target, only);
+    else setResult(only ? 'chooseOne' : null);
   }
 
   function entry(record: RecordSummary) {

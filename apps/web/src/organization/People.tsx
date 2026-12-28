@@ -2,6 +2,7 @@ import { roles, type Group, type Role } from '@cyphrnex/api-client';
 import { useTranslation } from '@cyphrnex/i18n';
 import { useCopy } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
+import { WithForm } from '../Card.tsx';
 import { useConfirmed } from '../useConfirmed.tsx';
 import { manageableRoles } from './names.ts';
 import { Offboarding } from './Offboarding.tsx';
@@ -31,14 +32,17 @@ export function People(props: SectionProps) {
   }
 
   return (
-    <>
-      <Invite
-        server={server}
-        roles={manageable}
-        groups={details.groups}
-        onChanged={onChanged}
-        vault={vault}
-      />
+    <WithForm
+      form={
+        <Invite
+          server={server}
+          roles={manageable}
+          groups={details.groups}
+          onChanged={onChanged}
+          vault={vault}
+        />
+      }
+    >
       {confirmed.status}
       {organization.lacking.map(({ account, email }) => (
         <div
@@ -199,7 +203,7 @@ export function People(props: SectionProps) {
           );
         })}
       </ul>
-    </>
+    </WithForm>
   );
 }
 

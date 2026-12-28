@@ -32,6 +32,14 @@ pub(crate) enum ApiError {
     CompanySignInRequired,
     /// An identity provider does not answer as it should.
     ProviderUnavailable,
+    /// There is no connection to the directory.
+    DirectoryUnreachable,
+    /// The certificate of the directory is not trusted.
+    DirectoryCertificate,
+    /// The directory refuses the account for searching.
+    DirectoryAccountRefused,
+    /// Nobody matches the place and the filter for people.
+    DirectoryFindsNobody,
     /// The mail server did not accept a test message.
     MailUnavailable,
     /// The provider of the application for sending email did not give a token.
@@ -100,6 +108,10 @@ impl ApiError {
             Self::SecondFactorRequired => (StatusCode::FORBIDDEN, "secondFactorRequired"),
             Self::CompanySignInRequired => (StatusCode::FORBIDDEN, "companySignInRequired"),
             Self::ProviderUnavailable => (StatusCode::BAD_GATEWAY, "providerUnavailable"),
+            Self::DirectoryUnreachable => (StatusCode::BAD_GATEWAY, "directoryUnreachable"),
+            Self::DirectoryCertificate => (StatusCode::BAD_GATEWAY, "directoryCertificate"),
+            Self::DirectoryAccountRefused => (StatusCode::BAD_GATEWAY, "directoryAccountRefused"),
+            Self::DirectoryFindsNobody => (StatusCode::BAD_GATEWAY, "directoryFindsNobody"),
             Self::MailUnavailable => (StatusCode::BAD_GATEWAY, "mailUnavailable"),
             Self::MailApplicationRefused => (StatusCode::BAD_GATEWAY, "mailApplicationRefused"),
             Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),

@@ -138,6 +138,7 @@ test('a backup restores into a new installation', { timeout: 180_000 }, async (t
 
     compose(target, ['up', '--detach', '--wait'], { environment: scheduled });
     await page.goto(environment.CYPHRNEX_ORIGIN);
+    // The page has the cookie of a session that is part of the backup. It must not work.
     await signIn(page, email);
     await page.getByRole('button', { name: /Example portal/ }).click();
     await page.getByRole('button', { name: 'Show Password' }).click();

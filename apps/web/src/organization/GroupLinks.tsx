@@ -3,6 +3,7 @@ import { useTranslation } from '@cyphrnex/i18n';
 import { useId, useState } from 'react';
 import { useConfirmed } from '../useConfirmed.tsx';
 import { manageableRoles } from './names.ts';
+import { ExternalGroup } from './ExternalGroup.tsx';
 import type { SectionProps } from './Organizations.tsx';
 import { Invite } from './People.tsx';
 import { Question } from './Question.tsx';
@@ -176,7 +177,7 @@ export function LinkEditor({
   );
   const [external, setExternal] = useState(link && link.provider === provider ? link.external : '');
   const [automatic, setAutomatic] = useState(link?.automatic ?? false);
-  const directory = providers.find((known) => known.id === provider)?.directory ?? false;
+  const chosen = providers.find((known) => known.id === provider);
 
   return (
     <>
@@ -208,27 +209,14 @@ export function LinkEditor({
             ))}
           </select>
         </div>
-        <div className="form-field">
-          <label htmlFor={`${id}-external`}>
-            {t(directory ? 'organization.linkDirectoryGroup' : 'organization.linkClaimGroup')}
-          </label>
-          <input
-            id={`${id}-external`}
-            type="text"
-            autoComplete="off"
-            spellCheck={false}
-            required
-            maxLength={500}
-            aria-describedby={`${id}-external-hint`}
+        {chosen && (
+          <ExternalGroup
+            server={server}
+            provider={chosen}
             value={external}
-            onChange={(event) => {
-              setExternal(event.target.value);
-            }}
+            onChange={setExternal}
           />
-          <p id={`${id}-external-hint`} className="hint">
-            {t(directory ? 'organization.linkDirectoryHint' : 'organization.linkClaimHint')}
-          </p>
-        </div>
+        )}
         <label className="choice">
           <input
             type="checkbox"

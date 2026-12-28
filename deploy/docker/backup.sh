@@ -111,6 +111,8 @@ restore() {
   verify "$@"
   open | pg_restore --exit-on-error --single-transaction --no-owner --no-privileges \
     --dbname="$database"
+  # Somebody may have ended them after the backup, because they were stolen.
+  psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --command "DELETE FROM sessions" "$database"
   # Last, because it marks the installation as in use.
   cat "$work/secret" > "$secret_file.partial"
   mv "$secret_file.partial" "$secret_file"

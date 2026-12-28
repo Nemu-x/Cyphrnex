@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
-import { administer, collectProblems, createAccount, newEmail, signIn, url } from './helpers.mjs';
+import {
+  administer,
+  collectProblems,
+  createAccount,
+  leave,
+  newEmail,
+  signIn,
+  url,
+  createOrganization,
+} from './helpers.mjs';
 
 const secret = 'synthetic-shared-secret';
 const fileContent = 'synthetic content of a file';
@@ -38,21 +47,12 @@ test('a team shares records', { timeout: 120_000 }, async (t) => {
   await t.test('create an organization with a collection and a record', async () => {
     const { page } = owner;
     await administer(page);
-    await click(page, 'Organizations');
-    const form = page.getByRole('form', { name: 'New organization' });
-    await form.getByLabel('Name').fill(name);
-    await form.getByRole('button', { name: 'Create organization' }).click();
-    // Earlier runs may have left other organizations of the same administrator.
-    const choice = page.getByLabel('Organization', { exact: true });
-    const heading = page.getByRole('heading', { name, exact: true });
-    await heading.or(choice).first().waitFor();
-    if (await choice.count()) await choice.selectOption({ label: name });
-    await heading.waitFor();
+    await createOrganization(page, name);
 
     await section(page, 'Collections');
     const create = page.getByRole('form', { name: 'New collection' });
     await create.getByLabel('Name').fill(name);
-    await create.getByRole('button', { name: 'New collection' }).click();
+    await create.getByRole('button', { name: 'Create collection' }).click();
     await page.getByRole('button', { name: `Manage: ${name}` }).waitFor();
 
     await page.locator('.nav-secondary').getByRole('button', { name, exact: true }).click();
@@ -136,7 +136,7 @@ test('a team shares records', { timeout: 120_000 }, async (t) => {
       await page.getByText('Saved. The rules apply at the next sign-in.').waitFor();
     };
     await allow('25');
-    await click(page, 'Lock');
+    await leave(page);
     await administer(page);
     await page.locator('.nav-secondary').getByRole('button', { name, exact: true }).click();
     await page.getByRole('button', { name: /^Shared portal/ }).click();
@@ -244,7 +244,7 @@ test('a team shares records', { timeout: 120_000 }, async (t) => {
     await click(page, 'Select several');
 
     // Another session of the same person sees the copies with their content.
-    await click(page, 'Lock');
+    await leave(page);
     await administer(page);
     await page.locator('.nav-secondary').getByRole('button', { name, exact: true }).click();
     await page.getByLabel('Search vault').fill('tag:bulk');

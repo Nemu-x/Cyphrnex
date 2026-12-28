@@ -17,8 +17,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use cyphrnex_protocol::{
-    CompanyRedirect, Directory, DirectorySignIn, IdentityProvider, ProvenIdentity, ProviderChoice,
-    SaveIdentityProvider, normalize_email,
+    CompanyRedirect, Directory, DirectoryGroup, DirectorySignIn, IdentityProvider, ProvenIdentity,
+    ProviderChoice, SaveIdentityProvider, normalize_email,
 };
 use openidconnect::{
     AdditionalClaims, AsyncHttpClient, AuthType, AuthorizationCode, Client, ClientId, ClientSecret,
@@ -43,7 +43,7 @@ use crate::{
     AppState, SetupError,
     access::{Administrator, ConfirmedAdministrator},
     auth::client_address,
-    directory::{self, Answer as DirectoryAnswer, Connection, Group},
+    directory::{self, Answer as DirectoryAnswer, Connection, Group, Problem},
     error::ApiError,
     events::{Event, Kind},
     limits::{Attempts, Limiter},
@@ -748,6 +748,21 @@ pub(crate) async fn find_group(
     }
 }
 
+/// Groups of a directory whose name contains the text.
+pub(crate) async fn search_groups(
+    state: &AppState,
+    provider: Uuid,
+    text: &str,
+) -> Result<Vec<DirectoryGroup>, ApiError> {
+    // Other providers cannot be asked.
+    let connection = load(state, provider)
+        .await?
+        .connection()
+        .ok_or(ApiError::NotFound)?;
+    let found = connection.search_groups(text).await;
+    found.map_err(|_| ApiError::ProviderUnavailable)
+}
+
 async fn disable(state: &AppState, provider: Uuid, subject: &str) -> Result<(), sqlx::Error> {
     let mut transaction = state.pool.begin().await?;
     let account: Option<Uuid> = sqlx::query_scalar(
@@ -1126,10 +1141,12 @@ async fn ask(
             .into(),
         directory,
     };
-    connection
-        .check()
-        .await
-        .map_err(|_| ApiError::ProviderUnavailable)
+    connection.check().await.map_err(|problem| match problem {
+        Problem::Unreachable => ApiError::DirectoryUnreachable,
+        Problem::Certificate => ApiError::DirectoryCertificate,
+        Problem::Account => ApiError::DirectoryAccountRefused,
+        Problem::Nobody => ApiError::DirectoryFindsNobody,
+    })
 }
 
 /// Creates or changes a provider, after checking that it answers.

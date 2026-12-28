@@ -3,8 +3,10 @@ import { useTranslation } from '@cyphrnex/i18n';
 import { IconButton } from '@cyphrnex/ui';
 import { treeOf } from '@cyphrnex/vault-ui';
 import { useId, useState } from 'react';
+import { WithForm } from '../Card.tsx';
 import { useConfirmed } from '../useConfirmed.tsx';
 import { combine, type Names } from './names.ts';
+import { Inherits, NewCollection, ParentField } from './NewCollection.tsx';
 import type { SectionProps } from './Organizations.tsx';
 import { Question } from './Question.tsx';
 import { useAccessChange } from './useAccessChange.tsx';
@@ -44,7 +46,17 @@ export function Collections(props: SectionProps) {
     .filter((collection) => collection.organization === organization.id && collection.shares);
 
   return (
-    <>
+    <WithForm
+      form={
+        (isManager || parents.length > 0) && (
+          <NewCollection
+            {...props}
+            isManager={isManager}
+            parents={parents.map((parent) => parent.id)}
+          />
+        )
+      }
+    >
       <h2>{t('organization.collections')}</h2>
       {branches.length === 0 && <p className="hint">{t('organization.noCollections')}</p>}
       <ul>
@@ -84,9 +96,6 @@ export function Collections(props: SectionProps) {
           </li>
         ))}
       </ul>
-      {(isManager || parents.length > 0) && (
-        <Create {...props} isManager={isManager} parents={parents} />
-      )}
       {owned.length > 0 && (
         <>
           <h2>{t('organization.workspaceList')}</h2>
@@ -150,7 +159,7 @@ export function Collections(props: SectionProps) {
           </ul>
         </>
       )}
-    </>
+    </WithForm>
   );
 }
 
@@ -182,123 +191,6 @@ function Reasons({
         )
         .join('; ')}
     </span>
-  );
-}
-
-function Create({
-  vault,
-  server,
-  onChanged,
-  names,
-  isManager,
-  parents,
-}: SectionProps & { isManager: boolean; parents: { id: string }[] }) {
-  const { t } = useTranslation();
-  const id = useId();
-  const confirmed = useConfirmed(vault.security);
-  const [name, setName] = useState('');
-  const [parent, setParent] = useState(isManager ? '' : (parents[0]?.id ?? ''));
-  const [inherits, setInherits] = useState(true);
-
-  return (
-    <>
-      <h2>{t('organization.newCollection')}</h2>
-      <form
-        className="form"
-        aria-label={t('organization.newCollection')}
-        onSubmit={(event) => {
-          event.preventDefault();
-          void confirmed.run(async () => {
-            await server.createCollection({
-              name,
-              parent: parent || null,
-              inherits: parent !== '' && inherits,
-            });
-            setName('');
-            await onChanged();
-          });
-        }}
-      >
-        <div className="form-field">
-          <label htmlFor={`${id}-name`}>{t('organization.name')}</label>
-          <input
-            id={`${id}-name`}
-            type="text"
-            autoComplete="off"
-            required
-            maxLength={100}
-            value={name}
-            onChange={(event) => {
-              setName(event.target.value);
-            }}
-          />
-        </div>
-        <ParentField
-          choices={parents.map((choice) => choice.id)}
-          topLevel={isManager}
-          names={names}
-          value={parent}
-          onChange={setParent}
-        />
-        {parent !== '' && <Inherits value={inherits} onChange={setInherits} />}
-        <button type="submit" className="primary" disabled={confirmed.busy}>
-          {t('organization.newCollection')}
-        </button>
-      </form>
-      {confirmed.status}
-    </>
-  );
-}
-
-function ParentField({
-  choices,
-  topLevel,
-  names,
-  value,
-  onChange,
-}: {
-  choices: string[];
-  topLevel: boolean;
-  names: Names;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const { t } = useTranslation();
-  const id = useId();
-  return (
-    <div className="form-field">
-      <label htmlFor={id}>{t('organization.parent')}</label>
-      <select
-        id={id}
-        value={value}
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
-      >
-        {(topLevel || value === '') && <option value="">{t('organization.topLevel')}</option>}
-        {choices.map((choice) => (
-          <option key={choice} value={choice}>
-            {names.collection(choice)}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
-function Inherits({ value, onChange }: { value: boolean; onChange: (value: boolean) => void }) {
-  const { t } = useTranslation();
-  return (
-    <label className="choice">
-      <input
-        type="checkbox"
-        checked={value}
-        onChange={(event) => {
-          onChange(event.target.checked);
-        }}
-      />
-      {t('organization.inherits')}
-    </label>
   );
 }
 

@@ -708,6 +708,15 @@ messages! {
         last_used_at: Option<i64>,
     }
 
+    /// Whose session a page finds after it was loaded again.
+    #[derive(Eq, PartialEq)]
+    SessionOwner {
+        /// The account.
+        account: Uuid,
+        /// Its email address.
+        email: String,
+    }
+
     /// An active session.
     SessionEntry {
         /// The session. Not its token.
@@ -1574,6 +1583,22 @@ messages! {
         external: String,
         /// Whether new people join without a question. Otherwise they are only suggested.
         automatic: bool,
+    }
+
+    /// Asks a directory for groups.
+    SearchGroups {
+        /// The directory.
+        provider: Uuid,
+        /// A part of the name.
+        text: String,
+    }
+
+    /// A group in a directory.
+    DirectoryGroup {
+        /// The distinguished name.
+        name: String,
+        /// What people call it.
+        title: String,
     }
 
     /// Which groups of an organization follow others.

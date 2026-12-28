@@ -8,8 +8,8 @@ export function isTarget(value: string): value is Target {
 }
 
 /**
- * Permissions stay minimal. No host is accessible by default: `activeTab` covers
- * the current page after a click on the toolbar icon, and access to the person's
+ * Permissions stay minimal. `contextMenus` only adds an entry to the menu of inputs. No host is accessible by default: `activeTab` covers
+ * the current page after a click on the toolbar icon or that entry, and access to the person's
  * own server is requested when the extension is connected.
  */
 export function manifest(target: Target) {
@@ -20,6 +20,7 @@ export function manifest(target: Target) {
     manifest_version: 3,
     name: 'Cyphrnex',
     version: extension.version,
+    default_locale: 'en',
     description: 'Client for a self-hosted Cyphrnex vault. Experimental, not for real secrets.',
     icons,
     action: { default_title: 'Cyphrnex', default_icon: icons },
@@ -43,7 +44,7 @@ export function manifest(target: Target) {
   if (target === 'firefox') {
     return {
       ...shared,
-      permissions: ['activeTab', 'scripting'],
+      permissions: ['activeTab', 'contextMenus', 'scripting'],
       background: { scripts: ['background.js'] },
       sidebar_action: {
         default_title: 'Cyphrnex',
@@ -68,7 +69,7 @@ export function manifest(target: Target) {
     ...shared,
     // Older ones ignore parts of the check for hidden inputs.
     minimum_chrome_version: '121',
-    permissions: ['activeTab', 'scripting', 'sidePanel'],
+    permissions: ['activeTab', 'contextMenus', 'scripting', 'sidePanel'],
     background: { service_worker: 'background.js' },
     side_panel: { default_path: 'sidepanel.html' },
   };

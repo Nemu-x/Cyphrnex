@@ -9,6 +9,7 @@ import { serverEventKinds, useTranslation } from '@cyphrnex/i18n';
 import { useCopy } from '@cyphrnex/vault-ui';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Backups } from './Backups.tsx';
+import { Card, Columns } from './Card.tsx';
 import { EventLog } from './EventLog.tsx';
 import { Mail } from './Mail.tsx';
 import { Providers } from './Providers.tsx';
@@ -90,93 +91,113 @@ export function Administration({ server, security, email }: Props) {
         {error && t(`error.${error}`)}
       </p>
       {confirmed.status}
-      <Invite server={server} security={security} onChanged={load} />
-      <h2>{t('admin.accounts')}</h2>
-      <ul>
-        {people?.accounts.map((account) => (
-          <li key={account.id}>
-            <Person
-              email={account.email}
-              details={[
-                account.administrator && t('admin.administrator'),
-                account.disabled && t('admin.disabled'),
-                t(account.secondFactor ? 'admin.hasSecondFactor' : 'admin.noSecondFactor'),
-                account.linked && t('admin.linked'),
-                account.email === email && t('admin.you'),
-              ]}
-            />
-            {/* Nobody can lock themselves out by a wrong click. */}
-            {account.email !== email &&
-              changes(account).map(({ label, action }) => (
-                <button
-                  key={label}
-                  type="button"
-                  className="secondary"
-                  aria-label={`${t(label)}: ${account.email}`}
-                  onClick={() => void run(action)}
-                >
-                  {t(label)}
-                </button>
-              ))}
-            {account.email !== email && account.disabled && deleting !== account.id && (
-              <button
-                type="button"
-                className="danger"
-                aria-label={`${t('admin.delete')}: ${account.email}`}
-                onClick={() => {
-                  setDeleting(account.id);
-                }}
-              >
-                {t('admin.delete')}
-              </button>
-            )}
-            {deleting === account.id && (
-              <Question
-                text={t('admin.deleteQuestion', { email: account.email })}
-                label={t('admin.delete')}
-                onCancel={() => {
-                  setDeleting(null);
-                }}
-                onConfirm={() => {
-                  setDeleting(null);
-                  void run(() => server.deleteAccount(account.id));
-                }}
-              />
-            )}
-          </li>
-        ))}
-      </ul>
-      {people && people.invitations.length > 0 && (
+      <Columns>
         <>
-          <h2>{t('admin.invitations')}</h2>
-          <ul>
-            {people.invitations.map((invitation) => (
-              <li key={invitation.id}>
-                <Person
-                  email={invitation.email}
-                  details={[
-                    invitation.administrator && t('admin.administrator'),
-                    invitation.expired && t('admin.expired'),
-                  ]}
-                />
-                <button
-                  type="button"
-                  className="secondary"
-                  aria-label={`${t('admin.withdraw')}: ${invitation.email}`}
-                  onClick={() => void run(() => server.withdraw(invitation.id))}
-                >
-                  {t('admin.withdraw')}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <Card>
+            <h2>{t('admin.accounts')}</h2>
+            <ul>
+              {people?.accounts.map((account) => (
+                <li key={account.id}>
+                  <Person
+                    email={account.email}
+                    details={[
+                      account.administrator && t('admin.administrator'),
+                      account.disabled && t('admin.disabled'),
+                      t(account.secondFactor ? 'admin.hasSecondFactor' : 'admin.noSecondFactor'),
+                      account.linked && t('admin.linked'),
+                      account.email === email && t('admin.you'),
+                    ]}
+                  />
+                  {/* Nobody can lock themselves out by a wrong click. */}
+                  {account.email !== email &&
+                    changes(account).map(({ label, action }) => (
+                      <button
+                        key={label}
+                        type="button"
+                        className="secondary"
+                        aria-label={`${t(label)}: ${account.email}`}
+                        onClick={() => void run(action)}
+                      >
+                        {t(label)}
+                      </button>
+                    ))}
+                  {account.email !== email && account.disabled && deleting !== account.id && (
+                    <button
+                      type="button"
+                      className="danger"
+                      aria-label={`${t('admin.delete')}: ${account.email}`}
+                      onClick={() => {
+                        setDeleting(account.id);
+                      }}
+                    >
+                      {t('admin.delete')}
+                    </button>
+                  )}
+                  {deleting === account.id && (
+                    <Question
+                      text={t('admin.deleteQuestion', { email: account.email })}
+                      label={t('admin.delete')}
+                      onCancel={() => {
+                        setDeleting(null);
+                      }}
+                      onConfirm={() => {
+                        setDeleting(null);
+                        void run(() => server.deleteAccount(account.id));
+                      }}
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+            {people && people.invitations.length > 0 && (
+              <>
+                <h2>{t('admin.invitations')}</h2>
+                <ul>
+                  {people.invitations.map((invitation) => (
+                    <li key={invitation.id}>
+                      <Person
+                        email={invitation.email}
+                        details={[
+                          invitation.administrator && t('admin.administrator'),
+                          invitation.expired && t('admin.expired'),
+                        ]}
+                      />
+                      <button
+                        type="button"
+                        className="secondary"
+                        aria-label={`${t('admin.withdraw')}: ${invitation.email}`}
+                        onClick={() => void run(() => server.withdraw(invitation.id))}
+                      >
+                        {t('admin.withdraw')}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </Card>
+          <Card>
+            <Invite server={server} security={security} onChanged={load} />
+          </Card>
+          <Card>
+            <Rules server={server} security={security} />
+          </Card>
         </>
-      )}
-      <ServerState server={server} security={security} />
-      <Backups server={server} />
-      <Mail server={server} security={security} />
-      <Providers server={server} security={security} />
-      <Rules server={server} security={security} />
+        <>
+          <Card>
+            <ServerState server={server} security={security} />
+          </Card>
+          <Card>
+            <Backups server={server} />
+          </Card>
+          <Card>
+            <Mail server={server} security={security} />
+          </Card>
+          <Card>
+            <Providers server={server} security={security} />
+          </Card>
+        </>
+      </Columns>
       <EventLog load={server.events} kinds={serverEventKinds} />
     </main>
   );

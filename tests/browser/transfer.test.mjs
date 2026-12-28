@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import qrcode from 'qrcode-generator';
-import { collectProblems, newEmail, password, register, signIn, url } from './helpers.mjs';
+import { collectProblems, leave, newEmail, password, register, signIn, url } from './helpers.mjs';
 
 const passphrase = 'synthetic lantern orbit velvet cactus';
 const secret = 'synthetic-imported-secret';
@@ -164,7 +164,7 @@ test('records move in and out', { timeout: 120_000 }, async (t) => {
   });
 
   await t.test('import the export into another account', async () => {
-    await page.getByRole('button', { name: 'Lock', exact: true }).click();
+    await leave(page);
     const other = newEmail();
     await register(page, other);
     await signIn(page, other);

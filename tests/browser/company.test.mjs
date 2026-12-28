@@ -9,10 +9,12 @@ import {
   collectProblems,
   compose,
   createAccount,
+  leave,
   newEmail,
   password,
   signIn,
   url,
+  createOrganization,
 } from './helpers.mjs';
 
 const container = 'cyphrnex-test-provider';
@@ -127,7 +129,7 @@ test('people sign in with their company account', { timeout: 180_000 }, async (t
   });
 
   await t.test('the master password alone is not enough', async () => {
-    await page.getByRole('button', { name: 'Lock', exact: true }).click();
+    await leave(page);
     await signIn(page, email);
     await page.getByText('Sign in with it in the web vault first').waitFor();
   });
@@ -161,18 +163,12 @@ test('people sign in with their company account', { timeout: 180_000 }, async (t
       await heading.waitFor();
     };
     await administer(admin);
-    await click(admin, 'Organizations');
-    const creating = admin.getByRole('form', { name: 'New organization' });
-    await creating.getByLabel('Name').fill(name);
-    await click(creating, 'Create organization');
-    // The name disappears from the form once the organization exists.
-    await creating.getByLabel('Name').and(admin.locator('[value=""]')).waitFor();
-    await choose();
+    await createOrganization(admin, name);
 
     await section('Collections');
     const collection = admin.getByRole('form', { name: 'New collection' });
     await collection.getByLabel('Name').fill(name);
-    await click(collection, 'New collection');
+    await click(collection, 'Create collection');
     await admin.getByRole('button', { name: `Manage: ${name}` }).waitFor();
 
     await section('Groups');
@@ -201,6 +197,8 @@ test('people sign in with their company account', { timeout: 180_000 }, async (t
     const link = await admin.locator('.recovery-code').textContent();
     await page.goto('about:blank');
     await page.goto(link);
+    // The session still exists, but this person wants to use the company account.
+    await click(page, 'Sign out');
     await click(page, 'Continue with Example Ltd');
     await page.getByText('Now enter your master password.').waitFor();
     await signIn(page, email);
@@ -221,7 +219,7 @@ test('people sign in with their company account', { timeout: 180_000 }, async (t
     };
     await refresh(admin, /\/invitations\/[^/]+$/);
     const enter = async (groups) => {
-      await click(page, 'Lock');
+      await leave(page);
       await page.reload();
       await context.unroute(`${issuer}/authorize*`);
       await employ(context, email, { groups });

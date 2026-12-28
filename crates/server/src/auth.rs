@@ -12,7 +12,7 @@ use cyphrnex_protocol::{
     AccountKeys, Bytes, LoginChallenge, LoginFinish, LoginResult, LoginStart, PasswordCredential,
     RecoverAccount, RecoverChallenge, RecoverFinish, RecoverLookup, RecoverStart,
     RecoveryCredential, RegisterFinish, RegisterStart, RegistrationChallenge, SecondFactorFinish,
-    Session, normalize_email,
+    Session, SessionOwner, normalize_email,
     password::{KdfParams, ServerSignIn, registration_record},
 };
 use sha2::{Digest, Sha256};
@@ -29,7 +29,7 @@ use crate::{
     factors::{self, PendingFactor},
     limits::{Attempts, Limiter},
     policies, rotation,
-    session::{self, CurrentAccount},
+    session::{self, ConfirmedAccount, CurrentAccount},
     vault::unsigned,
 };
 
@@ -522,12 +522,40 @@ async fn check_credentials(
     }
 }
 
-async fn open_session(
+/// Who is signed in here, or nobody. For a page that was loaded again: it lost the keys, but
+/// the session still exists. Tells nothing else, because the master password is not proven.
+pub(crate) async fn owner(
+    State(state): State<AppState>,
+    account: Result<CurrentAccount, ApiError>,
+) -> Result<Json<Option<SessionOwner>>, ApiError> {
+    let account = match account {
+        Ok(account) => account.id,
+        Err(ApiError::Unauthenticated) => return Ok(Json(None)),
+        Err(error) => return Err(error),
+    };
+    let email = sqlx::query_scalar("SELECT email FROM accounts WHERE id = $1")
+        .bind(account)
+        .fetch_one(&state.pool)
+        .await?;
+    Ok(Json(Some(SessionOwner { account, email })))
+}
+
+/// The same that a sign-in returns, for opening the vault again within a session. Like
+/// there, only after the master password was proven.
+pub(crate) async fn reopen(
+    State(state): State<AppState>,
+    account: ConfirmedAccount,
+) -> Result<Json<Session>, ApiError> {
+    let mut connection = state.pool.acquire().await?;
+    describe_session(&mut connection, account.id)
+        .await
+        .map(Json)
+}
+
+async fn describe_session(
     connection: &mut PgConnection,
     account: Uuid,
-    headers: &HeaderMap,
-    since: Option<i64>,
-) -> Result<Response, ApiError> {
+) -> Result<Session, ApiError> {
     let row = sqlx::query(
         "SELECT email, password_wrapped_key, key_version, sealing_public_key, wrapped_sealing_key,
             signing_public_key, wrapped_signing_key, administrator,
@@ -537,23 +565,32 @@ async fn open_session(
     .bind(account)
     .fetch_one(&mut *connection)
     .await?;
-    let policies = policies::load(&mut *connection).await?;
+    Ok(Session {
+        administrator: row.try_get("administrator")?,
+        account,
+        email: row.try_get("email")?,
+        wrapped_account_key: Bytes(row.try_get("password_wrapped_key")?),
+        keys: rotation::account_keys(&row)?,
+        policies: policies::load(connection).await?,
+        enrolment_required: row.try_get("enrolment_required")?,
+        token: None,
+    })
+}
+
+async fn open_session(
+    connection: &mut PgConnection,
+    account: Uuid,
+    headers: &HeaderMap,
+    since: Option<i64>,
+) -> Result<Response, ApiError> {
+    let mut session = describe_session(&mut *connection, account).await?;
     let token = session::create(&mut *connection, account, headers, since).await?;
     Event::by(account, Kind::SignedIn)
         .detail(&session::describe(headers))
         .record(connection)
         .await?;
     let wants_token = session::wants_token(headers);
-    let session = Session {
-        administrator: row.try_get("administrator")?,
-        account,
-        email: row.try_get("email")?,
-        wrapped_account_key: Bytes(row.try_get("password_wrapped_key")?),
-        keys: rotation::account_keys(&row)?,
-        policies,
-        enrolment_required: row.try_get("enrolment_required")?,
-        token: wants_token.then(|| token.clone()),
-    };
+    session.token = wants_token.then(|| token.clone());
     let body = Json(LoginResult {
         session: Some(session),
         second_factor: None,

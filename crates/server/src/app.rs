@@ -154,6 +154,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/auth/login/finish", post(auth::login_finish))
         .route("/api/auth/login/second-factor", post(auth::second_factor))
         .route("/api/auth/logout", post(auth::logout))
+        .route("/api/auth/session", get(auth::owner))
         .route("/api/auth/recover/lookup", post(auth::recover_lookup))
         .route("/api/auth/recover/start", post(auth::recover_start))
         .route("/api/auth/recover/finish", post(auth::recover_finish))
@@ -212,6 +213,7 @@ pub fn router(state: AppState) -> Router {
             get(mail::read).put(mail::save).delete(mail::remove),
         )
         .route("/api/account/security", get(account::security))
+        .route("/api/account/session", get(auth::reopen))
         .route("/api/account/confirm", delete(account::confirm_end))
         .route("/api/account/confirm/start", post(account::confirm_start))
         .route("/api/account/confirm/finish", post(account::confirm_finish))
@@ -348,6 +350,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/organizations/{organization}/group-links",
             get(links::read),
+        )
+        .route(
+            "/api/organizations/{organization}/directory-groups",
+            post(links::search),
         )
         .route(
             "/api/organizations/{organization}/collections",

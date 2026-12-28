@@ -4,7 +4,7 @@
 
 use std::{collections::HashMap, time::Duration};
 
-use cyphrnex_protocol::Directory;
+use cyphrnex_protocol::{Directory, DirectoryGroup};
 use ldap3::{
     Ldap, LdapConnAsync, LdapConnSettings, Scope, SearchEntry, SearchOptions, ldap_escape,
 };
@@ -22,12 +22,16 @@ const DISABLED: i64 = 2;
 /// Everything else is a refusal.
 const TROUBLES: [u32; 4] = [1, 51, 52, 80];
 
+/// Result code for more matches than asked for.
+const SIZE_LIMIT: u32 = 4;
 /// Result codes for names that lead nowhere.
 const NO_SUCH_OBJECT: u32 = 32;
 const INVALID_NAME: u32 = 34;
 /// What directories call a group.
 const GROUPS: &str =
     "(|(objectClass=group)(objectClass=groupOfNames)(objectClass=groupOfUniqueNames))";
+/// How many groups a search returns.
+const MAX_FOUND: i32 = 20;
 /// Rule of Active Directory that follows groups within groups.
 const NESTED: &str = "1.2.840.113556.1.4.1941";
 
@@ -40,6 +44,42 @@ pub(crate) struct Unavailable;
 impl From<ldap3::LdapError> for Unavailable {
     fn from(_: ldap3::LdapError) -> Self {
         Self
+    }
+}
+
+/// Why a directory does not work, for the administrator who sets it up.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Problem {
+    /// No connection, or no usable answer.
+    Unreachable,
+    /// Its certificate is not trusted, has expired or belongs to another name.
+    Certificate,
+    /// It refuses the account for searching.
+    Account,
+    /// Nobody matches the place and the filter.
+    Nobody,
+}
+
+impl From<Problem> for Unavailable {
+    fn from(_: Problem) -> Self {
+        Self
+    }
+}
+
+impl From<ldap3::LdapError> for Problem {
+    fn from(error: ldap3::LdapError) -> Self {
+        let tls = match &error {
+            ldap3::LdapError::Io { source } => source
+                .get_ref()
+                .and_then(|inner| inner.downcast_ref::<rustls::Error>()),
+            ldap3::LdapError::Rustls { source } => Some(source),
+            ldap3::LdapError::FilterParsing => return Self::Nobody,
+            _ => None,
+        };
+        match tls {
+            Some(rustls::Error::InvalidCertificate(_)) => Self::Certificate,
+            _ => Self::Unreachable,
+        }
     }
 }
 
@@ -150,10 +190,10 @@ fn by_name(name: &str) -> String {
 
 impl Connection {
     /// Connects as the account for searching.
-    async fn open(&self) -> Result<Ldap, Unavailable> {
+    async fn open(&self) -> Result<Ldap, Problem> {
         // An empty password would make it an anonymous connection.
         if !is_address(&self.address) || self.password.is_empty() {
-            return Err(Unavailable);
+            return Err(Problem::Account);
         }
         let settings = LdapConnSettings::new()
             .set_conn_timeout(TIMEOUT)
@@ -161,10 +201,11 @@ impl Connection {
             .set_starttls(true);
         let (connection, mut ldap) = LdapConnAsync::with_settings(settings, &self.address).await?;
         tokio::spawn(async move { connection.drive().await });
-        ldap.simple_bind(&self.account, &self.password)
-            .await?
-            .success()?;
-        Ok(ldap)
+        match ldap.simple_bind(&self.account, &self.password).await?.rc {
+            0 => Ok(ldap),
+            rc if TROUBLES.contains(&rc) => Err(Problem::Unreachable),
+            _ => Err(Problem::Account),
+        }
     }
 
     /// The people who match the condition and the filter of the configuration.
@@ -173,16 +214,18 @@ impl Connection {
         ldap: &mut Ldap,
         condition: &str,
         limit: i32,
-    ) -> Result<Vec<Person>, Unavailable> {
+    ) -> Result<Vec<Person>, Problem> {
         let attributes = [IDENTIFIERS.as_slice(), &["mail", "userAccountControl"]].concat();
         let filter = format!("(&{}{condition})", self.directory.filter);
         let result = ldap
             .with_search_options(SearchOptions::new().sizelimit(limit))
             .search(&self.directory.base, Scope::Subtree, &filter, attributes)
             .await?;
-        // Reaching the limit is not a failure.
-        if result.1.rc != 0 && result.1.rc != 4 {
-            return Err(Unavailable);
+        match result.1.rc {
+            // Reaching the limit is not a failure.
+            0 | SIZE_LIMIT => {}
+            NO_SUCH_OBJECT | INVALID_NAME => return Err(Problem::Nobody),
+            _ => return Err(Problem::Unreachable),
         }
         Ok(result
             .0
@@ -206,7 +249,7 @@ impl Connection {
             .search(base, scope, &filter, IDENTIFIERS)
             .await?;
         match result.1.rc {
-            0 | 4 => {}
+            0 | SIZE_LIMIT => {}
             NO_SUCH_OBJECT | INVALID_NAME => return Ok(None),
             _ => return Err(Unavailable),
         }
@@ -318,14 +361,59 @@ impl Connection {
         })
     }
 
+    /// Groups whose name contains the text, wherever they are in the domain. At most
+    /// [`MAX_FOUND`], in no particular order if there are more.
+    pub(crate) async fn search_groups(
+        &self,
+        text: &str,
+    ) -> Result<Vec<DirectoryGroup>, Unavailable> {
+        let text = ldap_escape(text);
+        let filter = format!("(&{GROUPS}(cn=*{text}*))");
+        limited(async {
+            let mut ldap = self.open().await?;
+            let result = ldap
+                .with_search_options(SearchOptions::new().sizelimit(MAX_FOUND))
+                .search(
+                    domain_of(&self.directory.base),
+                    Scope::Subtree,
+                    &filter,
+                    ["cn"],
+                )
+                .await?;
+            let _ = ldap.unbind().await;
+            if !matches!(result.1.rc, 0 | SIZE_LIMIT) {
+                return Err(Unavailable);
+            }
+            let mut found: Vec<_> = result
+                .0
+                .into_iter()
+                .filter(|entry| !entry.is_ref() && !entry.is_intermediate())
+                .map(SearchEntry::construct)
+                .filter_map(|entry| {
+                    let (_, names) = entry
+                        .attrs
+                        .iter()
+                        .find(|(name, _)| name.eq_ignore_ascii_case("cn"))?;
+                    Some(DirectoryGroup {
+                        title: names.first()?.clone(),
+                        name: entry.dn,
+                    })
+                })
+                .collect();
+            found.sort_by_key(|group| (group.title.to_lowercase(), group.name.clone()));
+            Ok(found)
+        })
+        .await
+    }
+
     /// Whether the configuration works. It has to find somebody.
-    pub(crate) async fn check(&self) -> Result<(), Unavailable> {
+    pub(crate) async fn check(&self) -> Result<(), Problem> {
         limited(async {
             let mut ldap = self.open().await?;
             let found = self.find(&mut ldap, "", 1).await?;
             let _ = ldap.unbind().await;
             if found.is_empty() {
-                Err(Unavailable)
+                Err(Problem::Nobody)
             } else {
                 Ok(())
             }
@@ -391,17 +479,44 @@ impl Connection {
     }
 }
 
-async fn limited<T>(
-    action: impl Future<Output = Result<T, Unavailable>>,
-) -> Result<T, Unavailable> {
+async fn limited<T, E: From<Problem>>(action: impl Future<Output = Result<T, E>>) -> Result<T, E> {
     tokio::time::timeout(TIMEOUT, action)
         .await
-        .unwrap_or(Err(Unavailable))
+        .unwrap_or_else(|_| Err(Problem::Unreachable.into()))
+}
+
+/// The whole domain that a place belongs to. Groups are often kept beside the people.
+fn domain_of(base: &str) -> &str {
+    let mut start = base.len();
+    let mut found = base;
+    for part in base.rsplit(',') {
+        start -= part.len();
+        if !part.trim_start().to_ascii_lowercase().starts_with("dc=") {
+            break;
+        }
+        found = &base[start..];
+        start = start.saturating_sub(1);
+    }
+    found.trim_start()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_domain_of_a_place_is_found() {
+        for (base, expected) in [
+            ("OU=Staff,DC=example,DC=com", "DC=example,DC=com"),
+            ("ou=a\\,b, dc=example , dc=com", "dc=example , dc=com"),
+            ("dc=example,dc=com", "dc=example,dc=com"),
+            // Without a domain, only the place itself.
+            ("ou=staff,o=example", "ou=staff,o=example"),
+            ("dc=odd,o=example", "dc=odd,o=example"),
+        ] {
+            assert_eq!(domain_of(base), expected);
+        }
+    }
 
     #[test]
     fn addresses_are_checked() {

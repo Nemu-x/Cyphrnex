@@ -11,7 +11,9 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use cyphrnex_protocol::{GroupLink, GroupLinks, GroupPerson, LinkGroup, ProviderChoice};
+use cyphrnex_protocol::{
+    DirectoryGroup, GroupLink, GroupLinks, GroupPerson, LinkGroup, ProviderChoice, SearchGroups,
+};
 use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
 
@@ -313,6 +315,41 @@ pub(crate) async fn read(
         })
         .collect::<Result<_, sqlx::Error>>()?;
     Ok(Json(GroupLinks { providers, links }))
+}
+
+/// Finds groups of a directory by a part of their name, for whoever is about to link one.
+/// The names tell something about the company, so only people who belong to it may ask, or
+/// who manage the server.
+pub(crate) async fn search(
+    State(state): State<AppState>,
+    member: Member,
+    Path(organization): Path<Uuid>,
+    Json(body): Json<SearchGroups>,
+) -> Result<Json<Vec<DirectoryGroup>>, ApiError> {
+    let text = body.text.trim();
+    if !(2..=100).contains(&text.chars().count()) {
+        return Err(ApiError::BadRequest);
+    }
+    {
+        let mut connection = state.pool.acquire().await?;
+        Membership::load(&mut connection, &member, organization)
+            .await?
+            .administers()?;
+        let belongs: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM identities WHERE provider_id = $1 AND account_id = $2)
+                OR EXISTS (SELECT 1 FROM accounts WHERE id = $2 AND administrator)",
+        )
+        .bind(body.provider)
+        .bind(member.id)
+        .fetch_one(&mut *connection)
+        .await?;
+        if !belongs {
+            return Err(ApiError::Forbidden);
+        }
+    }
+    company::search_groups(&state, body.provider, text)
+        .await
+        .map(Json)
 }
 
 /// Links a group, or changes how it follows. Needs the master password: a link to a group
