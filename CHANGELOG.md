@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ## Unreleased
 
+## 0.10.0-alpha.2 - 2026-12-28
+
+**Do not store real secrets.** For people who use Cyphrnex nothing changed. This is the version for the store of Mozilla.
+
 ### Fixed
 
 - Two builds of the browser extension from the same source were not identical, because a library stored the time its files were unpacked. Mozilla compares such builds.
