@@ -83,12 +83,12 @@ The plan of 2026-12-27 names four priorities. *Done* means written, tested autom
 | 2 | Installable web app | Every page tested on an emulated phone, in both languages and all themes, and that it can be installed. **Real phones: not tested** |
 | 3 | Fresh installation, update, return to an older version | Done once each, [see](TESTING.md#done-once-by-hand). From 0.8 and 0.9 to the current state |
 | 3 | Load with up to 1,000 people | Done on the development computer, [results and limits](TESTING.md#load) |
-| 3 | Preparation of an independent audit | [Guide for reviewers](architecture/review-guide.md) with keys, flows and open questions. **The audit itself: open** |
+| 3 | Preparation of an independent audit | [Guide for reviewers](architecture/review-guide.md) with keys, flows and open questions. **The audit itself: not planned at the moment** |
 | 3 | List of components (SBOM), releases built locally, archives for the stores | Built locally with [one command](operations/releases.md#build-without-publishing). The workflow on GitHub never ran |
 
 ## Checks of this review
 
-- No placeholders, unfinished functions or stand-ins in shipped code. Stand-ins for the server exist only in tests.
+- No placeholders, unfinished functions or stand-ins in shipped code. Stand-ins for the server exist only in tests and in the [demo](DEVELOPMENT.md#demo), which is no part of an installation.
 - Every address of the server asks for a session except 16 that work before signing in, and the figures for monitoring, which have a token of their own. A test reads the list from the source, so a new address cannot be forgotten (`routes.rs` in `crates/e2e/tests/e2e`). It also covers people who are no administrators and those who still lack a required second factor.
 - Every request for organizations and collections is tried with every role, see the [matrix](architecture/authorization-model.md#who-may-do-what).
 - The security architecture said that OpenID Connect and LDAP did not exist. Corrected. That organization recovery is missing stood in one sentence of the cryptographic design only, and is now said wherever it matters.

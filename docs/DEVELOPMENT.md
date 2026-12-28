@@ -40,11 +40,22 @@ This runs everything that CI runs: formatting, lints, tests, licences, advisorie
 
 The Rust tests create and remove their own databases. To run them alone, start a database as above and set `DATABASE_URL`. The tests of directories also need `node scripts/test-directory.mjs`, which starts OpenLDAP and prints the variable to set.
 
+## Demo
+
+`apps/demo` is the web vault with invented data in the memory of the page. It has no server and no encryption, and its content security policy forbids connections to any other address.
+
+```sh
+pnpm --filter @cyphrnex/demo dev   # http://localhost:5175
+```
+
+The workflow `pages.yml` publishes it with every change on `main`, but only while the repository is public. Whatever needs a server or would ask for a real secret is refused there: other programs' files, exports, email, certificates, new organizations, corporate recovery.
+
 ## Layout
 
 | Path | Content |
 | --- | --- |
 | `apps/web` | Web vault, installable as an app |
+| `apps/demo` | The web vault with invented data, for GitHub Pages. No part of an installation |
 | `apps/browser-extension` | Side panel for Chrome, Edge and Firefox, see [its documentation](operations/browser-extension.md) |
 | `apps/desktop` | Desktop application, see [its documentation](operations/desktop.md). `src-tauri` is a Rust project of its own |
 | `packages/vault-ui` | Vault components shared by the web vault and the extension |

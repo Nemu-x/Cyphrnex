@@ -18,6 +18,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions will follow se
 
 ### Added
 
+- [Demo](docs/DEVELOPMENT.md#demo) of the interface with an invented company, for GitHub Pages
 - Invitations can name groups. The person joins them at once and sees what these groups see
 - Groups can follow a group of Active Directory, Entra ID or another provider. Whoever leaves there loses the access here. New people are suggested, or added without confirmation if you allow that for the group, with [instructions](docs/operations/company-sign-in.md#groups)
 - [Guide for independent reviewers](docs/architecture/review-guide.md) with keys, flows and open questions
